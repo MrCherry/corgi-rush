@@ -6,7 +6,7 @@ export type Call = keyof typeof calls;
 
 // Shuffle each set again after using all the takes. Keep the last recording
 // out of the first draw so the two cycles cannot meet on a repeat.
-export class Rotation<T extends string> {
+export class Rotation<T> {
   private history = new Map<T, number>();
   private turn = 0;
   pick(pool: readonly T[]): T {

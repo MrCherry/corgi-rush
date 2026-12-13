@@ -8,6 +8,7 @@ import {
 } from "../src/royale/audio/direction";
 import { calls, lines } from "../src/royale/audio/announcer";
 import { dogs } from "../src/royale/audio/dogs";
+import { paws } from "../src/royale/audio/paws";
 import { clips } from "../src/royale/audio/clips";
 
 describe("Royale audio banks", () => {
@@ -15,6 +16,7 @@ describe("Royale audio banks", () => {
     ["announcer", lines, 27, 16],
     ["dogs", dogs, 15, 16],
     ["effects", clips, 35, 24],
+    ["paws", Object.values(paws).flat(), 73, 24],
   ] as const) {
     it(`keeps all ${file} cuts isolated and inside the 48 kHz master`, () => {
       const fileUrl = new URL(

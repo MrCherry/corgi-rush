@@ -47,7 +47,7 @@ function rig(hz = 120, id = 0) {
     });
     dog.root.updateMatrixWorld(true);
   }
-  return { dt, joint, position, pose, root: dog.root };
+  return { dt, joint, position, pose, root: dog.root, dog };
 }
 
 function rolledParts(rotation: Quaternion) {
@@ -212,7 +212,7 @@ describe("Pembroke animation", () => {
   ])(
     "touches down in the correct gait sequence at $speed units/s",
     ({ speed, sequence }) => {
-      const { pose, position } = rig();
+      const { pose, position, dog } = rig();
       const stance = new Set<string>();
       const steps: string[] = [];
       for (let i = 0; i < 620; i++) {
@@ -226,7 +226,13 @@ describe("Pembroke animation", () => {
             stance.add(key);
           }
         }
-        if (i > 180 && landed.length) steps.push(landed.join("/"));
+        if (i <= 180) continue;
+        const strikes = dog.paws
+          .filter((_, bit) => dog.pawStrikes & (1 << bit))
+          .map((paw) => paw.name.slice(3))
+          .sort();
+        expect(strikes).toEqual(landed);
+        if (landed.length) steps.push(landed.join("/"));
       }
       const start = steps.indexOf(sequence[0]);
       expect(start).toBeGreaterThanOrEqual(0);
@@ -236,6 +242,74 @@ describe("Pembroke animation", () => {
       ]);
     },
   );
+
+  it.each([
+    { speed: 1, total: 36 },
+    { speed: 3, total: 50 },
+    { speed: 6.7, total: 76 },
+    { speed: 11, total: 89 },
+  ])(
+    "counts each paw at $speed m/s even when a frame spans the full stance",
+    ({ speed, total }) => {
+      for (const hz of [8, 30, 120]) {
+        const { pose, dog, dt, root } = rig(hz);
+        const contacts = [0, 0, 0, 0];
+        for (let frame = 0; frame < 7 * hz; frame++) {
+          root.position.z += speed * dt;
+          pose({ speed });
+          if (frame === 0) expect(dog.pawStrikes).toBe(0);
+          // Allow one second for a complete transition to the new gait.
+          if (frame < hz) continue;
+          for (let bit = 0; bit < 4; bit++)
+            if (dog.pawStrikes & (1 << bit)) contacts[bit]++;
+        }
+        expect(
+          Math.max(...contacts) - Math.min(...contacts),
+        ).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(contacts.reduce((a, b) => a + b) - total),
+        ).toBeLessThanOrEqual(2);
+      }
+    },
+  );
+
+  it("clears footsteps when stopped, falling, landing, rolling or resetting the clock", () => {
+    const { pose, dog } = rig(60);
+    const silent = (state: Partial<DogPose>, frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        pose(state);
+        expect(dog.pawStrikes).toBe(0);
+      }
+    };
+    for (let i = 0; i < 120; i++) pose({ speed: 9 });
+    silent({ speed: 0, turn: 5 }, 60);
+    silent({ speed: 8, airborne: true, verticalSpeed: -6 }, 60);
+    silent({ speed: 8 }, 7);
+    silent({ speed: 0 }, 60);
+    silent({ speed: 8, limp: 0.6, parts: rolledParts(new Quaternion()) }, 60);
+    silent({ speed: 6, dance: 1 }, 60);
+    for (let i = 0; i < 80; i++) pose({ speed: 8 });
+    silent({ speed: 8, time: 0 }, 6);
+    silent({ speed: 8, dt: 0 }, 6);
+    silent({ speed: 8, dt: 0.5 }, 3);
+  });
+
+  it("never retriggers a planted paw while slowing into a walk", () => {
+    const { pose, dog, dt } = rig(120);
+    const last = [-1, -1, -1, -1];
+    let shortest = Infinity;
+    for (let i = 0; i < 480; i++) {
+      const time = i * dt;
+      pose({ speed: Math.max(0, 12 - 3.5 * time) });
+      for (let bit = 0; bit < 4; bit++)
+        if (dog.pawStrikes & (1 << bit)) {
+          shortest = Math.min(shortest, time - last[bit]);
+          last[bit] = time;
+        }
+    }
+    expect(shortest).toBeGreaterThan(0.19);
+    expect(last.every((time) => time > 2.6 && time < 3.43)).toBe(true);
+  });
 
   it.each([30, 60, 120])(
     "holds the contact point and orientation through a curved run at %i Hz",

@@ -1,3 +1,4 @@
+import { Footsteps } from "./audio/footsteps";
 import { contactClose } from "./fangs";
 import type { Notice } from "./match";
 import {
@@ -17,7 +18,6 @@ type Cue =
   | "click"
   | "tick"
   | "go"
-  | "jump"
   | "bite"
   | "snap"
   | "hit"
@@ -31,7 +31,6 @@ type Cue =
   | "lose"
   | "storm"
   | "final"
-  | "sprint"
   | "hiss"
   | "swipe"
   | "catHit"
@@ -48,11 +47,9 @@ const pick = (...options: Clip[]) =>
   options[Math.floor(Math.random() * options.length)];
 const separation: Partial<Record<Cue, number>> = {
   bark: 0.94,
-  sprint: 0.4,
   hiss: 1.2,
   swipe: 0.25,
   warning: 2,
-  jump: 0.18,
   hit: 0.12,
   bonk: 0.15,
   snack: 0.32,
@@ -166,12 +163,28 @@ export class Soundtrack {
   private readyUntil = 0;
   private last = new Map<Cue, { time: number; level: number }>();
   private playing = new Map<AudioBufferSourceNode, GainNode>();
-  private footsteps = 0;
-  private stride = 0;
+  private pawBank?: AudioBuffer;
+  readonly steps = new Footsteps(
+    (take, gain, pan, rate, delay, muffled, voice) => {
+      if (
+        this.scene === "pause" ||
+        !(voice ? this.levels.dogs : this.levels.effects)
+      )
+        return;
+      this.emit(
+        this.pawBank,
+        take,
+        gain,
+        pan,
+        rate,
+        delay,
+        voice ? "dogs" : "room",
+        muffled,
+      );
+    },
+  );
   private ambientTime = 1.6;
   private region = 0;
-  private wet = false;
-  private splashAfter = 0;
   private growlTime = 0;
   private indoors = false;
   private samples = new Float32Array(1024);
@@ -194,6 +207,9 @@ export class Soundtrack {
       const graph = (this.graph = setup());
       const { ctx, wind } = graph;
       const warn = (error: unknown) => console.warn("Corgi Rush audio", error);
+      void decode(ctx, "paws.flac")
+        .then((b) => (this.pawBank = b))
+        .catch(warn);
       void decode(ctx, "hiss.mp3")
         .then((b) => (this.hiss = b))
         .catch(warn);
@@ -301,7 +317,7 @@ export class Soundtrack {
     }
     this.barkAfter = 0;
     this.last.clear();
-    this.wet = false;
+    this.steps.reset();
     this.ambientTime = 1.6;
   }
   mode(scene: Scene) {
@@ -366,18 +382,8 @@ export class Soundtrack {
   }
   takeoff(player: boolean, pan: number) {
     const level = player ? 1 : 0.42 - 0.18 * Math.abs(pan);
-    this.sample(
-      pick("foot0", "foot1", "foot2"),
-      0.33 * level,
-      pan,
-      roll(0.82, 1),
-    );
-    this.sample("dash", 0.36 * level, pan, roll(0.9, 1.08), 0.025);
+    this.steps.push("metal", level, pan);
     if (!player && Math.random() < 0.24) this.dog("play", 0.16, pan, 0.09);
-  }
-  touchdown() {
-    this.sample("impact", 0.35, 0, 0.86);
-    this.sample("foot0", 0.3, 0.12, 0.92, 0.085);
   }
   deploy() {
     this.sample("dash", 0.46, 0, 0.71);
@@ -627,9 +633,6 @@ export class Soundtrack {
       case "click":
         this.sample("button", 0.22);
         break;
-      case "jump":
-        fx("hop", 0.28, roll(0.92, 1.08));
-        break;
       case "warning":
         this.sample("alert", 0.35);
         break;
@@ -655,9 +658,6 @@ export class Soundtrack {
         break;
       case "catHit":
         fx("impact", 0.48, roll(1.08, 1.26));
-        break;
-      case "sprint":
-        fx("dash", 0.36, roll(0.9, 1.08));
         break;
       case "bite":
         // Split the gust from the jaw (51 ms into this take). Only the
@@ -791,7 +791,7 @@ export class Soundtrack {
     }
   }
 
-  update(dt: number, speed: number, angry: boolean, region = 0, wet = false) {
+  update(dt: number, angry = false, region = 0) {
     if (!this.graph || !this.clips || this.scene === "pause") return;
     if (this.region !== region) {
       this.region = region;
@@ -800,52 +800,6 @@ export class Soundtrack {
     if (this.scene === "countdown" || this.scene === "end") return;
     if (!this.indoors && (this.ambientTime -= dt) <= 0) this.scenery();
     if (this.scene !== "battle" && this.scene !== "dance") return;
-    const water = wet && (region === 1 || region === 4);
-    if (water && !this.wet && this.graph.ctx.currentTime >= this.splashAfter) {
-      this.sample(
-        "plunge",
-        0.18 + Math.min(speed, 10) * 0.024,
-        0,
-        roll(0.89, 1.18),
-      );
-      this.splashAfter = this.graph.ctx.currentTime + 0.38;
-    }
-    this.wet = water;
-    if (speed > 0.45) {
-      this.footsteps += dt * (2.5 + Math.min(speed, 9) * 0.79);
-      if (this.footsteps >= 1) {
-        this.footsteps %= 1;
-        const sign = this.stride++ % 2 ? 1 : -1;
-        const grit = region === 2 || region === 5 || region === 3;
-        const step = water
-          ? pick("splash0", "splash1", "splash2")
-          : grit
-            ? pick("snow0", "snow1", "snow2")
-            : pick("foot0", "foot1", "foot2");
-        const rate = water
-          ? roll(0.97, 1.14)
-          : grit && region !== 2
-            ? roll(1.12, 1.29)
-            : roll(0.92, 1.09);
-        this.sample(
-          step,
-          (0.068 + 0.012 * Math.min(speed, 10)) *
-            (water ? 0.87 : grit ? 0.63 : 1),
-          sign * 0.15,
-          rate,
-          0,
-          "room",
-        );
-        this.sample(
-          pick("foot0", "foot1", "foot2"),
-          0.043 + 0.006 * Math.min(speed, 10),
-          -sign * 0.17,
-          roll(0.8, 1.09),
-          roll(0.032, 0.058),
-          "room",
-        );
-      }
-    }
     if (angry && (this.growlTime -= dt) <= 0) {
       this.dog("growl", 0.31, 0);
       this.growlTime = roll(2.7, 4.1);

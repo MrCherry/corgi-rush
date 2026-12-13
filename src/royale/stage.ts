@@ -42,6 +42,9 @@ export class Stage {
   private tracks = new Tracks();
   private hits = new Impact();
   private dogs: Dog[] = [];
+  get rigs(): readonly Dog[] {
+    return this.dogs;
+  }
   private cats = new CatView();
   private biteCamera = new BiteCamera();
   private focus = new Int16Array(packSize);

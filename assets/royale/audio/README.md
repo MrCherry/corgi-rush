@@ -2,7 +2,7 @@
 
 [Music and recording credits](../../../public/royale/audio/credits.txt)
 
-Sound starts after the first interaction. Open **Settings** to adjust music, effects, barks and the announcer separately. Release a slider for barks, effects or speech to preview the level. The game serves all eight audio files locally from `public/royale/audio/`. The preview stays outside the web build.
+Sound starts after the first interaction. Open **Settings** to adjust music, effects, barks and the announcer separately. Release a slider for barks, effects or speech to preview the level. The game serves all audio files locally from `public/royale/audio/`. The preview stays outside the web build.
 
 ## Music
 
@@ -20,9 +20,10 @@ The chase begins when six dogs remain or the ring reaches 69% of its starting ra
 
 ## Voices and effects
 
+- [Paws](paws.md) covers 73 recorded and layered clips for movement across seven surfaces, takeoff, landing, breathing and collar sounds.
 - [Dogs](dogs.md) covers 15 recorded calls, including playful barks, alerts, snarls and growls. The game keeps their natural pitch and shuffles each group.
 - [Announcer](announcer.md) covers 27 English cues for ten events. During a match, the [director](../../../src/royale/audio/direction.ts) tracks the lines already played, skips repeated reactions, spaces out calls and queues important announcements. The music drops under the voice and fades back up.
-- [Effects](effects.md) covers 35 cues, including the snow, water, footsteps and wind layers. The [mixer](../../../src/royale/audio.ts) pans nearby activity relative to the camera. Walls muffle distant action. Entering a building introduces short reflections and reduces wind and music levels.
+- [Effects](effects.md) covers 35 cues, including bite, collision, pickup and wind layers. The [mixer](../../../src/royale/audio.ts) pans nearby activity relative to the camera. Walls muffle distant action. Entering a building introduces short reflections and reduces wind and music levels.
 
 ## Rebuilding
 
@@ -33,6 +34,7 @@ python3 scripts/royale/audio/score.py
 python3 scripts/royale/audio/announcer.py
 python3 scripts/royale/audio/dogs.py
 python3 scripts/royale/audio/clips.py
+python3 scripts/royale/audio/paws.py
 npm test -- tests/royale-audio.test.ts
 ```
 

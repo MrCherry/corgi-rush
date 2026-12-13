@@ -1,10 +1,11 @@
 import "./menu.css";
 import "./hud.css";
 import R from "@dimforge/rapier3d-compat";
+import { pawSurface } from "./audio/surface";
 import { Soundtrack } from "./audio";
 import { Controls } from "./input";
 import { Match, names, type Notice } from "./match";
-import { regions, inside } from "./regions";
+import { regions } from "./regions";
 import { step } from "./physics";
 import { Stage } from "./stage";
 import { doorsOpen } from "./drop";
@@ -329,6 +330,8 @@ window.addEventListener("resize", () => stage?.resize());
 function respond(m: Match, e: Notice) {
   hud.event(e);
   stage.event(e);
+  // Sprint changes the cadence of the animated paws.
+  if (e.kind === "sprint") return;
   const pos = m.player.pos,
     dx = e.x - pos.x,
     dz = e.z - pos.z;
@@ -342,14 +345,23 @@ function respond(m: Match, e: Notice) {
   const pan =
     (dx * Math.cos(controls.angle) - dz * Math.sin(controls.angle)) /
     Math.max(4, distance);
+  // The physics impulse distinguishes a real push-off from a steep ramp.
+  if (e.kind === "jump" || e.kind === "spring") {
+    if (gain > 0.03)
+      sound.steps.push(
+        pawSurface(m.region, e.x, e.y - 0.52, e.z, m.terrain.pools),
+        gain,
+        pan,
+        muffled,
+      );
+    return;
+  }
   const cue =
     e.kind === "kick" || e.kind === "bump"
       ? "bonk"
       : e.kind === "event"
         ? "pulse"
-        : e.kind === "spring"
-          ? "jump"
-          : e.kind;
+        : e.kind;
   if (cue !== "ready" && !(cue === "crash" && !e.id))
     sound.play(cue, gain, pan, muffled, e);
   if (e.kind === "out" && !e.id)
@@ -429,7 +441,6 @@ function playFrame(m: Match, dt: number) {
       if (!danger && flight.player.danger) sound.play("warning");
       if (airborne && !m.player.descending && !flight.player.crashed) {
         sound.mode("battle");
-        sound.touchdown();
       }
       barkOnBeat(dancing, m.player.dancing);
       stage.motion.capture(m);
@@ -459,13 +470,6 @@ function playFrame(m: Match, dt: number) {
   }
   const p = m.player,
     v = p.velocity;
-  const wet =
-    !p.inAir &&
-    (m.region === 4
-      ? p.floor < 0.085
-      : m.region === 1 &&
-        m.terrain.pools.some((pool) => inside(p.pos, pool)) &&
-        p.floor < 3);
   if (screen === "battle" && !p.descending) {
     const pos = p.pos;
     sound.field(
@@ -473,17 +477,17 @@ function playFrame(m: Match, dt: number) {
       shelters(m.region).some((h) => insideShelter(h, pos)),
     );
   }
-  sound.update(
-    dt,
-    p.descending || p.inAir || p.tumble || screen !== "battle"
-      ? 0
-      : Math.hypot(v.x, v.z),
-    p.fury > 0 && screen === "battle",
-    m.region,
-    wet,
-  );
+  sound.update(dt, p.fury > 0 && screen === "battle", m.region);
   sound.air(m.flight!.player.onDeck, m.player.descending, v.y);
   stage.show(m, controls, dt, finish, acc / step);
+  if (screen === "battle")
+    sound.steps.update(
+      m,
+      stage.motion,
+      stage.rigs,
+      stage.camera.matrixWorld,
+      dt,
+    );
   hud.update(m, stage.camera, controls.angle, dt, stage.motion);
 }
 
@@ -523,17 +527,17 @@ function frame(now: number) {
     try {
       if (screen === "home") {
         stage.lobby(dt);
-        sound.update(dt, 0, false);
+        sound.update(dt);
       } else if (screen === "wardrobe") {
         if (boogie) {
           barkOnBeat(boogie, boogie + dt);
           boogie += dt;
         }
         stage.fitting(dt, controls, boogie);
-        sound.update(dt, 0, false);
+        sound.update(dt);
       } else if (match && (playing() || screen === "finish"))
         playFrame(match, dt);
-      else sound.update(dt, 0, false);
+      else sound.update(dt);
     } catch (error) {
       fail(error);
     }

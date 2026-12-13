@@ -48,12 +48,15 @@ export interface Dog {
   root: THREE.Group;
   body: THREE.Bone;
   paws: THREE.Bone[];
+  /** Touchdowns since the preceding pose. Bits 0..3 follow paws (FL, FR, BL, BR). */
+  readonly pawStrikes: number;
   pose(state: DogPose): void;
   setVisibility(weight: number): void;
 }
 
 const { sin, cos, PI, min, max } = Math;
 const tau = PI * 2;
+const contactTolerance = 0.0005;
 const { smoothstep, damp, lerp, clamp } = THREE.MathUtils;
 const jawOrigin = { x: 0, y: 0.52, z: 0 };
 
@@ -422,13 +425,20 @@ export async function loadDogs(): Promise<
       bodyCoat,
     );
     mesh.material = material;
+    const animate = animator(mesh.skeleton.bones, id, root);
+    let pawStrikes = 0;
     return {
       root,
       body: mesh.skeleton.getBoneByName("body")!,
       paws: ["FL", "FR", "BL", "BR"].map(
         (key) => mesh.skeleton.getBoneByName("paw" + key)!,
       ),
-      pose: animator(mesh.skeleton.bones, id, root),
+      get pawStrikes() {
+        return pawStrikes;
+      },
+      pose(state) {
+        pawStrikes = animate(state);
+      },
       setVisibility(weight) {
         material.opacity = weight;
         mesh.castShadow = weight > 0.5;
@@ -633,6 +643,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
   );
   const { body, hip, head } = bone;
   const legs = ["FL", "FR", "BL", "BR"].map((key, i) => ({
+    bit: 1 << i,
+    contactCycle: undefined as number | undefined,
     front: i < 2 ? 1 : -1,
     side: i % 2 ? -1 : 1,
     upper: bone["leg" + key],
@@ -686,6 +698,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
   let anger = 0,
     attention = 0,
     phase = seed,
+    revolutions = 0,
     pace = 0,
     fast = 0,
     walk = 1,
@@ -708,6 +721,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
     choreography = 0,
     spin = 0;
   let previousRow: number | undefined;
+  let previousTime = NaN;
   return function pose(state: DogPose) {
     const { dt, time, turn, airborne, dance, parts } = state;
     const bite = clamp(state.bite, 0, 1);
@@ -900,7 +914,9 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       0.49 + 0.137 * walk - 0.022 * spring,
       (0.456 + 0.059 * fast - 0.038 * quickness) / max(0.001, strideLength),
     );
-    phase = (phase + tau * dt * frequency) % tau;
+    const advance = phase + tau * dt * frequency;
+    revolutions += Math.floor(advance / tau);
+    phase = advance % tau;
     const gait = lead * sin(phase);
     const breath =
       (0.0058 * sin(t * 3.1) + 0.0015 * sin(t * 6.2 + 0.48)) *
@@ -1186,6 +1202,27 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.064 * spring * run * sin(2 * phase - 0.51 * side);
       ear.z += side * (0.072 * breadth * waiting - 0.11 * swivel);
     }
+    // Sample the contact edge only for a continuous ground stride. Jump
+    // landings have their own impact, including the compression afterwards.
+    let pawStrikes = 0;
+    const continuous =
+      movingFrame &&
+      dt <= 0.16 &&
+      time > previousTime &&
+      time - previousTime <= 0.17;
+    previousTime = time;
+    const stepping =
+      speed > 0.22 &&
+      travel > 0.18 &&
+      !airborne &&
+      !state.limp &&
+      !state.activeRecovery &&
+      !parts &&
+      !dance &&
+      !push &&
+      flight === undefined &&
+      !state.suspension &&
+      landTime > 0.12;
     for (const leg of legs) {
       const { front: f, side: s, upper, bend, lower, foot } = leg;
       // Four beats at a walk (BR, FR, BL, FL), diagonal pairs at a trot,
@@ -1198,7 +1235,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       const gallop =
         (f === 1 ? (leading ? 0 : 0.89) : leading ? 0.39 : -0.5) +
         0.019 * s * spring;
-      const cycle = phase / tau + lerp(offset, gallop, fast);
+      const gaitOffset = lerp(offset, gallop, fast);
+      const cycle = phase / tau + gaitOffset;
       const u = cycle - Math.round(cycle);
       const footSpeed = Math.hypot(
         forwardVelocity - 0.216 * s * angularVelocity,
@@ -1210,7 +1248,12 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       );
       const progress = 0.5 + u / (1 - stance);
       // Once the sole is within contact tolerance, commit to the landing.
-      const swing = progress < 0.0005 ? 0 : progress > 0.9995 ? 1 : progress;
+      const swing =
+        progress < contactTolerance
+          ? 0
+          : progress > 1 - contactTolerance
+            ? 1
+            : progress;
       const planted = swing === 0 || swing === 1;
       // The swing curve matches ground speed at touchdown and push-off.
       const sweep =
@@ -1350,6 +1393,22 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // Let the foot return to its regular stride after toe-off.
       const anchor = leg.anchor;
       const lock = run > 0.09 && jump < 0.16 && groove < 0.04 && pawLift < 0.01;
+      // Number each touchdown at the end of swing, even when a frame
+      // skips the entire stance. A change of pace can move the boundary
+      // backwards briefly, but a paw only sounds once per stride.
+      if (lock && stepping) {
+        const contact =
+          revolutions +
+          Math.floor(cycle - (0.5 - contactTolerance) * (1 - stance));
+        if (!continuous || leg.contactCycle === undefined) {
+          leg.contactCycle = contact;
+        } else if (contact > leg.contactCycle) {
+          leg.contactCycle = contact;
+          pawStrikes |= leg.bit;
+        }
+      } else {
+        leg.contactCycle = undefined;
+      }
       if (leg.planted) {
         anchor.applyQuaternion(frameChange).sub(delta);
         leg.drift.copy(anchor).sub(p);
@@ -1560,5 +1619,6 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       snarl,
       limp,
     });
+    return pawStrikes;
   };
 }

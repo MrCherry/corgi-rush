@@ -17,7 +17,7 @@ Both archives contain 44.1 kHz recordings. The generator mixes the channels to m
 
 [clips.py](../../../scripts/royale/audio/clips.py) synthesizes all other layers directly at 48 kHz. No external instruments, impulse responses or sample libraries are needed.
 
-- The jump combines two paw contacts, a short rush of air and the faint ring of a collar buckle. The dash uses filtered turbulence with a separate trailing wake.
+- The jump combines two paw contacts, a short rush of air and the faint ring of a collar buckle. The sprint cue uses filtered turbulence with a separate trailing wake.
 - The bite combines two jaw contacts with a quick approach sound. Tiny overlapping cracks and a quiet water layer give treats their crunch.
 - Damped resonances shape the wooden button, rounded collision knock, bell and wind chimes. The result cues use short, original marimba phrases lasting 1.48 and 1.31 seconds.
 - Wind uses four bands of periodic noise with slower gusts and leaf rustle. The 10.24-second loop starts at a quiet zero crossing. Bird calls follow individual pitch and breath curves.

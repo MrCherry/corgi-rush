@@ -90,11 +90,11 @@ export function mount() {
     <div id="feed"></div>
     <div id="toast" role="status"></div><div id="outside">Get inside the ring!</div>
     <div id="controls">
-      <div id="meters"><div>${icon("heart")}<div class="bar"><i id="hp"></i><b id="hp-text"></b></div></div><div>${icon("bolt")}<div class="bar"><i id="rage"></i><b id="rage-text"></b></div></div></div>
+      <div id="meters"><div>${icon("heart")}<div class="bar"><i id="hp"></i><b id="hp-text"></b></div></div><div>${icon("bolt")}<div class="bar"><i id="rage"></i><b id="rage-text"></b></div></div><div>${icon("sprint")}<div class="bar"><i id="stamina"></i><b id="stamina-text"></b></div></div></div>
       <div id="joystick"></div>
       <div id="abilities">${(
         [
-          ["ShiftLeft", "Shift", "dash", "Dash"],
+          ["ShiftLeft", "Shift", "sprint", "Sprint"],
           ["Space", "Space", "jump", "Jump"],
           ["KeyE", "E", "music", "Dance"],
           ["KeyQ", "Q", "bolt", "Rage"],
@@ -168,18 +168,19 @@ export function help() {
   dialog(
     "How to play",
     `
-    <p>Outlast 15 rivals. Stay inside the shrinking ring and grab bone treats for health and rage.</p>
-    <p>When the green light comes on, click, press Space or tap Jump from plane. Repeat to open your parachute early. It opens automatically if you wait. Steer with WASD, hold Shift to descend faster and aim for a roof or open ground.</p>
+    <p>Outlast 15 rivals. Stay inside the shrinking ring and grab bone treats for health, rage and stamina.</p>
+    <p>When the green light comes on, click, press Space or tap Jump from plane. Press again to open your parachute above 30 m. A closed chute or a late opening can kill you. Steer with WASD, hold Shift to descend faster and aim for a roof or open ground.</p>
     <p>Press M or tap the radar to see the full map. The dashed circle shows the next safe area. On the ground, only nearby opponents in the open show on radar.</p>
-    <p>Houses have two entrances and supplies inside. Walls block sight and bites. Get under a roof to disappear from enemy radar. The ring still reaches indoors.</p>
+    <p>Houses have two entrances and supplies inside. Walls block sight and bites. Get under a roof to disappear from enemy radar. Watch for cats. Red eyes and a hiss mean back away. Their swipes can knock you out, and you cannot hurt them.</p>
     <div class="keys">
       <div><kbd>WASD</kbd> Move</div><div><kbd>Space</kbd> Jump</div>
-      <div><kbd>F</kbd> or click <strong>Bite</strong></div><div><kbd>Shift</kbd> Dash</div>
+      <div><kbd>F</kbd> or click <strong>Bite</strong></div><div><kbd>Shift</kbd> Hold to sprint</div>
       <div><kbd>E</kbd> Dance</div><div><kbd>Q</kbd> Rage</div>
       <div><kbd>Wheel</kbd> Zoom</div><div><kbd>Esc</kbd> Pause</div>
     </div>
     <p>${prefs.mouse ? "Play captures the mouse for continuous turns and vertical orbits. If your cursor stays visible, hold it at an edge to keep turning. Esc releases the mouse and pauses. Enable Keep horizon level in Settings to avoid flipping over." : "Drag with the right mouse button to look around."} Press C to reset the camera.</p>
-    <p>Hold bite to snap at nearby rivals. Dash into a bite for a bigger hit, or launch a tennis ball at them.</p>
+    <p>Hold bite to snap at nearby rivals. Sprint into a bite for a bigger hit, or launch a tennis ball at them.</p>
+    <p>Sprint for five seconds on a full bar. Release Shift to recover. Bones refill stamina. Some cases give 15 seconds of unlimited sprint.</p>
     <p>Dance for two seconds to send a shockwave and build rage. At full charge, unleash seven seconds of angry chomps!</p>
     <p>Look for golden treats and bone broth indoors. A white cross on a case means full health. Other cases grant speed, full rage, a shield, a bone magnet, stronger bites or higher jumps. Shields last 14 seconds and cannot stop the storm.</p>
     <p class="touch-help">Use the stick to move and swipe the field to look around.</p>

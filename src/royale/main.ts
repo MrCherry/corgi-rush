@@ -350,16 +350,22 @@ function respond(m: Match, e: Notice) {
         : e.kind === "spring"
           ? "jump"
           : e.kind;
-  if (cue !== "ready") sound.play(cue, gain, pan, muffled);
+  if (cue !== "ready" && !(cue === "crash" && !e.id))
+    sound.play(cue, gain, pan, muffled);
   if (e.kind === "out" && !e.id)
     reason =
-      e.source === -1
-        ? "Caught in the storm"
-        : "Chomped by " + names[e.source!];
+      e.source === -3
+        ? "Hard landing · Open your chute above 30 m"
+        : e.source === -2
+          ? "Clawed by a house cat"
+          : e.source === -1
+            ? "Caught in the storm"
+            : "Chomped by " + names[e.source!];
 }
 function finished(m: Match) {
   screen = "finish";
   sound.mode("end");
+  if (m.flight?.player.crashed) sound.play("crash");
   sound.play(m.player.alive ? "win" : "lose");
   if (m.player.alive) {
     stage.party();
@@ -395,7 +401,8 @@ function playFrame(m: Match, dt: number) {
         hud.toast("Dance to build rage", 1);
       const dancing = m.player.dancing;
       const flight = m.flight!;
-      const onDeck = flight.player.onDeck,
+      const danger = flight.player.danger,
+        onDeck = flight.player.onDeck,
         packed = flight.player.deployed < 0,
         airborne = m.player.descending;
       const turn = flight.player.turnAt(flight.time);
@@ -414,7 +421,8 @@ function playFrame(m: Match, dt: number) {
             );
       }
       if (packed && flight.player.deployed >= 0) sound.deploy();
-      if (airborne && !m.player.descending) {
+      if (!danger && flight.player.danger) sound.play("warning");
+      if (airborne && !m.player.descending && !flight.player.crashed) {
         sound.mode("battle");
         sound.touchdown();
       }

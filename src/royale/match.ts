@@ -1,5 +1,6 @@
 import { teeth, biteContact, type Jaw, type Contact } from "./fangs";
-import { decide } from "./brain";
+import { decide, recoilFromCat } from "./brain";
+import { Cats } from "./cats";
 import { Airlift } from "./drop";
 import { groves } from "./groves";
 import { covers, obstructed, shelters } from "./shelters";
@@ -49,7 +50,7 @@ export const scarves = [
 ];
 export const packSize = names.length;
 export const rageDuration = 7;
-export const dashCooldown = 2.4;
+export const maxStamina = 100;
 export const ringStart = 22;
 export const ringDelay = 12;
 export const ring = (seconds: number, size = ringStart) =>
@@ -85,7 +86,7 @@ export interface Command {
   z: number;
   bite?: boolean;
   jump?: boolean;
-  dash?: boolean;
+  sprint?: boolean;
   dance?: boolean;
   rage?: boolean;
 }
@@ -93,7 +94,11 @@ export const still = { x: 0, z: 0 };
 export type Signal =
   | "jump"
   | "bite"
-  | "dash"
+  | "sprint"
+  | "catHit"
+  | "swipe"
+  | "hiss"
+  | "crash"
   | "rage"
   | "dance"
   | "pulse"
@@ -118,6 +123,7 @@ export interface Notice {
   source?: number;
   value?: number;
   fuel?: number;
+  stamina?: number;
   golden?: boolean;
   contact?: Contact;
 }
@@ -126,7 +132,14 @@ export class Pup {
   charge = 0;
   fury = 0;
   cooldown = 0;
-  dashTimer = 0;
+  stamina = maxStamina;
+  sprinting = false;
+  sprintBite = false;
+  exhausted = false;
+  private needsSprintRelease = false;
+  private recoveryDelay = 0;
+  endless = 0;
+
   jumpTimer = 0;
   invulnerable = 0;
   dancing = 0;
@@ -160,6 +173,38 @@ export class Pup {
     public facing: number,
     readonly region: number,
   ) {}
+
+  restoreStamina(amount = maxStamina) {
+    this.stamina += amount;
+    if (this.stamina >= maxStamina - 1e-6) this.stamina = maxStamina;
+    if (this.endless || amount >= maxStamina) this.needsSprintRelease = false;
+    if (!this.needsSprintRelease && this.stamina >= 30) this.exhausted = false;
+  }
+
+  recoverStamina() {
+    this.endless = Math.max(0, this.endless - step);
+    if (this.recoveryDelay > 0) this.recoveryDelay -= step;
+    else if (!this.sprinting && this.stamina < maxStamina)
+      this.restoreStamina(
+        20 * step * (this.region === 3 ? 2 : 1) * (this.bounce ? 2 : 1),
+      );
+  }
+
+  // Emptying the bar requires a release so holding Shift cannot cause rapid bursts.
+  sprint(held: boolean, moving: boolean) {
+    if (!held) this.needsSprintRelease = false;
+    if (!this.needsSprintRelease && this.stamina >= 30) this.exhausted = false;
+    this.sprinting = held && moving && !this.exhausted && this.stamina > 0;
+    if (!this.sprinting || this.endless) return;
+    this.recoveryDelay = 0.75;
+    this.stamina -= 20 * step;
+    if (this.stamina < 1e-6) {
+      this.stamina = 0;
+      this.sprinting = false;
+      this.exhausted = this.needsSprintRelease = true;
+    }
+  }
+
   get pos() {
     return (this.tumble?.links[0] ?? this.body).translation();
   }
@@ -187,6 +232,7 @@ function sequence(seed: number) {
 }
 
 export class Match {
+  readonly cats: Cats;
   readonly world: R.World;
   readonly pups: Pup[] = [];
   readonly balls: ReturnType<typeof tennisBall>[] = [];
@@ -320,6 +366,7 @@ export class Match {
       this.balls.push(tennisBall(this.world, spot.x, spot.z, region));
     }
     distribute(this, sequence(seed ^ 0x7d261e8d));
+    this.cats = new Cats(this, sequence(seed ^ 0x9fe5ca1));
   }
 
   private freeSpot(a: number, r: number, padding: number) {
@@ -417,8 +464,10 @@ export class Match {
       collect(p, prize);
       this.notify("bonus", p, undefined, gift.kind);
     }
-    if (p.hp >= 100 && (p.charge >= 100 || p.fury)) return;
+    if (p.hp >= 100 && p.stamina >= maxStamina && (p.charge >= 100 || p.fury))
+      return;
     const hp = p.hp,
+      stamina = p.stamina,
       charge = p.charge;
     let golden = false;
     for (const snack of this.snacks) {
@@ -430,11 +479,13 @@ export class Match {
       this.restocking.push(snack);
       p.hp = Math.min(100, p.hp + portions * (this.event === 3 ? 24 : 12));
       this.fuel(p, 11 * portions);
-      if (p.hp >= 100 && (p.charge >= 100 || p.fury)) break;
+      p.restoreStamina(snack.golden ? maxStamina : 25);
+      if (p.hp >= 100 && p.stamina >= maxStamina && (p.charge >= 100 || p.fury))
+        break;
     }
     // A magnet can collect several treats on the same tick. One combined
     // gain keeps the label legible and avoids stacking identical sounds.
-    if (hp !== p.hp || charge !== p.charge) {
+    if (hp !== p.hp || charge !== p.charge || stamina !== p.stamina) {
       const notice = this.notify(
         "snack",
         p,
@@ -442,6 +493,7 @@ export class Match {
         Math.ceil(p.hp) - Math.ceil(hp),
       );
       notice.fuel = p.charge - charge;
+      notice.stamina = Math.round(p.stamina - stamina);
       notice.golden = golden;
     }
   }
@@ -471,14 +523,7 @@ export class Match {
     if (input.dance && grounded && !p.dancing && !p.bite) {
       p.dancing = step;
       this.notify("dance", p);
-    } else if (
-      input.dance ||
-      moving ||
-      input.bite ||
-      input.jump ||
-      input.dash ||
-      input.rage
-    )
+    } else if (input.dance || moving || input.bite || input.jump || input.rage)
       p.dancing = 0;
     if (input.rage && p.charge >= 100) {
       p.fury = rageDuration;
@@ -530,15 +575,14 @@ export class Match {
       }
       p.lockedHeading = direction;
       p.bite = 0.34;
+      p.sprintBite = p.sprinting && Math.hypot(v.x, v.z) > 8;
       p.connected = false;
       p.jaw = undefined;
       p.cooldown =
         (p.id ? 0.89 + this.random() * 0.53 : 0.54) * (p.fury > 0 ? 0.69 : 1);
       this.notify("bite", p);
     }
-    const dashing = input.dash && p.dashTimer <= 0;
-    if (dashing && p.bite <= 0.16) p.lockedHeading = direction;
-    const lunge = p.bite > 0.16 || p.dashTimer > dashCooldown - 0.17 || dashing;
+    const lunge = p.bite > 0.16;
     const delta = (lunge ? p.lockedHeading : direction) - p.facing;
     const turn = clamp(
       Math.atan2(Math.sin(delta), Math.cos(delta)),
@@ -556,39 +600,30 @@ export class Match {
       vy = p.bounce ? 8.6 : 6.7;
       this.notify("jump", p);
     }
-    if (dashing) {
-      p.dashTimer = dashCooldown;
-      this.notify("dash", p);
-    }
-    const dash = p.dashTimer > dashCooldown - 0.19;
+    const wasSprinting = p.sprinting;
+    p.sprint(!!input.sprint, moving && !pivot && (grounded || wasSprinting));
+    if (p.sprinting && !wasSprinting) this.notify("sprint", p);
     const wet =
       grounded &&
       (this.region === 4
         ? p.floor < 0.085
         : this.terrain.pools.some((pool) => inside(at, pool)));
-    const speed = dash
-      ? 15
-      : pivot
-        ? 0
-        : p.bite > 0.22
-          ? 8.6
-          : Math.min(1, Math.hypot(input.x, input.z)) *
-            (p.zoom ? 10 : p.fury > 0 ? 8.7 : 6.7) *
-            (wet ? (this.region === 2 ? 1.18 : 0.78) : 1);
-    const k = dash
-      ? 0.7
-      : pivot
-        ? 0.5
-        : p.bump > 0.25
-          ? 0.016
-          : !grounded
-            ? 0.096
-            : wet && this.region === 2
-              ? 0.049
-              : 0.26;
-    const heading = dash ? p.lockedHeading : p.facing;
-    let vx = v.x + (Math.sin(heading) * speed - v.x) * k,
-      vz = v.z + (Math.cos(heading) * speed - v.z) * k;
+    const run =
+      Math.min(1, Math.hypot(input.x, input.z)) *
+      ((p.zoom ? 10 : p.fury > 0 ? 8.7 : 6.7) + (p.sprinting ? 4 : 0)) *
+      (wet ? (this.region === 2 ? 1.18 : 0.78) : 1);
+    const speed = pivot ? 0 : p.bite > 0.22 ? Math.max(8.6, run) : run;
+    const k = pivot
+      ? 0.5
+      : p.bump > 0.25
+        ? 0.016
+        : !grounded
+          ? 0.096
+          : wet && this.region === 2
+            ? 0.049
+            : 0.26;
+    let vx = v.x + (Math.sin(p.facing) * speed - v.x) * k,
+      vz = v.z + (Math.cos(p.facing) * speed - v.z) * k;
     if (
       grounded &&
       !p.spring &&
@@ -611,6 +646,7 @@ export class Match {
         vy = 3.55;
         p.bump = 0.48;
         p.dancing = 0;
+        p.sprinting = false;
         this.notify("bump", p);
         break;
       }
@@ -643,7 +679,6 @@ export class Match {
     const now = teeth(a, p.facing, p.bite / 0.34);
     const previous = p.jaw ?? now;
     p.jaw = now;
-    const dashing = p.dashTimer > dashCooldown - 0.39;
     for (const dog of this.pups) {
       if (
         dog === p ||
@@ -669,7 +704,7 @@ export class Match {
       p.connected = true;
       p.combo = this.time - p.lastHit < 3 ? p.combo + 1 : 1;
       p.lastHit = this.time;
-      const heavy = dashing || p.combo % 3 === 0 || p.fury > 0;
+      const heavy = p.sprintBite || p.combo % 3 === 0 || p.fury > 0;
       const base = p.id ? (dog.id ? 17 : 15) : 25;
       this.hit(
         p,
@@ -716,7 +751,7 @@ export class Match {
     p.lastHurt = this.time;
     this.fuel(p, 12);
     p.dancing = p.bite = p.spin = 0;
-    p.dashTimer = Math.min(p.dashTimer, dashCooldown - 0.39);
+    p.sprinting = false;
     const strength = p.hp === 0 ? 11 : p.fury > 0 ? power * 0.6 : power;
     p.tumble = new Tumble(
       this.world,
@@ -733,11 +768,50 @@ export class Match {
     if (p.hp === 0) this.eliminate(p);
   }
 
-  private eliminate(p: Pup) {
+  hurtByCat(p: Pup, x: number, z: number) {
+    if (
+      this.done ||
+      !p.alive ||
+      p.descending ||
+      p.tumble ||
+      p.bubble ||
+      p.invulnerable
+    )
+      return false;
+    const dx = p.pos.x - x,
+      dz = p.pos.z - z;
+    const angle = dx || dz ? Math.atan2(dx, dz) : p.facing + Math.PI;
+    const damage = Math.min(27, p.hp);
+    p.hp -= damage;
+    p.lastAttacker = -1;
+    p.lastHurt = this.time;
+    p.bite = p.spin = p.dancing = 0;
+    p.sprinting = false;
+    p.bump = 0.32;
+    p.body.setLinvel(
+      { x: Math.sin(angle) * 4.65, y: 1.1, z: Math.cos(angle) * 4.65 },
+      true,
+    );
+    this.fuel(p, 12);
+    this.notify("catHit", p, undefined, damage);
+    if (!p.hp) this.eliminate(p, -2);
+    else recoilFromCat(this, p, x, z);
+    return true;
+  }
+
+  crash(p: Pup) {
+    if (!p.alive || this.done) return;
+    p.bite = p.spin = p.dancing = 0;
+    this.notify("crash", p);
+    this.eliminate(p, -3);
+  }
+
+  private eliminate(p: Pup, cause?: number) {
+    p.sprinting = false;
     p.place = this.alive--;
     p.death = this.time;
     p.hp = 0;
-    const source = this.time - p.lastHurt < 4 ? p.lastAttacker : -1;
+    const source = cause ?? (this.time - p.lastHurt < 4 ? p.lastAttacker : -1);
     if (source >= 0) {
       const killer = this.pups[source];
       killer.kos++;
@@ -787,14 +861,7 @@ export class Match {
     p.bite = Math.max(0, p.bite - step);
     p.cooldown = Math.max(0, p.cooldown - step);
     p.invulnerable = Math.max(0, p.invulnerable - step);
-    p.dashTimer = Math.max(
-      0,
-      p.dashTimer -
-        step *
-          (p.dashTimer >= 2
-            ? 1
-            : (this.region === 3 ? 2 : 1) * (p.bounce ? 2 : 1)),
-    );
+    if (p.alive && !p.descending) p.recoverStamina();
     p.jumpTimer = Math.max(0, p.jumpTimer - step);
     p.fury = Math.max(0, p.fury - step);
     if (p.tumble) {
@@ -810,7 +877,7 @@ export class Match {
     if (this.done) return;
     if (this.flight?.active) {
       this.flight.update(this, input);
-      if (!this.flight.grounded) return;
+      if (!this.flight.grounded || this.done) return;
     }
     this.time += step;
     this.surprises();
@@ -876,6 +943,7 @@ export class Match {
               this.region,
             );
             p.bite = p.dancing = 0;
+            p.sprinting = false;
             this.notify("bump", p);
             ball.flight = 0;
             break;
@@ -893,6 +961,8 @@ export class Match {
         }
       }
     }
+    if (!this.done && this.pups.some((p) => p.alive && !p.descending))
+      this.cats.step(this);
     this.world.step();
   }
   settle() {

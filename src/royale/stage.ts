@@ -1,3 +1,4 @@
+import { makeCat } from "./cat-model";
 import { coats } from "./coats";
 import * as T from "three";
 import { loadDogs, type Dog } from "./dog";
@@ -5,13 +6,7 @@ import { makeArena } from "./arena";
 import { below, incline } from "./ground";
 import { Lighting } from "./rays";
 import { Props, playerShadow, shadow } from "./props";
-import {
-  packSize,
-  scarves,
-  dashCooldown,
-  type Match,
-  type Notice,
-} from "./match";
+import { packSize, scarves, type Match, type Notice } from "./match";
 import { prefs, el } from "./menu";
 import { Tracks } from "./tracks";
 import { TitleScene } from "./title";
@@ -40,10 +35,12 @@ export class Stage {
   private flight = new FlightView();
   private rig = new FollowCamera();
   private indoors = 0;
+  private shoulder = 0;
   private props = new Props();
   private tracks = new Tracks();
   private hits = new Impact();
   private dogs: Dog[] = [];
+  private cats = new Map<number, ReturnType<typeof makeCat>>();
   private focus = new Int16Array(packSize);
   private groundHeight?: (x: number, z: number, y: number) => number;
   private contacts = playerShadow();
@@ -150,11 +147,12 @@ export class Stage {
     const wardrobe = !match;
     const region = match?.region ?? 0;
     this.focus.fill(-1);
+    for (const cat of this.cats.values()) cat.root.visible = false;
     this.flight.group.visible = false;
     this.title.root.visible = false;
     this.rig.reset();
     this.camera.up.set(0, 1, 0);
-    this.indoors = 0;
+    this.indoors = this.shoulder = 0;
     this.groundHeight = (x, z, y) => below(region, x, z, y);
     this.arena = this.arenas[region] ??= makeArena(region, this.renderer);
     this.arena.interior.visible = !wardrobe;
@@ -268,7 +266,8 @@ export class Stage {
     if (prefs.shake && (!e.id || e.source === 0)) {
       if (e.kind === "bonk" || e.kind === "hit")
         this.shake = e.kind === "bonk" ? 0.145 : 0.08;
-      if (e.kind === "rage") this.shake = 0.1;
+      if (e.kind === "rage" || e.kind === "catHit") this.shake = 0.1;
+      if (e.kind === "crash") this.shake = 0.18;
     }
     if (e.contact && prefs.blood) this.hits.emit(e.contact);
     this.props.event(e);
@@ -286,7 +285,7 @@ export class Stage {
     this.elevation = smooth(this.elevation, control.pitch, dt, 40);
     this.zoom = smooth(this.zoom, control.zoom, dt);
     const look = this.orbit;
-    const speedUp = player.dashTimer > dashCooldown - 0.2;
+    const speedUp = player.sprinting;
     this.disco = match.event === 1;
     const chasing = player.tumble ? 12 : 21;
     this.center.lerp(pos, 1 - Math.exp(-chasing * dt));
@@ -307,7 +306,33 @@ export class Stage {
       dt,
       12,
     );
-    const pitch = restingPitch + this.elevation;
+    // Look past the corgi's ears when an angry cat is directly ahead.
+    // Keep yaw under mouse control and sweep both offsets against the room.
+    const facingCat =
+      !close &&
+      player.alive &&
+      !player.descending &&
+      match.cats.residents.some((cat) => {
+        if (!cat.anger || Math.abs(cat.y + 0.52 - pos.y) > 1.2) return false;
+        const dx = pos.x - cat.x,
+          dz = pos.z - cat.z;
+        const d = Math.hypot(dx, dz);
+        return (
+          d < 4.8 &&
+          dx * Math.sin(look) + dz * Math.cos(look) > 0.77 * d &&
+          !obstructed(match.region, pos, { x: cat.x, y: cat.y + 0.6, z: cat.z })
+        );
+      });
+    this.shoulder = smooth(this.shoulder, facingCat ? this.indoors : 0, dt, 6);
+    const frame =
+      this.shoulder *
+      (1 -
+        T.MathUtils.smoothstep(
+          Math.abs(Math.sin(this.elevation * 0.5)),
+          0.04,
+          0.22,
+        ));
+    const pitch = restingPitch + this.elevation + 0.37 * frame;
     const portrait = Math.max(0, 1.2 - this.camera.aspect);
     const outside = (5.05 + 0.9 * portrait - 1.3 * this.face) * this.zoom;
     const inside = (2.42 + 0.48 * portrait) * Math.min(1.24, this.zoom);
@@ -317,7 +342,11 @@ export class Stage {
     const rise = Math.sin(pitch),
       reach = Math.cos(pitch);
     this.aim.copy(this.center).y +=
-      0.74 - 0.28 * this.face - 0.12 * this.indoors;
+      0.74 - 0.28 * this.face - 0.12 * this.indoors - 0.22 * frame;
+    const slide =
+      1.31 * frame * Math.min(1, this.camera.aspect) * Math.min(1, this.zoom);
+    this.aim.x += slide * z;
+    this.aim.z -= slide * x;
     this.camera.position.set(
       this.aim.x + x * distance * reach + offset(95),
       this.aim.y + distance * rise + offset(71),
@@ -356,6 +385,36 @@ export class Stage {
     }
     this.camera.lookAt(this.aim);
     this.camera.updateProjectionMatrix();
+    for (const [id, cat] of match.cats.residents.entries()) {
+      const eye = this.camera.position;
+      const d2 =
+        (cat.x - eye.x) ** 2 +
+        (cat.y + 0.5 - eye.y) ** 2 +
+        (cat.z - eye.z) ** 2;
+      let model = this.cats.get(id);
+      if (d2 > 32 ** 2 || d2 < 0.52 ** 2) {
+        if (model) model.root.visible = false;
+        continue;
+      }
+      if (!model) {
+        model = makeCat(id);
+        this.cats.set(id, model);
+        const shade = shadow(1.05, 1.65);
+        shade.position.y = 0.012;
+        model.root.add(shade);
+        this.actors.add(model.root);
+      }
+      model.root.visible = true;
+      model.root.position.set(cat.x, cat.y + 0.02, cat.z);
+      model.root.rotation.y = cat.yaw;
+      model.pose(
+        this.time,
+        cat.anger,
+        cat.swipe,
+        cat.side,
+        Math.min(1, cat.speed / 2),
+      );
+    }
     for (const p of match.pups) {
       const i = p.id,
         dog = this.dogs[i],

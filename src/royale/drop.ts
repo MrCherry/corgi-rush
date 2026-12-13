@@ -9,6 +9,9 @@ type Point = { x: number; z: number };
 const clip = (x: number) => Math.max(-1, Math.min(1, x));
 export const doorsOpen = 5.6,
   lastExit = 29;
+// A fast dive under a fully inflated canopy settles at 10.1 m/s.
+// Compare the real vertical speed with a little room for imperfect flares.
+const safeImpactSpeed = 13;
 export const unfold = (t: number) => {
   const f = Math.min(1, Math.max(0, t));
   return f * f * (3 - 2 * f);
@@ -24,6 +27,9 @@ export class Jumper {
   readonly spring: number;
   deployed = -1;
   landed = -1;
+  openRequested = false;
+  crashed = false;
+  clearance = Infinity;
   bank = 0;
   walk = 0;
   row = 0;
@@ -58,10 +64,16 @@ export class Jumper {
   get flying() {
     return this.landed < 0;
   }
+  get canDeploy() {
+    return this.flying && !this.onDeck && this.deployed < 0;
+  }
+  get danger() {
+    return this.canDeploy && this.clearance < 45;
+  }
 }
 
 // The rear ramp is the plane's origin. It travels north along the map's
-// centreline. All times (including auto-deploy and touchdown) use match ticks.
+// centreline. Exits, canopy inflation and touchdown all use match ticks.
 export class Airlift {
   time = 0;
   readonly deadline: number;
@@ -193,6 +205,10 @@ export class Airlift {
       const s = this.seats[p.id];
       if (!s.flying) continue;
       const pilot = !p.id && input;
+      // The jump button is edge-triggered. Check before processing departure
+      // so one press never doubles as an opening. Queue a quick second tap
+      // during the leap, then wait for the harness to clear the sill.
+      if (pilot && input.jump && !s.aboard) s.openRequested = true;
       if (s.onDeck) {
         if (
           s.aboard &&
@@ -217,16 +233,14 @@ export class Airlift {
       const elapsed = this.time - s.exited;
       const at = p.pos,
         clearance = at.y - 0.52 - below(match.region, at.x, at.z, at.y);
-      if (
-        s.deployed < 0 &&
-        (elapsed >= (match.region === 0 ? 1.79 : 1.43) + 0.06 * (p.id % 4) ||
-          clearance < 23 ||
-          (pilot && input.jump && elapsed > 0.28))
-      )
-        s.deployed = this.time;
+      const deploy = pilot
+        ? s.openRequested && leap >= 0.08
+        : elapsed >= (match.region === 0 ? 1.79 : 1.43) + 0.06 * (p.id % 4) ||
+          clearance < 23;
+      if (s.canDeploy && deploy) s.deployed = this.time;
       s.canopy = s.deployed < 0 ? 0 : unfold((this.time - s.deployed) / 0.56);
       const open = s.canopy,
-        brake = pilot && input.dash;
+        brake = pilot && input.sprint;
       const sink = brake ? 10.1 : 5.35;
       s.vy += step * (-14.8 + open * (14.8 + (-sink - s.vy) * 4.2));
       if (clearance < 2.1 && open > 0.9) s.vy += (-2.95 - s.vy) * 0.11;
@@ -285,6 +299,7 @@ export class Airlift {
         }
       const base = below(match.region, x, z, at.y) + 0.52;
       const y = Math.max(base, at.y + s.vy * step);
+      s.clearance = y - base;
       const angle = Math.atan2(s.vx, s.vz) - p.facing;
       const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
       const rate = clip(turn * 1.8) * 4.9 * unfold((leap - 0.42) / 0.56);
@@ -293,12 +308,18 @@ export class Airlift {
       p.body.setTranslation({ x, y, z }, false);
       p.body.setRotation(yaw(p.facing), false);
       p.body.setLinvel({ x: s.vx, y: s.vy, z: s.vz }, false);
-      if (y <= base + 0.001) {
+      if (s.clearance <= 0.001) {
         s.landed = this.lastLanding = this.time;
         this.grounded++;
         s.canopy = 0;
         p.descending = false;
         p.body.setEnabled(true);
+        if (s.deployed < 0 || s.vy < -safeImpactSpeed) {
+          s.crashed = true;
+          p.body.setLinvel({ x: s.vx, y: -9, z: s.vz }, true);
+          match.crash(p);
+          continue;
+        }
         p.body.setLinvel({ x: s.vx * 0.48, y: -1.2, z: s.vz * 0.48 }, true);
         p.invulnerable = 1.75;
         p.brain = 0.33;

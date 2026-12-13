@@ -262,9 +262,7 @@ export class Controls {
       x: c * x + s * z,
       z: c * z - s * x,
       bite: down("KeyF") || (!glide && down("Mouse0")),
-      dash: glide
-        ? down("ShiftLeft", "ShiftRight")
-        : this.pressed.has("ShiftLeft") || this.pressed.has("ShiftRight"),
+      sprint: down("ShiftLeft", "ShiftRight"),
       jump: this.pressed.has("Space") || (glide && this.pressed.has("Mouse0")),
       dance: this.pressed.has("KeyE"),
       rage: this.pressed.has("KeyQ"),

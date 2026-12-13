@@ -35,3 +35,7 @@ python3 scripts/royale/audio/dogs.py
 python3 scripts/royale/audio/clips.py
 npm test -- tests/royale-audio.test.ts
 ```
+
+## House cats
+
+[Zabuhailo’s original cat hiss](https://freesound.org/people/Zabuhailo/sounds/146963/) is released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The [high-quality preview](https://cdn.freesound.org/previews/146/146963_2580450-hq.mp3) ships as `public/royale/audio/hiss.mp3`. Web Audio adjusts gain and pitch during playback and places the hiss at the cat.

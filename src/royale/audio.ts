@@ -22,7 +22,12 @@ type Cue =
   | "lose"
   | "storm"
   | "final"
-  | "dash"
+  | "sprint"
+  | "hiss"
+  | "swipe"
+  | "catHit"
+  | "warning"
+  | "crash"
   | "bark"
   | "pulse";
 type Clip = keyof typeof clips;
@@ -35,7 +40,10 @@ const pick = (...options: Clip[]) =>
 const separation: Partial<Record<Cue, number>> = {
   bark: 0.94,
   bite: 0.18,
-  dash: 0.23,
+  sprint: 0.4,
+  hiss: 1.2,
+  swipe: 0.25,
+  warning: 2,
   jump: 0.18,
   hit: 0.12,
   bonk: 0.15,
@@ -129,6 +137,7 @@ export class Soundtrack {
   private levels = { music: 0.56, effects: 0.8, voice: 0.85, dogs: 0.8 };
   private clips?: AudioBuffer;
   private kennel?: AudioBuffer;
+  private hiss?: AudioBuffer;
   private booth?: AudioBuffer;
   private voices = new Commentary();
   private calls = new Rotation<keyof typeof dogs>();
@@ -165,6 +174,9 @@ export class Soundtrack {
       const graph = (this.graph = setup());
       const { ctx, wind } = graph;
       const warn = (error: unknown) => console.warn("Corgi Rush audio", error);
+      void decode(ctx, "hiss.mp3")
+        .then((b) => (this.hiss = b))
+        .catch(warn);
       void decode(ctx, "dogs.flac")
         .then((b) => (this.kennel = b))
         .catch(warn);
@@ -455,7 +467,34 @@ export class Soundtrack {
       case "jump":
         fx("hop", 0.28, roll(0.92, 1.08));
         break;
-      case "dash":
+      case "warning":
+        this.sample("alert", 0.35);
+        break;
+      case "crash":
+        fx("impact", 0.62, 0.7);
+        break;
+      case "hiss":
+        // The unmodified recording peaks at -16.7 dBFS.
+        if (this.hiss)
+          this.emit(
+            this.hiss,
+            [0, this.hiss.duration],
+            2.8 * gain,
+            pan,
+            roll(0.94, 1.06),
+            0,
+            "room",
+            muffled,
+          );
+        break;
+      case "swipe":
+        fx("dash", 0.27, 1.6);
+        break;
+      case "catHit":
+        fx("impact", 0.48, roll(1.08, 1.26));
+        if (Math.random() < 0.35) vocal("alert", 0.41, 0.06);
+        break;
+      case "sprint":
         fx("dash", 0.36, roll(0.9, 1.08));
         break;
       case "bite":

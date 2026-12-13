@@ -199,6 +199,7 @@ class Routes {
 
 const maps = new WeakMap<Match, Routes>();
 interface Memory {
+  cat?: { house: Shelter; sign: number; hit: number };
   hideout?: Point;
   restUntil?: number;
   searchUntil?: number;
@@ -294,12 +295,7 @@ function roomWaypoint(
   }
 }
 
-export function decide(m: Match, p: Pup): Command {
-  let routes = maps.get(m);
-  if (!routes) {
-    routes = new Routes(m);
-    maps.set(m, routes);
-  }
+function mindOf(p: Pup) {
   let mind = minds.get(p);
   if (!mind) {
     mind = {
@@ -312,6 +308,62 @@ export function decide(m: Match, p: Pup): Command {
     };
     minds.set(p, mind);
   }
+  return mind;
+}
+
+// Learn about occupied houses on contact, never by reading the spawn list.
+export function recoilFromCat(m: Match, p: Pup, x: number, z: number) {
+  const pos = p.pos;
+  const house = shelters(m.region).find((h) => covers(h, pos));
+  if (!house) return;
+  const mind = mindOf(p);
+  const a = houseLocal(house, pos),
+    b = houseLocal(house, { x, z });
+  const sign = Math.sign(Math.abs(a.z - b.z) > 0.35 ? a.z - b.z : a.z || 1);
+  mind.cat = { house, sign, hit: m.time };
+  mind.hideout = undefined;
+  mind.restUntil = undefined;
+  mind.visited = mind.landmark;
+  p.brain = 0;
+}
+
+export function decide(m: Match, p: Pup): Command {
+  let routes = maps.get(m);
+  if (!routes) {
+    routes = new Routes(m);
+    maps.set(m, routes);
+  }
+  const mind = mindOf(p);
+  if (mind.cat) {
+    const { house, sign, hit } = mind.cat;
+    const pos = p.pos;
+    if (m.time - hit > 12 || p.bubble) mind.cat = undefined;
+    else if (
+      m.time - hit < 3 &&
+      covers(house, pos, 1.6) &&
+      pos.y < house.y + 1.9
+    ) {
+      // Line up with the aisle before crossing the narrow doorway.
+      const offset = houseLocal(house, pos);
+      const exit = houseWorld(
+        house,
+        0,
+        sign * (house.depth / 2 + (Math.abs(offset.x) > 0.72 ? -1.35 : 3.2)),
+      );
+      const d = distance(exit, pos) || 1;
+      const x = (exit.x - pos.x) / d,
+        z = (exit.z - pos.z) / d;
+      const facing = x * Math.sin(p.facing) + z * Math.cos(p.facing);
+      const pace = facing > 0.4 ? 1 : 0.35;
+      return {
+        x: x * pace,
+        z: z * pace,
+        sprint: !p.exhausted && facing > 0.68,
+      };
+    }
+  }
+  const avoidedHouse =
+    mind.cat && routes.houses[shelters(m.region).indexOf(mind.cat.house)];
   const pos = p.pos,
     at = worldToTrack(m, pos),
     deck = onDeck(at, pos.y);
@@ -352,7 +404,7 @@ export function decide(m: Match, p: Pup): Command {
     const needsRamp = high && !deck;
     const blocked = other.bubble > 0.22 || other.invulnerable > 0.3;
     if (d < 4.2 && sameHeight && !shielded && d < dangerGap) {
-      const lunging = other.bite > 0.11 || other.dashTimer > 2.19;
+      const lunging = other.bite > 0.11 || other.sprinting;
       const aimed =
         Math.sin(other.facing) * (pos.x - location.x) +
           Math.cos(other.facing) * (pos.z - location.z) >
@@ -475,7 +527,12 @@ export function decide(m: Match, p: Pup): Command {
         item: Point & { wait: number; house?: Shelter },
         value: number,
       ) => {
-        if (item.wait > 0 || value <= 0) return;
+        if (
+          item.wait > 0 ||
+          value <= 0 ||
+          (mind.cat && covers(mind.cat.house, item))
+        )
+          return;
         const range =
           value +
           (item.house && gap > 14
@@ -508,6 +565,7 @@ export function decide(m: Match, p: Pup): Command {
       const treat = Math.max(
         heal * (m.event === 3 ? 1.26 : 1),
         p.charge < 100 && !p.fury ? 2.8 : 0,
+        p.stamina < 35 ? 4.4 : 0,
       );
       if (treat > 0)
         for (const item of m.snacks)
@@ -582,7 +640,8 @@ export function decide(m: Match, p: Pup): Command {
       let bestSite = Infinity;
       const homeTime = m.time < 46;
       for (const h of routes.houses) {
-        if (length(h) > radius - 8 || h === mind.visited) continue;
+        if (length(h) > radius - 8 || h === mind.visited || h === avoidedHouse)
+          continue;
         const prior = distance(at, h);
         const score =
           prior * (homeTime ? 0.4 : 1) +
@@ -630,6 +689,7 @@ export function decide(m: Match, p: Pup): Command {
       let closest = Infinity;
       mind.hideout = undefined;
       for (const h of routes.houses) {
+        if (h === avoidedHouse) continue;
         const spot = houseWorld(h, mind.side * h.width * 0.29, -0.68);
         const dist = distance(at, spot);
         if (length(spot) < radius - 3.5 && dist < closest) {
@@ -718,16 +778,20 @@ export function decide(m: Match, p: Pup): Command {
     !gathering &&
     deck === upstairs &&
     p.cooldown < 0.3;
-  const dash =
+  const sprint =
     !attack &&
-    p.dashTimer <= 0 &&
+    !p.exhausted &&
     d > 3.06 &&
     facing > 0.46 &&
     ((danger && d > 4.4) ||
       (dodging && edge > 3.8) ||
-      (chargeLane && m.random() < (hunter ? 0.48 : 0.29)));
+      (chargeLane && (p.sprinting || m.random() < (hunter ? 0.48 : 0.29))) ||
+      (!indoor &&
+        !deck &&
+        d > (p.sprinting ? 6 : 11) &&
+        (p.endless > 0 || p.stamina > (p.sprinting ? 25 : 65))));
   const jump =
-    !dash &&
+    !sprint &&
     !attack &&
     !p.jumpTimer &&
     !p.inAir &&
@@ -739,7 +803,7 @@ export function decide(m: Match, p: Pup): Command {
     z: line.z * speed,
     bite: attack,
     rage,
-    dash,
+    sprint,
     jump,
   };
 }

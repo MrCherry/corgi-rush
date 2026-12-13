@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import R from "@dimforge/rapier3d-compat";
+import { covers, houseLocal, houseWorld } from "../src/royale/shelters";
 import { decide } from "../src/royale/brain";
 import { Match, still, type Pup } from "../src/royale/match";
 import {
@@ -43,6 +44,34 @@ function set(p: Pup, x: number, z: number, ground = false) {
 }
 
 describe("rival decisions", () => {
+  it.each([0, 1, 2, 3, 4, 5])(
+    "abandons loot and escapes the house after a cat strikes in arena %i",
+    (region) => {
+      const { rival } = duel(region);
+      const cat = match.cats.residents[0];
+      const h = cat.house;
+      const local = houseLocal(h, cat);
+      const spawn = houseWorld(h, local.x * 0.45, local.z);
+      rival.body.setTranslation({ ...spawn, y: h.y + 0.52 }, true);
+      rival.facing = Math.atan2(cat.x - spawn.x, cat.z - spawn.z);
+      const bone = {
+        ...houseWorld(h, Math.sign(local.x) * 2.1, local.z),
+        y: h.y,
+        wait: 0,
+      };
+      match.snacks.push(bone);
+      for (let i = 0; i < 100 && rival.hp === 100; i++) match.advance(still);
+      expect(rival.hp).toBe(73);
+      for (let i = 0; i < 160 && covers(h, rival.pos, 1); i++)
+        match.advance(still);
+      expect(covers(h, rival.pos, 1)).toBe(false);
+      expect(rival.hp).toBeGreaterThan(0);
+      expect(bone.wait).toBe(0);
+      expect(
+        match.events.some((e) => e.id === rival.id && e.kind === "sprint"),
+      ).toBe(true);
+    },
+  );
   it("charges a vulnerable rival but holds an attack against a shield", () => {
     const { self, rival } = duel();
     set(self, 0, 0);

@@ -162,7 +162,7 @@ export class FollowCamera {
     dt: number,
   ) {
     // Limit both the shoulder offset and the main boom. Under a stair or
-    // mid-dash the lagging target itself could otherwise be through a wall.
+    // during a sprint the lagging target itself could otherwise be through a wall.
     this.body.copy(pos);
     this.body.y += 0.065;
     const arm = this.dir.subVectors(eye, aim).length();

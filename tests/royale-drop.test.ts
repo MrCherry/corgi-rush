@@ -31,7 +31,11 @@ for (const [region, arena] of regions.entries())
       }
       let most = 0;
       for (let i = 0; i < 52 / step && f.active; i++) {
-        m.advance(still);
+        m.advance(
+          f.player.canDeploy && f.time - f.player.exited > 1.75
+            ? { ...still, jump: true }
+            : still,
+        );
         most = Math.max(most, f.seats.filter((s) => s.canopy > 0.95).length);
         if (f.grounded === 0) expect(m.time).toBe(0);
         for (const s of f.seats)
@@ -151,11 +155,13 @@ it("accepts a manual jump, opening, steering and accelerated descent", () => {
         x: t < 8 ? 1 : 0,
         z: 0,
         jump: i === 6 || i === 360 || i === 384,
-        dash: dive,
+        sprint: dive,
       });
     }
     const s = f.player;
     expect(s.exited).toBeCloseTo(6, 1);
+    expect(s.crashed).toBe(false);
+    expect(m.player.alive).toBe(true);
     expect(s.deployed - s.exited).toBeCloseTo(0.4, 2);
     expect(s.landed).toBeGreaterThan(4);
     expect(s.turnAt(f.time)).toBe(0);
@@ -165,6 +171,87 @@ it("accepts a manual jump, opening, steering and accelerated descent", () => {
   }
   expect(land(true)).toBeLessThan(land(false) - 2);
 });
+
+it("queues a second press during push-off without opening the rig inside the plane", () => {
+  const m = new Match(83);
+  try {
+    m.flyIn();
+    const f = m.flight!;
+    const seat = f.player;
+    while (f.time < doorsOpen + 0.1) m.advance(still);
+    m.advance({ ...still, jump: true });
+    m.advance(still);
+    m.advance({ ...still, jump: true });
+    expect(seat.onDeck).toBe(true);
+    expect(seat.canDeploy).toBe(false);
+    expect(seat.deployed).toBe(-1);
+    for (let i = 0; i < 70; i++) m.advance(still);
+    expect(seat.deployed).toBeGreaterThan(seat.lifted);
+    expect(seat.canopy).toBe(1);
+    expect(seat.danger).toBe(false);
+  } finally {
+    m.dispose();
+  }
+});
+
+it.each([false, true])(
+  "never opens the player's rig for them, forced exit = %s",
+  (automaticExit) => {
+    const m = new Match(86);
+    try {
+      m.flyIn();
+      const seat = m.flight!.player;
+      let warning = 0;
+      for (let i = 0; i < 40 / step && seat.flying; i++) {
+        m.advance(
+          !automaticExit && i === 360 ? { ...still, jump: true } : still,
+        );
+        if (seat.danger) warning += step;
+        expect(seat.deployed).toBe(-1);
+      }
+      expect(warning).toBeGreaterThan(0.7);
+      expect(seat.crashed).toBe(true);
+      expect(seat.danger).toBe(false);
+      expect(seat.canDeploy).toBe(false);
+      expect(m.player.descending).toBe(false);
+      expect(m.player.alive).toBe(false);
+      expect(m.player.hp).toBe(0);
+      expect(m.player.tumble).toBeDefined();
+      expect(m.events.filter((e) => e.kind === "crash")).toHaveLength(1);
+      expect(m.events).toContainEqual(
+        expect.objectContaining({ kind: "out", id: 0, source: -3 }),
+      );
+      expect(m.done).toBe(false);
+    } finally {
+      m.dispose();
+    }
+  },
+);
+
+it.each([...regions.keys()])(
+  "judges a late deployment by actual impact speed in arena %i",
+  (region) => {
+    for (const height of [30, 5]) {
+      const m = new Match(81, region);
+      try {
+        m.flyIn();
+        const seat = m.flight!.player;
+        for (let i = 0; i < 25 / step && seat.flying; i++) {
+          const deploy = seat.canDeploy && seat.clearance <= height;
+          if (deploy) expect(seat.danger).toBe(true);
+          m.advance({ ...still, sprint: true, jump: i === 360 || deploy });
+        }
+        expect(seat.deployed).toBeGreaterThan(seat.lifted);
+        expect(seat.landed).toBeGreaterThan(seat.deployed);
+        expect(seat.crashed).toBe(height === 5);
+        expect(m.player.alive).toBe(!seat.crashed);
+      } finally {
+        m.dispose();
+      }
+    }
+  },
+);
+
 it("holds the safe area between three contractions", () => {
   expect(stormRadius(26, 100)).toBe(100);
   expect(stormRadius(57, 100)).toBeCloseTo(66);
@@ -206,7 +293,7 @@ it("spreads the pack out in the first minute after a manual valley jump", () => 
     m.flyIn();
     let firstFight = Infinity;
     for (let i = 0; i < 90 / step && m.time < 60; i++) {
-      m.advance(i === 440 ? { ...still, jump: true } : still);
+      m.advance(i === 440 || i === 548 ? { ...still, jump: true } : still);
       if (m.events.some((e) => e.kind === "hit" || e.kind === "bonk"))
         firstFight = Math.min(firstFight, m.time);
       m.events.length = 0;

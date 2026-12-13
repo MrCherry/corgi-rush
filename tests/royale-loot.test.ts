@@ -133,10 +133,11 @@ it("grants distinct timed effects and reserves full healing for first aid", () =
     expect(p.bubble).toBeGreaterThan(13);
     p.hp = 64;
     p.lastHurt = m.time;
-    p.dashTimer = 1;
+    p.endless = 0;
+    p.stamina = 30;
     m.advance({ ...still, jump: true });
     expect(p.velocity.y).toBeGreaterThan(7.7);
-    expect(p.dashTimer).toBeCloseTo(1 - 2 * step);
+    expect(p.stamina).toBeCloseTo(30 + 40 * step);
     for (let i = 0; i < 60; i++) m.advance(still);
     expect(p.hp).toBe(64);
     for (let i = 0; i < 120; i++) m.advance(still);

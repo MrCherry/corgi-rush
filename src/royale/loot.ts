@@ -49,7 +49,7 @@ export const prizes = [
   {
     key: "bounce",
     name: "Spring paws",
-    hint: "Jump higher · Dash faster",
+    hint: "Jump higher · Recover stamina faster",
     color: 0xc3fa61,
     seconds: 14,
   },
@@ -66,6 +66,13 @@ export const prizes = [
     hint: "Full health",
     color: 0xff6682,
     seconds: 0,
+  },
+  {
+    key: "endless",
+    name: "Endless stamina",
+    hint: "Sprint without tiring",
+    color: 0x54fcd2,
+    seconds: 15,
   },
 ] as const;
 export type Prize = (typeof prizes)[number];
@@ -195,6 +202,7 @@ export function collect(p: Pup, prize: Prize) {
   if (prize.key === "aid") return;
   if (prize.key === "charge") p.charge = 100;
   else p[prize.key] = prize.seconds;
+  if (prize.key === "endless") p.restoreStamina();
 }
 
 export function canReachBone(

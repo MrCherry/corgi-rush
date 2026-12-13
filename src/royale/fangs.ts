@@ -17,7 +17,7 @@ export function teeth(at: Point, yaw: number, pose: number) {
 }
 
 // Three overlapping spheres follow the pelvis, ribcage and skull. Sweep
-// between physics samples so a fast dash cannot skip a glancing contact.
+// between physics samples so a sprint cannot skip a glancing contact.
 const volumes = [
   [-0.38, 0.035, 0.373],
   [0.15, 0.095, 0.417],

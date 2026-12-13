@@ -266,7 +266,7 @@ export class FlightView {
     chute.material.opacity = visibility;
     if (!s.flying) {
       const fold = unfold((flight.time - s.landed) / 0.58);
-      chute.root.visible = fold < 1;
+      chute.root.visible = !s.crashed && fold < 1;
       if (chute.root.visible) {
         chute.root.position.copy(dog.root.position);
         chute.root.rotation.copy(dog.root.rotation);

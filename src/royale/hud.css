@@ -361,7 +361,7 @@
     font-size: 0.8em;
   }
   #feed {
-    top: calc(var(--edge) + 9.5em);
+    top: calc(var(--edge) + 11.5em);
     font-size: 0.83em;
   }
   #radar {
@@ -374,7 +374,7 @@
     gap: 0.3em;
   }
   #clock {
-    top: calc(var(--edge) + 9.2em);
+    top: calc(var(--edge) + 11.2em);
     font-size: 0.8em;
     left: var(--edge);
     translate: none;
@@ -413,7 +413,7 @@
 }
 @media (max-width: 680px) {
   #weather {
-    top: calc(var(--edge) + 9.2em);
+    top: calc(var(--edge) + 11.2em);
     font-size: 0.8em;
     left: auto;
     right: var(--edge);
@@ -828,5 +828,50 @@
   }
   #perk span {
     display: none;
+  }
+}
+
+#meters > div:last-child {
+  color: #57f7db;
+}
+#stamina {
+  background: linear-gradient(#1dddc4, #048896);
+}
+#stamina.tired {
+  background: #e08542;
+}
+#abilities button.running {
+  border-color: #9afdec;
+  background: #087c78;
+  color: white;
+}
+#abilities button.tired {
+  color: #ffba80;
+  border-color: currentColor;
+}
+#leave-plane.urgent {
+  animation: none;
+  background: #db2939;
+  color: white;
+  border-color: #ffb79b;
+  box-shadow:
+    0 4px #7f1821,
+    0 0 2em #ff2d465e;
+}
+#flight.urgent {
+  border-color: #ff706a;
+  background: #44151dee;
+}
+#flight.urgent #altitude,
+#flight.urgent #guidance {
+  color: #ffb59c;
+}
+#flight.urgent .flight-track i {
+  background: #ff514c;
+}
+@media (pointer: coarse), (max-width: 680px) {
+  #hud.dropping:not(.onboard) #flight {
+    bottom: 6vh;
+    max-width: 58vw;
   }
 }

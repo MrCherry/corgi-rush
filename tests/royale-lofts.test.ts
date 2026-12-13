@@ -23,6 +23,7 @@ function start() {
 function place(h: Shelter, x: number, z: number, dir: number, level = 0) {
   m.time = 0; // Run each route before the storm reaches the village.
   const p = m.player;
+  p.hp = 50; // Any upper chest, including first aid, must be collectible.
   p.facing = h.yaw + (dir === 1 ? 0 : Math.PI);
   p.body.setRotation(yaw(p.facing), true);
   p.body.setTranslation(
@@ -92,7 +93,10 @@ it("navigates from the doorway to the upper supply in all three plans", () => {
   start();
   for (const p of m.pups.slice(1)) p.body.setEnabled(false);
   for (const style of [0, 1, 2]) {
-    const h = homes.find((h) => h.style === style)!;
+    const h = homes.find(
+      (h) =>
+        h.style === style && !m.cats.residents.some((cat) => cat.house === h),
+    )!;
     const gift = m.terrain.gifts.find((g) => g.house === h)!;
     const sign = Math.sign(h.loft!.landing);
     place(h, 0, sign * (h.depth / 2 + 1.12), -sign);

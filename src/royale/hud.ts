@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import {
-  dashCooldown,
+  maxStamina,
   names,
   packSize,
   stormPhase,
@@ -43,7 +43,7 @@ export class Hud {
     bite: key("KeyF"),
     dance: key("KeyE"),
     jump: key("Space"),
-    dash: key("ShiftLeft"),
+    sprint: key("ShiftLeft"),
     rage: key("KeyQ"),
   };
   private perks = prizes
@@ -92,7 +92,15 @@ export class Hud {
       const source = e.source ?? -1;
       const node = document.createElement("div");
       node.textContent =
-        (source === -1 ? "Storm" : names[source]) + "  ▸  " + names[e.id];
+        (source === -3
+          ? "Hard landing"
+          : source === -2
+            ? "House cat"
+            : source === -1
+              ? "Storm"
+              : names[source]) +
+        "  ▸  " +
+        names[e.id];
       if (player || source === 0) node.className = "special";
       el("feed").prepend(node);
       this.notices.push({ node, t: 3 });
@@ -106,6 +114,7 @@ export class Hud {
         const prize = prizes[e.value!];
         this.toast(prize.key === "aid" ? "Full health!" : prize.name + "!");
       }
+      if (e.kind === "hiss") this.toast("Angry cat · Back away!", 1.15);
       if (e.kind === "spring") this.toast("Boiiing!", 0.7);
       if (e.kind === "ready") this.toast("Rage ready!");
       if (e.kind === "pulse") this.toast("Disco blast!", 0.85);
@@ -114,6 +123,7 @@ export class Hud {
         const gains = [
           e.value ? "+" + e.value + " HP" : "",
           e.fuel ? "+" + e.fuel + "% rage" : "",
+          e.stamina ? "+" + e.stamina + "% stamina" : "",
         ].filter(Boolean);
         if (gains.length) {
           const node = document.createElement("div");
@@ -130,7 +140,10 @@ export class Hud {
       }
       if (e.kind === "kick") this.toast("Fetch!", 0.75);
     }
-    if ((e.kind === "hit" || e.kind === "bonk") && (player || e.source === 0)) {
+    if (
+      (e.kind === "hit" || e.kind === "bonk" || e.kind === "catHit") &&
+      (player || e.source === 0)
+    ) {
       if (player)
         el("flash").animate([{ opacity: 1 }, { opacity: 0 }], {
           duration: 350,
@@ -171,24 +184,28 @@ export class Hud {
     el("hud").classList.toggle("establish", opening);
     el("hud").classList.toggle("onboard", !!aboard);
     el("establishing").hidden = !opening;
-    el("leave-plane").hidden = !jumpNow;
+    const prompt = el("leave-plane");
+    prompt.hidden = !(jumpNow || seat?.canDeploy);
+    const action = seat?.canDeploy ? "Open parachute" : "Jump from plane";
+    const caption = prompt.querySelector("b")!;
+    if (caption.textContent !== action) caption.textContent = action;
+    prompt.classList.toggle("urgent", !!seat?.danger);
+    flight.classList.toggle("urgent", !!seat?.danger);
     if (opening) text("landmark", regions[m.region].name);
-    this.buttons.jump.hidden = !!(p.descending && (aboard || !packed));
-    this.buttons.dash.hidden = !!(p.descending && packed);
-    const jump = p.descending ? (aboard ? "Exit" : "Open") : "Jump";
-    const dash = p.descending ? "Dive" : "Dash";
-    for (const [button, caption] of [
-      [this.buttons.jump, jump],
-      [this.buttons.dash, dash],
-    ] as const) {
-      if (button.getAttribute("aria-label") !== caption) {
-        button.setAttribute("aria-label", caption);
-        button.querySelector("span")!.textContent = caption;
-      }
+    this.buttons.jump.hidden = p.descending;
+    this.buttons.sprint.hidden = !!(p.descending && packed);
+    const sprint = p.descending ? "Dive" : "Sprint";
+    const button = this.buttons.sprint;
+    if (button.getAttribute("aria-label") !== sprint) {
+      button.setAttribute("aria-label", sprint);
+      button.querySelector("span")!.textContent = sprint;
     }
     if (m.flight && p.descending) {
       const t = m.flight.time;
-      const altitude = Math.max(0, pos.y - p.floor - 0.52);
+      const altitude =
+        seat && !seat.onDeck
+          ? seat.clearance
+          : Math.max(0, pos.y - p.floor - 0.52);
       text(
         "flight-title",
         aboard
@@ -212,8 +229,9 @@ export class Hud {
               "s"
             : "Ramp opens in " + Math.ceil(doorsOpen - t) + "s"
           : packed
-            ? (touch ? "Tap Open" : "Space or click to open") +
-              "  ·  Auto deploy on"
+            ? seat?.danger
+              ? "Open now! Fatal impact ahead"
+              : "Open your chute above 30 m to survive"
             : touch
               ? "Steer with stick  ·  Hold Dive"
               : "WASD to steer  ·  Hold Shift to dive",
@@ -335,10 +353,21 @@ export class Hud {
       "--wait",
       (Math.max(0, p.cooldown) / 0.54) * 100 + "%",
     );
-    buttons.dash.style.setProperty(
-      "--wait",
-      (p.dashTimer / dashCooldown) * 100 + "%",
+    const stamina = Math.ceil((100 * p.stamina) / maxStamina);
+    el("stamina").style.width = stamina + "%";
+    el("stamina").classList.toggle("tired", p.exhausted);
+    text(
+      "stamina-text",
+      p.endless
+        ? "Stamina ∞"
+        : p.exhausted
+          ? stamina >= 30
+            ? "Release sprint"
+            : "Recovering " + stamina + "%"
+          : "Stamina " + stamina + "%",
     );
+    buttons.sprint.classList.toggle("running", p.sprinting);
+    buttons.sprint.classList.toggle("tired", p.exhausted);
     buttons.jump.style.setProperty("--wait", (p.jumpTimer / 0.67) * 100 + "%");
     buttons.dance.classList.toggle("ready", !!p.dancing);
     buttons.rage.classList.toggle("ready", !!p.fury || p.charge >= 100);

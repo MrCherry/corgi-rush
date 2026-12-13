@@ -14,6 +14,8 @@ const dies: Record<Prize["key"], string> = {
     "M2 11 12 2 22 11 19 14 12 8 5 14ZM3 18 12 11 21 18 18 21 12 17 6 21Z",
   broth:
     "M2 11H22Q22 17 15 19V21H9V19Q2 17 2 11ZM7 9Q3 5 8 2Q7 5 10 9ZM13 9Q10 4 15 1Q13 5 16 9Z",
+  endless:
+    "M1 12C1 5 8 4 12 9C16 4 23 5 23 12S16 20 12 15C8 20 1 19 1 12ZM4 12C4 16 7 16 10 12C7 8 4 8 4 12ZM20 12C20 16 17 16 14 12C17 8 20 8 20 12Z",
   aid: "M9 2H15V9H22V15H15V22H9V15H2V9H9Z",
 };
 export const tint = (p: Prize) => "#" + p.color.toString(16).padStart(6, "0");

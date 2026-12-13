@@ -12,7 +12,11 @@ export const regions = [
     size: 64,
     feature: "Slippery ice & snowman bumpers",
   },
-  { name: "Redrock Rodeo", size: 76, feature: "Wild canyons & faster dashes" },
+  {
+    name: "Redrock Rodeo",
+    size: 76,
+    feature: "Canyons & faster stamina recovery",
+  },
   { name: "Sakura Sound", size: 68, feature: "Sunset lake & cherry blossoms" },
   { name: "Lunar Landing", size: 88, feature: "Low gravity & high jumps" },
 ];

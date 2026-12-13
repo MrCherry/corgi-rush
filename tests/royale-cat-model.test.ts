@@ -1,6 +1,7 @@
 import { SkinnedMesh, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { makeCat } from "../src/royale/cat-model";
+import { swat } from "../src/royale/cat-swat";
 
 describe("house cat animation", () => {
   it("shares the coat geometry but poses each cat independently", () => {
@@ -17,40 +18,113 @@ describe("house cat animation", () => {
   });
 
   it.each([-1, 1])(
-    "reaches the target with paw %i and keeps its support paw planted",
+    "loads the hind legs, strikes down and across with paw %i, then recovers",
     (side) => {
       const { root, pose } = makeCat(3);
       const paw = root.getObjectByName("paw" + side)!;
-      const support = root.getObjectByName("paw" + -side)!;
-      const start = support.getWorldPosition(new Vector3());
+      const at = (name: string) =>
+        root.getObjectByName(name)!.getWorldPosition(new Vector3());
+      const start = [at("hind1"), at("hind-1"), at("paw1"), at("paw-1")];
+      let prev = start[side === 1 ? 2 : 3];
       for (let frame = 0; frame <= 100; frame++) {
-        pose(1 + frame / 150, 1, frame / 100, side);
-        expect(
-          support.getWorldPosition(new Vector3()).distanceTo(start),
-        ).toBeLessThan(1e-5);
-        if (frame === 42) {
-          const toe = paw.localToWorld(new Vector3(0, 0, 0.13));
-          expect(toe.z).toBeGreaterThan(0.96);
-          expect(toe.y).toBeGreaterThan(0.43);
-          expect(Math.abs(toe.x)).toBeLessThan(0.16);
+        const phase = frame / 100;
+        pose(1 + phase * swat.duration, 1, phase, side);
+        const wrist = at("paw" + side);
+        expect(at("hind1").distanceTo(start[0])).toBeLessThan(1e-5);
+        expect(at("hind-1").distanceTo(start[1])).toBeLessThan(1e-5);
+        expect(wrist.distanceTo(prev)).toBeLessThan(0.08);
+        if (phase === swat.apex) {
+          expect(wrist.y).toBeGreaterThan(at("eye" + side).y + 0.1);
+          expect(wrist.x * side).toBeGreaterThan(0.25);
         }
+        if (phase > swat.apex && phase <= swat.follow) {
+          expect(wrist.y).toBeLessThan(prev.y);
+          expect(wrist.x * side).toBeLessThan(prev.x * side);
+        }
+        if (phase === swat.contact) {
+          const pad = paw.localToWorld(new Vector3(0, -0.06, 0.09));
+          expect(pad.z).toBeGreaterThan(0.81);
+          expect(pad.y).toBeGreaterThan(0.91);
+          expect(Math.abs(pad.x)).toBeLessThan(0.08);
+          expect(prev.y - wrist.y).toBeGreaterThan(0.02);
+        }
+        if (phase === swat.follow) expect(wrist.x * side).toBeLessThan(-0.12);
+        prev = wrist;
       }
+      expect(at("paw1").distanceTo(start[2])).toBeLessThan(1e-5);
+      expect(at("paw-1").distanceTo(start[3])).toBeLessThan(1e-5);
     },
   );
 
-  it("uses diagonal steps and keeps planted feet still at 2 m/s", () => {
-    const { root, pose } = makeCat(0);
-    const foot = (name: string) =>
-      root.getObjectByName(name)!.getWorldPosition(new Vector3());
-    pose(0, 0, 0, 1, 1);
-    const fore = foot("paw1"),
-      rear = foot("hind-1");
-    const time = 0.08;
-    root.position.z = 2 * time;
-    pose(time, 0, 0, 1, 1);
-    expect(foot("paw1").distanceTo(fore)).toBeLessThan(1e-5);
-    expect(foot("hind-1").distanceTo(rear)).toBeLessThan(1e-5);
-    expect(foot("paw-1").y).toBeGreaterThan(0.15);
-    expect(foot("hind1").y).toBeGreaterThan(0.15);
+  it.each([1.75, 2, 2.45, 3.05])(
+    "keeps diagonal support paws planted at %f m/s",
+    (speed) => {
+      const { root, pose } = makeCat(0);
+      const foot = (name: string) =>
+        root.getObjectByName(name)!.getWorldPosition(new Vector3());
+      pose(0, 0, 0, 1, 1);
+      const fore = foot("paw1"),
+        rear = foot("hind-1");
+      const time = 0.08;
+      root.position.z = speed * time;
+      pose(time, 0, 0, 1, 1, 0, root.position.z);
+      expect(foot("paw1").distanceTo(fore)).toBeLessThan(1e-5);
+      expect(foot("hind-1").distanceTo(rear)).toBeLessThan(1e-5);
+      expect(foot("paw-1").y).toBeGreaterThan(0.1);
+      expect(foot("hind1").y).toBeGreaterThan(0.1);
+    },
+  );
+
+  it("keeps all bind-space positions, normals and weights finite", () => {
+    const mesh = makeCat(0).root.children[0] as SkinnedMesh;
+    const { position, normal, skinWeight } = mesh.geometry.attributes;
+    for (const attribute of [position, normal, skinWeight]) {
+      expect(attribute.array.every(Number.isFinite)).toBe(true);
+    }
+    const n = new Vector3();
+    let worstNormal = 0,
+      worstWeight = 0;
+    for (let i = 0; i < position.count; i++) {
+      worstNormal = Math.max(
+        worstNormal,
+        Math.abs(1 - n.fromBufferAttribute(normal, i).lengthSq()),
+      );
+      const weight =
+        skinWeight.getX(i) +
+        skinWeight.getY(i) +
+        skinWeight.getZ(i) +
+        skinWeight.getW(i);
+      worstWeight = Math.max(worstWeight, Math.abs(1 - weight));
+    }
+    expect(worstNormal).toBeLessThan(1e-5);
+    expect(worstWeight).toBeLessThan(1e-5);
+  });
+
+  it("folds into cover and uncoils on alert for every coat", () => {
+    const widths = new Set<number>();
+    for (let id = 0; id < 8; id++) {
+      const { root, pose } = makeCat(id);
+      const bone = (name: string) => root.getObjectByName(name)!;
+      const at = (name: string) => bone(name).getWorldPosition(new Vector3());
+      widths.add(bone("head").scale.x);
+      pose(1.43, 0, 0, 1, 0, 1);
+      const head = at("head");
+      expect(head.y).toBeLessThan(0.4);
+      expect(at("tail8").y).toBeLessThan(0.2);
+      for (let i = 0; i < 9; i++) {
+        const tip = bone("tail" + i).localToWorld(new Vector3(0, 0, -0.092));
+        expect(tip.z).toBeGreaterThan(-0.7);
+        expect(tip.y).toBeGreaterThan(0.1);
+        if (i !== 8)
+          expect(tip.distanceTo(at("tail" + (i + 1)))).toBeLessThan(1e-5);
+      }
+      for (const foot of ["paw1", "paw-1", "hind1", "hind-1"]) {
+        expect(at(foot).y).toBeCloseTo(0.078, 5);
+      }
+      pose(1.43, 1, 0, 1, 0, 1);
+      expect(at("head").y - head.y).toBeGreaterThan(0.25);
+      expect(at("spine").y).toBeGreaterThan(0.6);
+    }
+    expect(widths.size).toBe(8);
   });
 });

@@ -51,7 +51,7 @@ describe("rival decisions", () => {
       const cat = match.cats.residents[0];
       const h = cat.house;
       const local = houseLocal(h, cat);
-      const spawn = houseWorld(h, local.x * 0.45, local.z);
+      const spawn = houseWorld(h, 0, 0);
       rival.body.setTranslation({ ...spawn, y: h.y + 0.52 }, true);
       rival.facing = Math.atan2(cat.x - spawn.x, cat.z - spawn.z);
       const bone = {
@@ -60,7 +60,7 @@ describe("rival decisions", () => {
         wait: 0,
       };
       match.snacks.push(bone);
-      for (let i = 0; i < 100 && rival.hp === 100; i++) match.advance(still);
+      for (let i = 0; i < 270 && rival.hp === 100; i++) match.advance(still);
       expect(rival.hp).toBe(73);
       for (let i = 0; i < 160 && covers(h, rival.pos, 1); i++)
         match.advance(still);

@@ -1,9 +1,10 @@
-import type { Match, Pup } from "./match";
+import { CatRoom } from "./cat-hideouts";
+import { swat } from "./cat-swat";
+import type { Match, Notice, Pup } from "./match";
 import { step } from "./physics";
 import {
   covers,
-  houseLocal,
-  houseWorld,
+  insideShelter,
   obstructed,
   shelters,
   type Shelter,
@@ -13,49 +14,58 @@ type Point = { x: number; z: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const clamp = (x: number, limit: number) =>
   Math.max(-limit, Math.min(limit, x));
+const entered = (h: Shelter, pos: Pup["pos"]) =>
+  pos.y >= h.y && insideShelter(h, pos, -0.28);
 
 class Resident {
   x: number;
   z: number;
   y: number;
   yaw: number;
+  crouch = 1;
   anger = 0;
   swipe = 0;
+  lowTarget = 0;
   side = 1;
-  speed = 0;
+  travel = 0;
+  stride = 0;
   private cooldown = 0;
   private victim = -1;
   private hiss = 0;
   constructor(
     readonly house: Shelter,
-    private home: Point,
+    private room: CatRoom,
+    readonly appearance: number,
   ) {
-    this.x = home.x;
-    this.z = home.z;
+    this.x = room.home.x;
+    this.z = room.home.z;
     this.y = house.y;
-    this.yaw = Math.atan2(house.x - home.x, house.z - home.z);
+    this.yaw = room.yaw;
   }
 
   update(m: Match, dogs: { p: Pup; pos: Pup["pos"] }[]) {
     const h = this.house;
-    this.speed = 0;
+    this.stride = Math.max(0, this.stride - 9 * step);
     this.cooldown = Math.max(0, this.cooldown - step);
     this.hiss = Math.max(0, this.hiss - step);
     const eye = { x: this.x, y: this.y + 0.63, z: this.z };
     const signal = (kind: "hiss" | "swipe", id: number) =>
       m.events.push({ kind, id, ...eye });
     let target: (typeof dogs)[number] | undefined;
-    let nearest = 4.8;
+    let nearest = this.room.hearing;
     let reach = 0;
     for (const dog of dogs) {
       const { p, pos } = dog;
       if (!p.alive || p.tumble || Math.abs(pos.y - eye.y) > 1.15) continue;
       const d = distance(this, pos);
-      if (d >= 4.8 || !covers(h, pos) || obstructed(m.region, eye, pos))
-        continue;
+      if (d >= this.room.hearing || !entered(h, pos)) continue;
+      const visible =
+        d < 2 &&
+        this.room.canReach(this, pos) &&
+        !obstructed(m.region, eye, pos);
       // Remove only inward velocity on contact. A bite cannot carry a dog
       // through the cat, but tangential movement and jumping still work.
-      if (d < 2 && pos.y < this.y + 1.2) {
+      if (visible && pos.y < this.y + 1.2) {
         const v = p.velocity;
         const nx = d ? (pos.x - this.x) / d : Math.sin(this.yaw);
         const nz = d ? (pos.z - this.z) / d : Math.cos(this.yaw);
@@ -78,17 +88,19 @@ class Resident {
       const along =
         Math.sin(p.facing) * (this.x - pos.x) +
         Math.cos(p.facing) * (this.z - pos.z);
-      reach = 1.48 + 0.5 * (along / (d || 1)) ** 2;
+      reach = visible ? 1.48 + 0.5 * (along / (d || 1)) ** 2 : 0;
       target = dog;
     }
     // A swat commits to one dog and one direction. Check visibility and
     // reach again on the contact frame so a sidestep or jump really works.
     if (this.swipe) {
       const previous = this.swipe;
-      this.swipe += step / 0.55;
+      this.swipe += step / swat.duration;
+      if (previous < swat.apex && this.swipe >= swat.apex)
+        signal("swipe", this.victim);
       if (
-        previous < 0.42 &&
-        this.swipe >= 0.42 &&
+        previous < swat.contact &&
+        this.swipe >= swat.contact &&
         target &&
         nearest <= reach &&
         target.pos.y < this.y + 1.22
@@ -111,39 +123,48 @@ class Resident {
       0,
       Math.min(1, this.anger + step * (target ? 1.85 : -0.85)),
     );
-    const aim = target?.pos ?? this.home;
-    const dx = aim.x - this.x,
-      dz = aim.z - this.z;
-    if (Math.hypot(dx, dz) < 0.001 && !target) return;
-    const angle = Math.atan2(dx, dz) - this.yaw;
+    const home = this.room.home;
+    const atHome = !target && distance(this, home) < 0.001;
+    const strike = nearest <= reach - 0.12 ? target : undefined;
+    const dest = strike
+      ? strike.pos
+      : atHome
+        ? home
+        : this.room.next(this, target?.pos ?? home);
+    const dx = dest.x - this.x,
+      dz = dest.z - this.z;
+    const angle = (atHome ? this.room.yaw : Math.atan2(dx, dz)) - this.yaw;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
     this.yaw += clamp(turn, step * 9);
-    if (Math.abs(turn) > 0.35) return;
-    if (target) {
-      if (this.anger < 1) return;
-      if (nearest <= reach - 0.12) {
-        if (this.cooldown === 0) {
-          this.victim = target.p.id;
-          this.side *= -1;
-          this.swipe = step / 0.55;
-          this.cooldown = 0.78;
-          signal("swipe", this.victim);
-        }
-        return;
+    this.crouch =
+      atHome && Math.abs(turn) < 0.4
+        ? Math.min(1, this.crouch + step * 1.9)
+        : Math.max(0, this.crouch - step * 5);
+    if (atHome || Math.abs(turn) > 0.35 || (target && this.anger < 1)) return;
+    if (strike) {
+      if (this.cooldown === 0) {
+        this.victim = strike.p.id;
+        // The back and flank are lower than a corgi's lifted muzzle. Lock
+        // the intended height here so a dodge won't drag the wrist along.
+        const facing =
+          (dx * Math.sin(strike.p.facing) + dz * Math.cos(strike.p.facing)) /
+          (nearest || 1);
+        this.lowTarget = 1 - Math.max(0, -facing) ** 2;
+        this.side *= -1;
+        this.swipe = step / swat.duration;
+        this.cooldown = 0.78;
       }
+      return;
     }
-    // Keep the cat in the open aisle, away from counters and stairs.
-    const local = houseLocal(h, aim);
-    const dest = houseWorld(
-      h,
-      clamp(local.x, h.loft ? 2 : h.width / 2 - 0.85),
-      clamp(local.z, h.depth / 2 - 0.88),
-    );
+
     const d = distance(this, dest);
     if (d < 0.001) return;
-    this.speed = Math.min(d / step, target ? 2.45 : 1.45);
-    this.x += ((dest.x - this.x) * step * this.speed) / d;
-    this.z += ((dest.z - this.z) * step * this.speed) / d;
+    const speed = target ? (nearest > 3.5 ? 3.05 : 2.45) : 1.75;
+    const moved = Math.min(d, speed * step);
+    this.x += (dx * moved) / d;
+    this.z += (dz * moved) / d;
+    this.travel += moved;
+    this.stride = Math.min(1, this.stride + 20 * step);
   }
 }
 
@@ -153,27 +174,34 @@ export class Cats {
   constructor(m: Match, random: () => number) {
     const houses = [...shelters(m.region)];
     const count = Math.round(houses.length * 0.3);
+    const coats: number[] = [];
     for (let i = 0; i < count; i++) {
       const [h] = houses.splice(Math.floor(random() * houses.length), 1);
-      const loot = [
-        ...m.snacks.filter((s) => s.golden && covers(h, s)),
-        ...m.terrain.gifts.filter((g) => g.house === h),
-      ];
-      const spots = [-1, 1].flatMap((sign) =>
-        [-1, 1].map((end) =>
-          houseWorld(
-            h,
-            sign * (1.15 + 0.48 * random()),
-            end * h.depth * (0.14 + random() * 0.1),
-          ),
+      if (!coats.length) coats.push(0, 1, 2, 3, 4, 5, 6, 7);
+      const [appearance] = coats.splice(Math.floor(random() * coats.length), 1);
+      this.residents.push(
+        new Resident(
+          h,
+          new CatRoom(h, m.snacks, m.terrain.gifts, random),
+          appearance,
         ),
       );
-      const gap = (p: Point) => Math.min(...loot.map((q) => distance(p, q)));
-      const home =
-        spots.find((p) => gap(p) > 1.65 && random() < 0.5) ??
-        spots.sort((a, b) => gap(b) - gap(a))[0];
-      this.residents.push(new Resident(h, home));
     }
+  }
+
+  // Use the dog's position, not the orbit camera. Looking through a window
+  // or pushing the camera past a door cannot reveal an occupied house.
+  residentFor(player: Pup) {
+    if (player.descending) return;
+    const pos = player.pos;
+    return this.residents.find((cat) => entered(cat.house, pos));
+  }
+
+  audible(player: Pup, e: Notice) {
+    if (e.kind !== "hiss" && e.kind !== "swipe" && e.kind !== "catHit")
+      return true;
+    const cat = this.residentFor(player);
+    return !!cat && covers(cat.house, e);
   }
 
   step(m: Match) {

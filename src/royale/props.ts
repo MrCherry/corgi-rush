@@ -21,11 +21,11 @@ export function shadow(w: number, h: number) {
   return mesh;
 }
 
-// Project the four contacts into the player's existing shadow. The broad
+// Project the four contacts into the animal's existing shadow. The broad
 // shadow alone leaves a strip of bright ground under the leading toes.
-export function playerShadow() {
+export function pawShadow(width: number, length: number, ankle: number) {
   const pads = Array.from({ length: 4 }, () => new T.Vector3());
-  const mesh = shadow(1.37, 2.24);
+  const mesh = shadow(width, length);
   mesh.material = new T.ShaderMaterial({
     uniforms: { pads: { value: pads } },
     transparent: true,
@@ -49,12 +49,12 @@ export function playerShadow() {
   return {
     mesh,
     update(feet: T.Bone[]) {
-      mesh.updateMatrix();
-      inverse.copy(mesh.matrix).invert();
+      mesh.updateWorldMatrix(true, false);
+      inverse.copy(mesh.matrixWorld).invert();
       for (const [i, foot] of feet.entries()) {
         foot.updateWorldMatrix(true, false);
         pads[i]
-          .set(0, -0.094, 0.04)
+          .set(0, -ankle, 0.04)
           .applyMatrix4(foot.matrixWorld)
           .applyMatrix4(inverse);
       }

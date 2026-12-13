@@ -1,11 +1,12 @@
 import { makeCat } from "./cat-model";
+import { loadCatCoats } from "./cat-coat";
 import { coats } from "./coats";
 import * as T from "three";
 import { loadDogs, type Dog } from "./dog";
 import { makeArena } from "./arena";
 import { below, incline } from "./ground";
 import { Lighting } from "./rays";
-import { Props, playerShadow, shadow } from "./props";
+import { Props, pawShadow, shadow } from "./props";
 import { packSize, scarves, type Match, type Notice } from "./match";
 import { prefs, el } from "./menu";
 import { Tracks } from "./tracks";
@@ -19,6 +20,16 @@ import { FollowCamera, interiorWeight } from "./camera";
 
 const smooth = (a: number, b: number, dt: number, rate = 10) =>
   T.MathUtils.damp(a, b, rate, dt);
+
+function houseCat(appearance: number) {
+  const model = makeCat(appearance);
+  const contacts = pawShadow(1.07, 1.76, 0.078);
+  contacts.mesh.position.y = 0.022;
+  model.root.add(contacts.mesh);
+  model.root.visible = false;
+  return { ...model, contacts };
+}
+
 export class Stage {
   private renderer = new T.WebGLRenderer({
     canvas: el("game") as HTMLCanvasElement,
@@ -40,10 +51,10 @@ export class Stage {
   private tracks = new Tracks();
   private hits = new Impact();
   private dogs: Dog[] = [];
-  private cats = new Map<number, ReturnType<typeof makeCat>>();
+  private cats = new Map<number, ReturnType<typeof houseCat>>();
   private focus = new Int16Array(packSize);
   private groundHeight?: (x: number, z: number, y: number) => number;
-  private contacts = playerShadow();
+  private contacts = pawShadow(1.37, 2.24, 0.094);
   private shadows = Array.from({ length: packSize }, (_, i) =>
     i ? shadow(1.37, 2.24) : this.contacts.mesh,
   );
@@ -86,7 +97,7 @@ export class Stage {
       ...this.shadows,
       this.cursor,
     );
-    this.makeDog = await loadDogs();
+    [this.makeDog] = await Promise.all([loadDogs(), loadCatCoats()]);
     this.change();
     for (let i = 1; i < packSize; i++) {
       const dog = this.makeDog(
@@ -147,6 +158,13 @@ export class Stage {
     const wardrobe = !match;
     const region = match?.region ?? 0;
     this.focus.fill(-1);
+    // Build the shared mesh during load instead of stalling at a doorway.
+    for (const { appearance } of match?.cats.residents ?? []) {
+      if (this.cats.has(appearance)) continue;
+      const model = houseCat(appearance);
+      this.cats.set(appearance, model);
+      this.actors.add(model.root);
+    }
     for (const cat of this.cats.values()) cat.root.visible = false;
     this.flight.group.visible = false;
     this.title.root.visible = false;
@@ -307,23 +325,31 @@ export class Stage {
       12,
     );
     // Look past the corgi's ears when an angry cat is directly ahead.
-    // Keep yaw under mouse control and sweep both offsets against the room.
-    const facingCat =
+    // Both offsets fade when looking away and sweep against the room.
+    const cat = match.cats.residentFor(player);
+    let framing = 0;
+    if (
       !close &&
       player.alive &&
-      !player.descending &&
-      match.cats.residents.some((cat) => {
-        if (!cat.anger || Math.abs(cat.y + 0.52 - pos.y) > 1.2) return false;
-        const dx = pos.x - cat.x,
-          dz = pos.z - cat.z;
-        const d = Math.hypot(dx, dz);
-        return (
-          d < 4.8 &&
-          dx * Math.sin(look) + dz * Math.cos(look) > 0.77 * d &&
-          !obstructed(match.region, pos, { x: cat.x, y: cat.y + 0.6, z: cat.z })
-        );
-      });
-    this.shoulder = smooth(this.shoulder, facingCat ? this.indoors : 0, dt, 6);
+      cat?.anger &&
+      Math.abs(cat.y + 0.52 - pos.y) <= 1.2
+    ) {
+      const dx = pos.x - cat.x,
+        dz = pos.z - cat.z;
+      const d = Math.hypot(dx, dz);
+      if (
+        d < 4.8 &&
+        !obstructed(match.region, pos, { x: cat.x, y: cat.y + 0.6, z: cat.z })
+      ) {
+        const aligned = (dx * Math.sin(look) + dz * Math.cos(look)) / (d || 1);
+        const angle = Math.acos(T.MathUtils.clamp(aligned, -1, 1));
+        framing =
+          this.indoors *
+          (1 - T.MathUtils.smoothstep(d, 2.25, 4.8)) *
+          (1 - T.MathUtils.smoothstep(angle, 0, 1.49));
+      }
+    }
+    this.shoulder = smooth(this.shoulder, framing, dt, 5);
     const frame =
       this.shoulder *
       (1 -
@@ -332,7 +358,7 @@ export class Stage {
           0.04,
           0.22,
         ));
-    const pitch = restingPitch + this.elevation + 0.37 * frame;
+    const pitch = restingPitch + this.elevation + 0.2 * frame;
     const portrait = Math.max(0, 1.2 - this.camera.aspect);
     const outside = (5.05 + 0.9 * portrait - 1.3 * this.face) * this.zoom;
     const inside = (2.42 + 0.48 * portrait) * Math.min(1.24, this.zoom);
@@ -343,18 +369,23 @@ export class Stage {
       reach = Math.cos(pitch);
     this.aim.copy(this.center).y +=
       0.74 - 0.28 * this.face - 0.12 * this.indoors - 0.22 * frame;
-    const slide =
-      1.31 * frame * Math.min(1, this.camera.aspect) * Math.min(1, this.zoom);
-    this.aim.x += slide * z;
-    this.aim.z -= slide * x;
+    // See both faces over the shoulder. This offset is local to the boom,
+    // so it can't change steering or accumulate in the mouse orbit.
+    const sideView = frame * Math.min(1, this.camera.aspect);
+    const slide = 0.35 * sideView * Math.min(1, this.zoom);
+    const forward = 0.73 * frame * Math.min(1, this.zoom);
+    this.aim.x += slide * z - forward * x;
+    this.aim.z -= slide * x + forward * z;
+    const eyeX = Math.sin(look + 0.87 * sideView);
+    const eyeZ = Math.cos(look + 0.87 * sideView);
     this.camera.position.set(
-      this.aim.x + x * distance * reach + offset(95),
+      this.aim.x + eyeX * distance * reach + offset(95),
       this.aim.y + distance * rise + offset(71),
-      this.aim.z + z * distance * reach + offset(79),
+      this.aim.z + eyeZ * distance * reach + offset(79),
     );
     // The local up vector follows the orbit through both poles. A fixed world
     // up axis would snap the view by 180 degrees at the top of each turn.
-    this.camera.up.set(-x * rise, reach, -z * rise);
+    this.camera.up.set(-eyeX * rise, reach, -eyeZ * rise);
     const fov = 55 + this.indoors * 15 + (speedUp ? 6 : player.fury ? 3 : 0);
     this.camera.fov = smooth(this.camera.fov, fov, dt);
     this.flight.update(
@@ -385,25 +416,9 @@ export class Stage {
     }
     this.camera.lookAt(this.aim);
     this.camera.updateProjectionMatrix();
-    for (const [id, cat] of match.cats.residents.entries()) {
-      const eye = this.camera.position;
-      const d2 =
-        (cat.x - eye.x) ** 2 +
-        (cat.y + 0.5 - eye.y) ** 2 +
-        (cat.z - eye.z) ** 2;
-      let model = this.cats.get(id);
-      if (d2 > 32 ** 2 || d2 < 0.52 ** 2) {
-        if (model) model.root.visible = false;
-        continue;
-      }
-      if (!model) {
-        model = makeCat(id);
-        this.cats.set(id, model);
-        const shade = shadow(1.05, 1.65);
-        shade.position.y = 0.012;
-        model.root.add(shade);
-        this.actors.add(model.root);
-      }
+    for (const model of this.cats.values()) model.root.visible = false;
+    if (cat) {
+      const model = this.cats.get(cat.appearance)!;
       model.root.visible = true;
       model.root.position.set(cat.x, cat.y + 0.02, cat.z);
       model.root.rotation.y = cat.yaw;
@@ -412,8 +427,12 @@ export class Stage {
         cat.anger,
         cat.swipe,
         cat.side,
-        Math.min(1, cat.speed / 2),
+        cat.stride,
+        cat.crouch,
+        cat.travel,
+        cat.lowTarget,
       );
+      model.contacts.update(model.paws);
     }
     for (const p of match.pups) {
       const i = p.id,

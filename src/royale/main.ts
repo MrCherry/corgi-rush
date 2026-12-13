@@ -366,15 +366,17 @@ function respond(m: Match, e: Notice) {
     sound.play(cue, gain, pan, muffled, e);
   if (e.kind === "out" && !e.id)
     reason =
-      e.source === -3
-        ? m.flight!.player.deployed < 0
-          ? "Chute stayed closed · Open it in freefall"
-          : "Hard landing · Open your chute above 30 m"
-        : e.source === -2
-          ? "Clawed by a house cat"
-          : e.source === -1
-            ? "Caught in the storm"
-            : "Chomped by " + names[e.source!];
+      e.source === -4
+        ? "Fell too far · Look for a lower ledge"
+        : e.source === -3
+          ? m.flight!.player.deployed < 0
+            ? "Chute stayed closed · Open it in freefall"
+            : "Hard landing · Open your chute above 30 m"
+          : e.source === -2
+            ? "Clawed by a house cat"
+            : e.source === -1
+              ? "Caught in the storm"
+              : "Chomped by " + names[e.source!];
 }
 function finished(m: Match) {
   screen = "finish";

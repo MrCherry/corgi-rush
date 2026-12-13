@@ -374,7 +374,8 @@ export function decide(m: Match, p: Pup): Command {
     mind.cat && routes.houses[shelters(m.region).indexOf(mind.cat.house)];
   const pos = p.pos,
     at = worldToTrack(m, pos),
-    deck = onDeck(at, pos.y);
+    deck = onDeck(at, pos.y),
+    roof = !!roofAt(m.region, pos.x, pos.z, pos.y);
   const radius = m.radius,
     edge = radius - length(at);
   const danger = edge < 1.6,
@@ -562,9 +563,10 @@ export function decide(m: Match, p: Pup): Command {
         if (score > utility) {
           utility = score;
           gathering = true;
-          upstairsGoal = item.house?.loft
-            ? routes.houses[shelters(m.region).indexOf(item.house)]
-            : undefined;
+          upstairsGoal =
+            !roof && item.house?.loft
+              ? routes.houses[shelters(m.region).indexOf(item.house)]
+              : undefined;
           to = q;
           onTop = high;
         }
@@ -575,10 +577,14 @@ export function decide(m: Match, p: Pup): Command {
         p.charge < 100 && !p.fury ? 2.8 : 0,
         p.stamina < 35 ? 4.4 : 0,
       );
-      if (treat > 0)
+      if (!roof && treat > 0)
         for (const item of m.snacks)
           consider(item, item.golden ? treat * 1.28 : treat);
       for (const item of m.terrain.gifts) {
+        // Stairs only reach the gallery. A roof cache is a destination
+        // exclusively for a rival already on that particular roof.
+        if (roof !== !!item.roof) continue;
+        if (roof && (!item.house || !covers(item.house, pos))) continue;
         const { key } = prizes[item.kind];
         const medicine = key === "aid";
         if (medicine && p.hp >= 100) continue;
@@ -628,7 +634,7 @@ export function decide(m: Match, p: Pup): Command {
     !gathering &&
     !dodging &&
     !deck &&
-    !roofAt(m.region, pos.x, pos.z, pos.y) &&
+    !roof &&
     radius > 34
   ) {
     // Loot in the landing sector first. Scouts change villages more often.
@@ -689,7 +695,7 @@ export function decide(m: Match, p: Pup): Command {
     !dodging &&
     !gathering &&
     !deck &&
-    !roofAt(m.region, pos.x, pos.z, pos.y) &&
+    !roof &&
     (gap > 9 || !target) &&
     (m.time < 11 + (p.id % 7) || (style === 3 && m.time < 62))
   ) {
@@ -712,7 +718,7 @@ export function decide(m: Match, p: Pup): Command {
     }
   }
   const room =
-    m.region === 0
+    !roof && m.region === 0
       ? routes.houses.find((h) => h.loft && covers(h, at, -0.6))
       : undefined;
   if (
@@ -748,8 +754,8 @@ export function decide(m: Match, p: Pup): Command {
     }
   }
   // On the roof the walls are below our paws. Walk off towards safety.
-  const next = roofAt(m.region, pos.x, pos.z, pos.y)
-    ? gap < 3
+  const next = roof
+    ? gathering || gap < 3
       ? to
       : center
     : (detour ??

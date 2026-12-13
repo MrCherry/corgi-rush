@@ -1,7 +1,7 @@
-import { ceiling, type Shelter } from "../shelters";
-import { trade, upperStorey } from "./alpine";
+import type { Shelter } from "../shelters";
+import { upperStorey } from "./alpine";
 import { hallSpire, hayDoors, vane, workshopRoof } from "./landmarks";
-import { roofFinish, roofVariant } from "../roof";
+import { ceiling, roofLayout, type Tower } from "../roof";
 import {
   Structure,
   metal,
@@ -207,17 +207,10 @@ function clock(b: Structure, y: number, d: number, size: number) {
 
 function tower(
   b: Structure,
-  x: number,
-  z: number,
-  base: number,
+  { x, z, base, variant, hall, tall, radius, top, rise }: Tower,
   trim: number,
-  variant: number,
   moon: boolean,
-  hall = false,
 ) {
-  const tall = hall || variant % 2 === 0;
-  const radius = hall ? 1.247 : tall ? 0.79 : 0.68;
-  const top = base + (hall ? 3.516 : tall ? 2.45 : 1.55);
   b.silhouette = true;
   b.face(x, z, 0);
   b.box(
@@ -267,9 +260,9 @@ function tower(
   b.face(x, z, 0);
   b.silhouette = true;
   b.box(0, top, 0, 2 * radius + 0.42, 0.141, 2 * radius + 0.42, dark);
-  if (hall) hallSpire(b, top, variant % 2 === 0);
+  if (hall) hallSpire(b, top, rise);
   else if (!moon) {
-    const tip = top + (tall ? 1.84 : 0.894);
+    const tip = top + rise;
     b.cone(
       0,
       (top + tip) * 0.5,
@@ -287,9 +280,15 @@ function tower(
   b.silhouette = false;
 }
 
-function stack(b: Structure, x: number, z: number, y: number, kind: number) {
+function stack(
+  b: Structure,
+  x: number,
+  z: number,
+  y: number,
+  w: number,
+  kind: number,
+) {
   b.silhouette = true;
-  const w = kind === 1 ? 0.892 : 0.637;
   b.box(
     x,
     y - 0.302,
@@ -317,13 +316,9 @@ export function skyline(
   accent: number,
 ) {
   const { width: W, depth: D, style: kind, height: H } = h;
-  const role = region === 0 ? trade(h, index) : undefined;
+  const layout = roofLayout(region, h, index);
+  const { role, top, half, height, peak } = layout;
   if (role) upperStorey(b, h, role, accent);
-  const shape = roofVariant(h),
-    top = H + ceiling,
-    half = D / 2;
-  const height = (z: number) => top + roofFinish(region, h, z);
-  const peak = height(0);
   const snow = region === 2,
     moon = region === 5,
     flat = height(half) === height(-half) && peak === height(half);
@@ -637,85 +632,18 @@ export function skyline(
       }
       b.silhouette = true;
     }
-    if (!moon && kind !== 1) {
-      for (const s of sides) {
-        b.face(0, s * half, s > 0 ? 0 : PI);
-        if (role === "farm") {
-          if (s > 0)
-            dormer(b, 0, top + 0.152, 3.713, timber, cover, color, true);
-          continue;
-        }
-        if (role === "inn" || role === "villa") {
-          const triple = index % 2 === 0;
-          for (const j of sides)
-            dormer(
-              b,
-              j * W * (triple ? 0.31 : 0.244),
-              top + 0.246,
-              triple ? 2.119 : 3.219,
-              timber,
-              cover,
-              color,
-            );
-          if (triple) dormer(b, 0, top + 0.237, 3.349, timber, cover, color);
-          continue;
-        }
-        if (s < 0 && shape % 2 === 0) continue;
-        if (shape === 1 || shape === 3) {
-          for (const j of sides)
-            dormer(b, j * W * 0.283, top + 0.148, 1.635, timber, cover, color);
-        } else
-          dormer(
-            b,
-            0,
-            top + 0.154,
-            Math.min(W * 0.414, 3.54),
-            timber,
-            cover,
-            color,
-          );
-      }
-      b.face(0, 0, 0);
-      if (role === "farm")
-        vane(b, index % 2 ? W * 0.351 : -W * 0.351, peak, accent);
-      else if (role === "inn" || role === "villa") {
-        stack(b, (index % 2 ? 1 : -1) * W * 0.374, -0.416, peak + 0.155, kind);
-        if (index % 2 === 0) stack(b, W * 0.379, -0.531, peak - 0.109, kind);
-      } else if (shape !== 3)
-        stack(
-          b,
-          index % 2 ? W * 0.409 : -W * 0.409,
-          -half * 0.287,
-          height(-half * 0.287),
-          kind,
-        );
-    }
   }
-  if (role === "workshop") {
-    workshopRoof(b, h, height, index);
-  } else if (role === "hall") {
-    const x = shape % 2 === 0 ? 0 : (W / 2 - 1.125) * (index % 2 ? 1 : -1);
-    tower(b, x, half - 0.636, height(half - 0.636), accent, shape, false, true);
-    if (shape % 2 === 0) {
-      b.face(0, 0, 0);
-      for (const s of sides)
-        stack(b, s * (W / 2 - 0.709), -half * 0.79, height(-half * 0.79), 1);
-    }
-  } else if (kind === 1 || moon) {
-    const side = index % 2 ? -1 : 1;
-    tower(
-      b,
-      side * (W * 0.5 - 0.51),
-      -half * 0.716,
-      height(-half * 0.716),
-      accent,
-      shape,
-      moon,
-    );
-    if (kind === 1 && shape === 2 && !moon) {
-      b.face(0, 0, 0);
-      stack(b, -side * (W / 2 - 0.478), -half * 0.678, peak + 0.316, 1);
-    }
+  for (const { side, x, bottom, width } of layout.dormers) {
+    b.face(0, side * half, side > 0 ? 0 : PI);
+    dormer(b, x, bottom, width, timber, cover, color, role === "farm");
+  }
+  if (role === "farm")
+    vane(b, index % 2 ? W * 0.351 : -W * 0.351, peak, accent);
+  if (layout.workshop) workshopRoof(b, layout.workshop);
+  if (layout.tower) tower(b, layout.tower, accent, moon);
+  if (layout.stacks.length) {
+    b.face(0, 0, 0);
+    for (const { x, z, y, w } of layout.stacks) stack(b, x, z, y, w, kind);
   }
   b.silhouette = false;
 }

@@ -9,7 +9,7 @@ import {
 } from "./fangs";
 import { decide, recoilFromCat } from "./brain";
 import { Cats } from "./cats";
-import { Airlift } from "./drop";
+import { Airlift, safeImpactSpeed } from "./drop";
 import { firstTree, groves } from "./groves";
 import { covers, obstructed, shelters } from "./shelters";
 import {
@@ -107,6 +107,7 @@ export type Signal =
   | "snap"
   | "sprint"
   | "catHit"
+  | "fall"
   | "swipe"
   | "hiss"
   | "crash"
@@ -150,6 +151,9 @@ export class Pup {
   private needsSprintRelease = false;
   private recoveryDelay = 0;
   endless = 0;
+  sore = 0;
+  fallSpeed = 0;
+  private lightTime = 0;
 
   jumpTimer = 0;
   invulnerable = 0;
@@ -185,6 +189,19 @@ export class Pup {
     public facing: number,
     readonly region: number,
   ) {}
+
+  get feather() {
+    return this.lightTime;
+  }
+  set feather(seconds: number) {
+    if (!!seconds !== !!this.lightTime) {
+      const scale = seconds ? 0.4 : 1;
+      this.body.setGravityScale(scale, true);
+      if (this.tumble)
+        for (const link of this.tumble.links) link.setGravityScale(scale, true);
+    }
+    this.lightTime = seconds;
+  }
 
   restoreStamina(amount = maxStamina) {
     this.stamina += amount;
@@ -719,6 +736,8 @@ export class Match {
       if (Math.abs(next - base) < 0.42) vy = (next - base) / 0.048;
     }
     p.body.setLinvel({ x: vx, y: vy, z: vz }, true);
+    // The contact solver removes the downward velocity on impact.
+    if (!grounded && vy < 0) p.fallSpeed = -vy;
   }
 
   private strike(p: Pup) {
@@ -799,6 +818,7 @@ export class Match {
     p.hp = Math.max(0, p.hp - damage);
     p.lastAttacker = source.id;
     p.lastHurt = this.time;
+    p.sore = 0;
     this.fuel(p, 12);
     p.dancing = p.bite = p.spin = 0;
     p.sprinting = false;
@@ -835,6 +855,7 @@ export class Match {
     p.hp -= damage;
     p.lastAttacker = -1;
     p.lastHurt = this.time;
+    p.sore = 0;
     p.bite = p.spin = p.dancing = 0;
     p.sprinting = false;
     // The paw checks forward momentum for 0.18 s. A short shove keeps
@@ -856,6 +877,23 @@ export class Match {
     p.bite = p.spin = p.dancing = 0;
     this.notify("crash", p);
     this.eliminate(p, -3);
+  }
+
+  private land(p: Pup) {
+    if (p.tumble || !p.alive || p.descending || p.bubble) return;
+    const down = -p.velocity.y;
+    const speed = Math.max(p.fallSpeed, down);
+    if (speed <= safeImpactSpeed || (down > safeImpactSpeed && p.inAir)) return;
+    // Each extra metre at normal gravity adds about eight HP of damage.
+    const excess = speed ** 2 - safeImpactSpeed ** 2;
+    const damage = Math.min(p.hp, Math.round(5 + excess * 0.21));
+    p.hp -= damage;
+    p.sore = 0.9;
+    p.lastAttacker = -1;
+    p.lastHurt = this.time;
+    p.dancing = 0;
+    this.notify("fall", p, undefined, Math.ceil(damage));
+    if (!p.hp) this.eliminate(p, -4);
   }
 
   private eliminate(p: Pup, cause?: number) {
@@ -893,6 +931,10 @@ export class Match {
   }
 
   private tickPup(p: Pup) {
+    p.sore = Math.max(0, p.sore - step);
+    if (p.feather > 0)
+      p.feather = p.feather <= step + 1e-8 ? 0 : p.feather - step;
+    p.fallSpeed = 0;
     p.zoom = Math.max(0, p.zoom - step);
     p.bubble = Math.max(0, p.bubble - step);
     p.magnet = Math.max(0, p.magnet - step);
@@ -1028,6 +1070,10 @@ export class Match {
     if (!this.done && this.pups.some((p) => p.alive && !p.descending))
       this.cats.step(this);
     this.world.step();
+    for (const p of this.pups) {
+      if (this.done) break;
+      if (p.fallSpeed) this.land(p);
+    }
   }
   settle() {
     for (const p of this.pups) {

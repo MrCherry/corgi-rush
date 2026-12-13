@@ -2,6 +2,7 @@ import { boardingSpot, firstRow, readyLine } from "./air/layout";
 import { below } from "./ground";
 import { step, yaw } from "./physics";
 import { groves } from "./groves";
+import { contains } from "./lofts";
 import { ceiling, houseLocal, roofFinish, covers, shelters } from "./shelters";
 import type { Command, Match, Pup } from "./match";
 
@@ -11,7 +12,7 @@ export const doorsOpen = 5.6,
   lastExit = 29;
 // A fast dive under a fully inflated canopy settles at 10.1 m/s.
 // Compare the real vertical speed with a little room for imperfect flares.
-const safeImpactSpeed = 13;
+export const safeImpactSpeed = 13;
 export const unfold = (t: number) => {
   const f = Math.min(1, Math.max(0, t));
   return f * f * (3 - 2 * f);
@@ -270,19 +271,27 @@ export class Airlift {
       const scale = Math.min(1, (match.size - 1.6) / (Math.hypot(dx, dz) || 1));
       let x = dx * scale,
         z = dz * scale;
-      // Keep a low approach outside walls and clear of projecting eaves.
+      // The runner is disabled during the glide. Keep low approaches
+      // outside the walls and allow a landing on top of a roof fixture
+      // only when the paws clear it from above.
       if (
-        shelters(match.region).some(
-          (h) =>
+        shelters(match.region).some((h) => {
+          if (!covers(h, { x, z }, 1.7)) return false;
+          const to = houseLocal(h, { x, z });
+          const feet = at.y - h.y - 0.52;
+          if (
+            feet < h.height + ceiling + roofFinish(match.region, h, to.z) &&
             covers(h, { x, z }, 0.76) &&
-            !covers(h, at) &&
-            at.y <
-              h.y +
-                h.height +
-                ceiling +
-                0.52 +
-                roofFinish(match.region, h, houseLocal(h, { x, z }).z),
-        )
+            !covers(h, at)
+          )
+            return true;
+          return h.rooftop.some(
+            (s) =>
+              feet < s.top &&
+              contains(s, to, 0.65) &&
+              !contains(s, houseLocal(h, at), 0.65),
+          );
+        })
       ) {
         x = at.x;
         z = at.z;

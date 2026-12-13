@@ -27,6 +27,35 @@ beforeAll(async () => {
 });
 
 describe("impact, bracing and recovery", () => {
+  it("starts a sore paw once and leaves the next hit to its own reaction", () => {
+    const match = new Match(77);
+    try {
+      const motion = new Motion();
+      const p = match.player;
+      motion.capture(match, true);
+      p.sore = 0.9;
+      p.lastHurt = 1;
+      motion.capture(match);
+      motion.sample(match, 0.5);
+      const pose = motion.dogs[p.id].pose;
+      expect(pose.sore).toBe(0.9);
+      p.sore -= step;
+      motion.capture(match);
+      motion.sample(match, 0.75);
+      expect(pose.sore).toBeCloseTo(0.9 - 0.75 * step);
+      expect(pose.hit).toBeUndefined();
+      p.sore = 0;
+      p.lastHurt = 1.1;
+      motion.capture(match);
+      motion.sample(match, 0.5);
+      expect(pose.sore).toBe(0);
+      motion.sample(match, 1);
+      expect(pose.hit?.age).toBeCloseTo(0);
+    } finally {
+      match.dispose();
+    }
+  });
+
   it("samples both sides of a bite on the same tick through slow motion", () => {
     const match = new Match(77);
     try {

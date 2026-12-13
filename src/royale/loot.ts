@@ -2,10 +2,14 @@ import { approach, elevationAt, halfWidth, local } from "./ground";
 import { firstTree, groves } from "./groves";
 import type { Match, Pup } from "./match";
 import { regions, type Patch } from "./regions";
+import { roofVariant } from "./roof";
 import {
+  ceiling,
   covers,
+  houseLocal,
   houseWorld,
   obstructed,
+  roofFinish,
   shelters,
   type Shelter,
 } from "./shelters";
@@ -74,6 +78,13 @@ export const prizes = [
     color: 0x54fcd2,
     seconds: 15,
   },
+  {
+    key: "feather",
+    name: "Featherlight",
+    hint: "Low gravity · Softer landings",
+    color: 0x9fe5ff,
+    seconds: 16,
+  },
 ] as const;
 export type Prize = (typeof prizes)[number];
 
@@ -88,8 +99,11 @@ export interface Gift extends Patch {
   wait: number;
   kind: number;
   house?: Shelter;
+  roof?: boolean;
 }
 export const streetChests = (size: number) => 12 + Math.floor(size ** 2 / 1520);
+export const roofChests = (region: number) =>
+  Math.floor(shelters(region).length / 4);
 export const streetBones = (size: number) => 30 + Math.ceil(size ** 2 / 230);
 export const boneCapacity = Math.max(
   ...regions.map(({ size }, i) => streetBones(size) + shelters(i).length),
@@ -97,17 +111,41 @@ export const boneCapacity = Math.max(
 const square = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
 // Draw complete sets without replacement to guarantee first aid both
-// indoors and outdoors. Lodges also serve restorative broth.
-function deck(home: boolean, random: () => number) {
+// indoors and outdoors. Roof rewards must work at full HP on touchdown.
+function deck(site: "house" | "street" | "roof", random: () => number) {
   const cards: number[] = [];
-  return () => {
+  return (last = false) => {
     if (!cards.length) {
       prizes.forEach(({ key }, i) => {
-        if (home || key !== "broth") cards.push(i);
+        if (site !== "house" && key === "broth") return;
+        if (site === "roof" && key === "aid") return;
+        cards.push(i);
       });
     }
-    return cards.splice(Math.floor(random() * cards.length), 1)[0];
+    // Even the partial second street set on small maps needs a medkit.
+    const aid = last ? cards.findIndex((i) => prizes[i].key === "aid") : -1;
+    return cards.splice(
+      aid < 0 ? Math.floor(random() * cards.length) : aid,
+      1,
+    )[0];
   };
+}
+
+// Leave space for a dog on either side of the chest. Dormers project
+// two metres in from the eaves; towers and chimneys occupy the ends.
+function roofSite(region: number, h: Shelter, random: () => number) {
+  const pitch = Math.abs(roofFinish(region, h, 1) - roofFinish(region, h, 0));
+  const dormers = h.style !== 1 && region !== 5;
+  const extent = h.depth / 2 - (dormers ? 3 : 2);
+  if (pitch > 0.5 || extent < 0.85) return;
+  let side = random() < 0.5 ? -1 : 1;
+  if (region === 0 && h.style === 1) {
+    // The hall spire stands at the front, workshop skylights at the rear.
+    side = h.loft || roofVariant(h) === 0 ? -1 : 1;
+  }
+  const x = (random() - 0.5) * h.width * 0.32;
+  const z = side * (0.85 + (extent - 0.85) * random());
+  return { ...houseWorld(h, x, z), house: h, roof: true, wait: 0, r: 1 };
 }
 
 // Pick the most isolated of several random sites. A candidate is rejected
@@ -122,8 +160,8 @@ export function distribute(
   const props = [...posts, ...pads, ...pools];
   const forest = groves(region);
   const spawns = m.pups.map((p) => p.pos);
-  const inside = deck(true, random),
-    outside = deck(false, random);
+  const inside = deck("house", random),
+    outside = deck("street", random);
   for (const h of homes) {
     const sign = random() < 0.5 ? -1 : 1;
     const localSpot = h.loft?.prize ?? {
@@ -145,6 +183,19 @@ export function distribute(
       (random() - 0.5) * h.depth * 0.32,
     );
     snacks.push({ ...spot, wait: 0, y: h.y, golden: true });
+  }
+  const rooftop = deck("roof", random);
+  const available = homes.slice();
+  let remaining = roofChests(region);
+  while (remaining && available.length) {
+    const [house] = available.splice(
+      Math.floor(random() * available.length),
+      1,
+    );
+    const spot = roofSite(region, house, random);
+    if (!spot) continue;
+    gifts.push({ ...spot, kind: rooftop() });
+    remaining--;
   }
   function site(chest: boolean) {
     let best: Point | undefined;
@@ -182,9 +233,11 @@ export function distribute(
     }
     return best;
   }
-  for (let i = 0; i < streetChests(size); i++) {
+  const streetCount = streetChests(size);
+  for (let i = 0; i < streetCount; i++) {
     const p = site(true);
-    if (p) gifts.push({ ...p, kind: outside(), wait: 0, r: 1 });
+    if (p)
+      gifts.push({ ...p, kind: outside(i === streetCount - 1), wait: 0, r: 1 });
   }
   for (let i = 0; i < streetBones(size); i++) {
     const p = site(false);
@@ -194,7 +247,12 @@ export function distribute(
 
 export function giftHeight(region: number, gift: Gift) {
   const h = gift.house;
-  return h ? h.y + (h.loft?.height ?? 0) : elevationAt(region, gift.x, gift.z);
+  if (!h) return elevationAt(region, gift.x, gift.z);
+  if (gift.roof)
+    return (
+      h.y + h.height + ceiling + roofFinish(region, h, houseLocal(h, gift).z)
+    );
+  return h.y + (h.loft?.height ?? 0);
 }
 
 export function collect(p: Pup, prize: Prize) {

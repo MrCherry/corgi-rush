@@ -7,6 +7,7 @@ import {
   canReachBone,
   giftHeight,
   prizes,
+  roofChests,
   streetBones,
   streetChests,
 } from "../src/royale/loot";
@@ -25,7 +26,15 @@ it("scatters supplies on reachable floors in all six arenas", () => {
       const homes = shelters(region);
       const { gifts } = m.terrain;
       expect(m.snacks).toHaveLength(streetBones(size) + homes.length);
-      expect(gifts).toHaveLength(streetChests(size) + homes.length);
+      expect(gifts.filter((g) => !g.roof)).toHaveLength(
+        streetChests(size) + homes.length,
+      );
+      const roofs = gifts.filter((g) => g.roof);
+      expect(roofs).toHaveLength(roofChests(region));
+      expect(new Set(roofs.map((g) => g.house)).size).toBe(roofs.length);
+      expect(new Set(roofs.map((g) => g.kind)).size).toBe(roofs.length);
+      if (!region)
+        expect(roofs.some((g) => prizes[g.kind].key === "feather")).toBe(true);
       expect(new Set(gifts.map((g) => g.kind)).size).toBe(prizes.length);
       expect(
         gifts.filter((g) => prizes[g.kind].key === "aid").length,
@@ -40,7 +49,9 @@ it("scatters supplies on reachable floors in all six arenas", () => {
       }
       for (const h of homes) {
         expect(m.snacks.some((s) => s.golden && covers(h, s, -1))).toBe(true);
-        expect(gifts.some((g) => g.house === h && covers(h, g, -1))).toBe(true);
+        expect(
+          gifts.some((g) => !g.roof && g.house === h && covers(h, g, -1)),
+        ).toBe(true);
       }
       m.world.step();
       for (const item of [...m.snacks, ...gifts]) {
@@ -68,6 +79,10 @@ it("repeats a seed but changes loot across rematches", () => {
       return [
         m.terrain.gifts.map((g) => [g.kind, g.x, g.z]),
         m.snacks.map((s) => [s.x, s.z]),
+        m.terrain.gifts
+          .filter((g) => g.roof)
+          .map((g) => shelters(1).indexOf(g.house!))
+          .sort(),
       ];
     } finally {
       m.dispose();
@@ -78,6 +93,7 @@ it("repeats a seed but changes loot across rematches", () => {
   expect(a).toEqual(sample(173));
   expect(a[0]).not.toEqual(b[0]);
   expect(a[1]).not.toEqual(b[1]);
+  expect(a[2]).not.toEqual(b[2]);
 });
 it("keeps magnet pickups on the same level and blocks them through walls", () => {
   const h = shelters(0).find((h) => h.loft)!;

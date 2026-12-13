@@ -443,6 +443,93 @@ describe("Pembroke animation", () => {
     },
   );
 
+  it.each([
+    { hz: 30, id: 0, foot: "L", side: 1 },
+    { hz: 60, id: 2, foot: "R", side: -1 },
+    { hz: 120, id: 0, foot: "L", side: 1 },
+  ])(
+    "guards the $foot forepaw after a damaging fall at $hz Hz",
+    ({ hz, id, foot, side }) => {
+      const hurt = rig(hz, id),
+        normal = rig(hz, id);
+      const lifted = "pawF" + foot;
+      const others = ["pawFL", "pawFR", "pawBL", "pawBR"].filter(
+        (k) => k !== lifted,
+      );
+      let dip = 0,
+        turn = 0,
+        shift = 0,
+        top = 0;
+      for (let i = -hz; i <= hz; i++) {
+        const t = i / hz;
+        const state = {
+          airborne: t < 0,
+          clearance: Math.max(0, -t * 11),
+          verticalSpeed: t < 0 ? -11 : 0,
+        };
+        hurt.pose({ ...state, sore: t < 0 ? 0 : Math.max(0, 0.9 - t) });
+        normal.pose(state);
+        if (t < 0) continue;
+        dip = Math.max(
+          dip,
+          normal.position("body").y - hurt.position("body").y,
+        );
+        turn = Math.max(
+          turn,
+          side *
+            (hurt.joint("head").rotation.y - normal.joint("head").rotation.y),
+        );
+        shift = Math.max(
+          shift,
+          side * (normal.position("body").x - hurt.position("body").x),
+        );
+        top = Math.max(top, hurt.position(lifted).y);
+        expect(hurt.dog.pawStrikes).toBe(0);
+        if (t > 0.22 && t < 0.6) {
+          expect(hurt.position(lifted).y).toBeGreaterThan(0.2);
+          for (const name of others)
+            expect(hurt.position(name).y).toBeCloseTo(0.094, 4);
+        }
+        if (t >= 0.9) {
+          for (const name of [...others, lifted, "head", "body", "tail6"])
+            expect(
+              hurt.position(name).distanceTo(normal.position(name)),
+            ).toBeLessThan(1e-6);
+        }
+      }
+      expect(dip).toBeGreaterThan(0.04);
+      expect(shift).toBeGreaterThan(0.06);
+      expect(turn).toBeGreaterThan(0.24);
+      expect(top).toBeGreaterThan(0.25);
+    },
+  );
+
+  it.each([1, 3, 8])(
+    "protects the wrist during swing but keeps ground contacts at %i m/s",
+    (speed) => {
+      const hurt = rig(),
+        normal = rig();
+      let lift = 0,
+        strikes = 0;
+      for (let i = -120; i <= 120; i++) {
+        const sore = i < 0 ? 0 : Math.max(0, 0.9 - i / 120);
+        hurt.pose({ speed, sore });
+        normal.pose({ speed });
+        if (i < 0) continue;
+        expect(hurt.dog.pawStrikes).toBe(normal.dog.pawStrikes);
+        const baseline = normal.position("pawFL");
+        const foot = hurt.position("pawFL");
+        if (normal.dog.pawStrikes & 1) {
+          strikes++;
+          expect(foot.distanceTo(baseline)).toBeLessThan(1e-5);
+        }
+        lift = Math.max(lift, foot.y - baseline.y);
+      }
+      expect(strikes).toBeGreaterThan(0);
+      expect(lift).toBeGreaterThan(0.025);
+    },
+  );
+
   it("follows the physical get-up when the motor changes the torso angle", () => {
     const { pose, joint } = rig(60);
     const angles = [1, 0.72, 0.28, 0.16];

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { Biscuits, pearl } from "./collectibles";
+import { Biscuits, FeatherTrail, pearl } from "./collectibles";
 import type { Dog } from "./dog";
 import { prizes } from "./loot";
 import { below, elevationGLSL } from "./ground";
@@ -181,6 +181,7 @@ export class Props extends T.Group {
   private treats = new Biscuits();
   private shadowBalls = Array.from({ length: 7 }, () => shadow(1.1, 1.1));
   private bubbles = Array.from({ length: 16 }, pearl);
+  private feathers = new FeatherTrail(this.bubbles.length);
   private object = new T.Object3D();
   private pieces = new T.InstancedMesh(
     new T.BoxGeometry(0.076, 0.14, 0.02),
@@ -217,11 +218,13 @@ export class Props extends T.Group {
       ...this.waves,
       ...this.balls.map((b) => b!),
       this.treats,
+      this.feathers,
       ...this.shadowBalls,
     );
     this.reset();
   }
   reset() {
+    this.feathers.reset();
     this.pieces.count = 0;
     this.waves.forEach((w) => (w.visible = false));
     this.sparks.forEach((s) => (s.life = 0));
@@ -325,6 +328,7 @@ export class Props extends T.Group {
       );
     }
     this.treats.update(match, time, camera, motion);
+    this.feathers.update(match, dt, motion, camera);
     for (const wave of this.waves) {
       if (!wave.visible) continue;
       wave.material.opacity -= dt * 1.8;

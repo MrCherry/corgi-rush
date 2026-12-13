@@ -73,7 +73,7 @@ export function createWorld(region: number) {
         house,
       );
     }
-    for (const s of h.loft?.solids ?? []) {
+    for (const s of [...(h.loft?.solids ?? []), ...h.rooftop]) {
       // A single continuous plane beneath the timber noses avoids tripping
       // the running capsule or ragdoll at each individual riser.
       let shape: R.ColliderDesc;
@@ -290,6 +290,7 @@ export class Tumble {
     impulse.y += clamp(incoming.y * 0.31, -1.65, 1.4);
     impulse.z += clamp(incoming.z * 0.23, -1.7, 1.7);
     body.setEnabled(false);
+    const gravity = body.gravityScale();
     for (const [i, [x, y, z]] of rest.entries()) {
       const offset = new Vector3(x, y - centerY, z).applyQuaternion(
         this.heading,
@@ -312,6 +313,7 @@ export class Tumble {
           )
           .setRotation(this.heading)
           .setLinvel(linear.x, linear.y, linear.z)
+          .setGravityScale(gravity)
           .setAngvel(angular)
           .setLinearDamping(0.72)
           .setAngularDamping(i === 0 ? 1.32 : 1.75)

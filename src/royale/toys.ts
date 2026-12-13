@@ -1,7 +1,7 @@
 import * as T from "three";
-import { elevationAt, elevationGLSL } from "./ground";
+import { elevationAt, elevationGLSL, incline } from "./ground";
 import { shelters, type Shelter } from "./shelters";
-import { streetChests, giftHeight, type Gift } from "./loot";
+import { streetChests, roofChests, giftHeight, type Gift } from "./loot";
 import { markers } from "./prize-icons";
 import { pickupScale } from "./collectibles";
 import { regions } from "./regions";
@@ -926,7 +926,9 @@ function spotlights(parent: T.Object3D, region: number, height: number) {
 
 export function makeToys(scene: T.Scene, region: number) {
   const chestCount =
-    shelters(region).length + streetChests(regions[region].size);
+    shelters(region).length +
+    streetChests(regions[region].size) +
+    roofChests(region);
   const group = new T.Group();
   group.name = "Festival toys";
   scene.add(group);
@@ -995,11 +997,16 @@ export function makeToys(scene: T.Scene, region: number) {
     sx: number,
     sy: number,
     yaw: number,
+    roof = false,
   ) {
     object.position.set(x, y, z);
     object.scale.set(sx, sy, sx);
     object.rotation.set(0, yaw, 0);
-    if (batch === jumps || batch === boxes) {
+    if (roof) {
+      const { dx, dz } = incline(region, x, z, y);
+      normal.set(-dx, 1, -dz).normalize();
+      object.quaternion.premultiply(slope.setFromUnitVectors(up, normal));
+    } else if (batch === jumps || batch === boxes) {
       // Sample across the footprint, keeping the spring stroke normal to the surface.
       const d = 0.65 * sx;
       normal
@@ -1050,9 +1057,12 @@ export function makeToys(scene: T.Scene, region: number) {
       });
       seals.mesh.count = 0;
       gifts.forEach((gift, i) => {
-        const { x, z, wait, house } = gift;
+        const { x, z, wait, house, roof } = gift;
         if (wait > 0 || (house?.loft && house === hiddenLanding)) return;
-        if (camera && (x - camera.x) ** 2 + (z - camera.z) ** 2 > 65 ** 2)
+        if (
+          camera &&
+          (x - camera.x) ** 2 + (z - camera.z) ** 2 > (roof ? 140 : 65) ** 2
+        )
           return;
         const y = giftHeight(region, gift);
         const scale = camera ? pickupScale(camera, x, y + 0.47, z) : 1;
@@ -1069,6 +1079,7 @@ export function makeToys(scene: T.Scene, region: number) {
           scale,
           scale,
           house ? house.yaw + (i % 2 ? PI : 0) : i * 2.39,
+          roof,
         );
         seals.tile.setX(seals.mesh.count, gift.kind);
         place(

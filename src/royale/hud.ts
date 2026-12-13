@@ -17,7 +17,7 @@ import { icon, mouseKey } from "./icons";
 import { landmarks, valleyChart } from "./atlas";
 import { firstTree } from "./groves";
 import { doorsOpen } from "./drop";
-import { shelters, insideShelter, obstructed } from "./shelters";
+import { shelters, insideShelter, obstructed, roofAt } from "./shelters";
 
 const point = new Vector3();
 const key = (name: string) =>
@@ -100,13 +100,15 @@ export class Hud {
       const source = e.source ?? -1;
       const node = document.createElement("div");
       node.textContent =
-        (source === -3
-          ? "Hard landing"
-          : source === -2
-            ? "House cat"
-            : source === -1
-              ? "Storm"
-              : names[source]) +
+        (source === -4
+          ? "Long fall"
+          : source === -3
+            ? "Hard landing"
+            : source === -2
+              ? "House cat"
+              : source === -1
+                ? "Storm"
+                : names[source]) +
         "  ▸  " +
         names[e.id];
       if (player || source === 0) node.className = "special";
@@ -149,7 +151,10 @@ export class Hud {
       if (e.kind === "kick") this.toast("Fetch!", 0.75);
     }
     if (
-      (e.kind === "hit" || e.kind === "bonk" || e.kind === "catHit") &&
+      (e.kind === "hit" ||
+        e.kind === "bonk" ||
+        e.kind === "catHit" ||
+        e.kind === "fall") &&
       (player || e.source === 0)
     ) {
       if (player)
@@ -176,7 +181,10 @@ export class Hud {
       }
       const node = document.createElement("div");
       node.className = "damage" + (player ? " red" : "");
-      node.textContent = (e.kind === "bonk" ? "BONK!  " : "") + "−" + e.value;
+      node.textContent =
+        e.kind === "fall"
+          ? "Ouch!  −" + e.value + " HP"
+          : (e.kind === "bonk" ? "BONK!  " : "") + "−" + e.value;
       el("tags").appendChild(node);
       this.floats.push({
         node,
@@ -294,9 +302,14 @@ export class Hud {
               ? "Upper floor"
               : "In cover · Stairs ↑"
             : "In cover"
-          : m.event >= 0
-            ? events[m.event].hint + " · " + Math.ceil(m.eventLeft) + "s"
-            : "",
+          : !p.inAir &&
+              !p.bubble &&
+              !p.feather &&
+              roofAt(m.region, pos.x, pos.z, pos.y)
+            ? "Rooftop · Long drops hurt"
+            : m.event >= 0
+              ? events[m.event].hint + " · " + Math.ceil(m.eventLeft) + "s"
+              : "",
     );
     for (const { prize, badge, timer } of this.perks) {
       const seconds = p[prize.key];
@@ -528,6 +541,7 @@ export class Hud {
       const med = reward.key === "aid";
       if (
         !this.expanded &&
+        !(g.roof && m.player.descending) &&
         (!med || Math.hypot(player.x - g.x, player.z - g.z) > 48)
       )
         continue;
@@ -538,7 +552,14 @@ export class Hud {
       if (!this.expanded) ctx.rotate(-angle);
       ctx.beginPath();
       const r = this.expanded ? (med ? 2.45 : 1.55) : 4.4;
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      if (g.roof) {
+        // A little pitched roof above the cache leaves the indoor dot visible.
+        const w = this.expanded ? 2.8 : 5.2;
+        ctx.moveTo(-w, -w * 0.65);
+        ctx.lineTo(0, -w * 1.85);
+        ctx.lineTo(w, -w * 0.65);
+        ctx.closePath();
+      } else ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fillStyle = med ? "#df2853" : tint(reward);
       ctx.strokeStyle = "#102033";
       ctx.lineWidth = this.expanded ? 0.94 : 1.66;

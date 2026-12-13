@@ -1,6 +1,12 @@
-import { floorPlan, intersects, type Loft } from "./lofts";
-import { roofFinish } from "./roof";
-export { roofFinish } from "./roof";
+import {
+  contains,
+  floorPlan,
+  intersects,
+  type Loft,
+  type Solid,
+} from "./lofts";
+import { ceiling, roofFinish, roofObstacles } from "./roof";
+export { ceiling, roofFinish } from "./roof";
 import { regions } from "./regions";
 import { elevationAt } from "./terrain";
 
@@ -17,13 +23,13 @@ export interface Shelter extends Place {
   style: number;
   yaw: number;
   walls: Wall[];
+  rooftop: Solid[];
   reach: number;
   loft?: Loft;
   cos: number;
   sin: number;
 }
 
-export const ceiling = 0.18;
 const cache: Shelter[][] = [];
 export function houseWorld(h: Shelter, x: number, z: number) {
   return { x: h.x + h.cos * x + h.sin * z, z: h.z - h.sin * x + h.cos * z };
@@ -103,6 +109,7 @@ function build(region: number) {
           : [3.92, 4.29, 3.83][style] +
             (region ? 0 : 0.31 + 0.59 * Math.sin(i * 1.41)),
         walls: [],
+        rooftop: [],
       };
       if (large) h.loft = floorPlan(width, depth, door, h.height, style, i);
       for (const sign of [-1, 1]) {
@@ -157,6 +164,14 @@ function build(region: number) {
           };
         }
       }
+      chosen.rooftop = roofObstacles(region, chosen, homes.length).map(
+        (part) => ({
+          ...part,
+          kind: "roof",
+          thickness: part.top - chosen.height - ceiling,
+          slope: 0,
+        }),
+      );
       homes.push(chosen);
     }
   }
@@ -184,8 +199,16 @@ export function roofAt(region: number, x: number, z: number, y: number) {
   if (y < 3.6) return 0;
   for (const h of shelters(region)) {
     const top = h.y + h.height + ceiling;
-    if (y >= top - 0.09 && covers(h, { x, z }))
-      return top + roofFinish(region, h, houseLocal(h, { x, z }).z);
+    if (y < top - 0.09 || !covers(h, { x, z }, 1)) continue;
+    const local = houseLocal(h, { x, z });
+    let height =
+      Math.abs(local.x) <= h.width / 2 && Math.abs(local.z) <= h.depth / 2
+        ? top + roofFinish(region, h, local.z)
+        : 0;
+    for (const part of h.rooftop)
+      if (y >= h.y + part.top - 0.09 && contains(part, local))
+        height = Math.max(height, h.y + part.top);
+    if (height) return height;
   }
   return 0;
 }
@@ -227,10 +250,11 @@ export function crossesWall(h: Shelter, a: Point, b: Point, pad = 0) {
 export function obstructed(region: number, a: Place, b: Place) {
   for (const h of shelters(region)) {
     const roof = h.y + h.height;
-    if (a.y >= roof && b.y >= roof) continue;
-    if (crossesWall(h, a, b)) return true;
+    const above = a.y >= roof && b.y >= roof;
+    if (!above && crossesWall(h, a, b)) return true;
+    const solids = above ? h.rooftop : h.loft?.solids;
     if (
-      h.loft &&
+      solids?.length &&
       h.x >= Math.min(a.x, b.x) - h.reach &&
       h.x <= Math.max(a.x, b.x) + h.reach &&
       h.z >= Math.min(a.z, b.z) - h.reach &&
@@ -238,7 +262,7 @@ export function obstructed(region: number, a: Place, b: Place) {
     ) {
       const start = { ...houseLocal(h, a), y: a.y - h.y },
         end = { ...houseLocal(h, b), y: b.y - h.y };
-      if (h.loft.solids.some((s) => intersects(s, start, end))) return true;
+      if (solids.some((s) => intersects(s, start, end))) return true;
     }
     if (
       (a.y >= roof || b.y >= roof) &&

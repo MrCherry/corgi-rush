@@ -234,6 +234,152 @@ export class Biscuits extends T.Group {
   }
 }
 
+// A slightly cupped, bowed vane. Cut the barbs and the tapering shaft in
+// the shader so small feathers keep a bright edge as they turn in flight.
+function plumage() {
+  return new T.ShaderMaterial({
+    side: T.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute float fade;
+      varying float strength;
+      varying vec2 coord;
+      void main(){
+        coord=uv;
+        strength=fade;
+        vec3 p=vec3(.11*position.x+.025*uv.y*uv.y,.29*position.y,
+                    .034*abs(position.x)-.12*position.y*position.y);
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `
+      varying float strength;
+      varying vec2 coord;
+      void main(){
+        float x=coord.x*2.-1., t=coord.y;
+        float v=clamp((t-.18)/.82,0.,1.);
+        float width=pow(max(0.,sin(3.14159*v)),.60)*(.99-.24*v);
+        float barb=t-.12*abs(x);
+        width*=.46+.54*smoothstep(.002,.028,abs(barb-(x>0. ? .45 : .60)));
+        float aa=clamp(fwidth(x)*.68,.016,.28);
+        float vane=(1.-smoothstep(width-aa,width+aa,abs(x)))*smoothstep(.17,.22,t);
+        float shaft=1.-smoothstep(.10,.10+aa,abs(x)+t*.085);
+        vec3 col=mix(vec3(.27,.73,1.),vec3(.86,.98,1.),.51+.39*x+.08*sin(barb*92.));
+        gl_FragColor=vec4(mix(col,vec3(1.),shaft),strength*max(vane,shaft));
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+const featherLife = 0.58;
+const featherPeriod = 0.12;
+const perDog = Math.ceil(featherLife / featherPeriod);
+
+export class FeatherTrail extends T.InstancedMesh<
+  T.PlaneGeometry,
+  T.ShaderMaterial
+> {
+  private frame = new T.Object3D();
+  private trails;
+  private fade;
+
+  constructor(dogs: number) {
+    super(new T.PlaneGeometry(1, 1, 2, 6), plumage(), dogs * perDog);
+    this.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.fade = new T.InstancedBufferAttribute(
+      new Float32Array(this.count),
+      1,
+    ).setUsage(T.DynamicDrawUsage);
+    this.geometry.setAttribute("fade", this.fade);
+    this.frustumCulled = false;
+    this.trails = Array.from({ length: dogs }, () => ({
+      wait: 0,
+      index: 0,
+      motes: Array.from({ length: perDog }, () => ({
+        age: featherLife,
+        phase: 0,
+        origin: new T.Vector3(),
+        drift: new T.Vector3(),
+      })),
+    }));
+    this.reset();
+  }
+  reset() {
+    this.count = 0;
+    this.visible = false;
+    for (const trail of this.trails) {
+      trail.wait = trail.index = 0;
+      for (const f of trail.motes) f.age = featherLife;
+    }
+  }
+  update(match: Match, dt: number, motion: Motion, camera: T.Vector3) {
+    const o = this.frame;
+    let count = 0;
+    for (const p of match.pups) {
+      const trail = this.trails[p.id];
+      const { at, pose, heading } = motion.dogs[p.id];
+      if (
+        !p.feather ||
+        !p.alive ||
+        p.descending ||
+        p.tumble ||
+        !pose.airborne ||
+        camera.distanceToSquared(at) > 28 ** 2
+      ) {
+        trail.wait = 0;
+      } else if ((trail.wait -= dt) <= 0) {
+        trail.wait = Math.max(0, trail.wait + featherPeriod);
+        // Alternate hind paws. Keep each release in world space while the
+        // dog moves on, with a little of its launch speed.
+        const i = trail.index++,
+          side = i % 2 ? 1 : -1;
+        const f = trail.motes[i % perDog];
+        const s = Math.sin(heading),
+          c = Math.cos(heading);
+        f.age = 0;
+        f.phase = i * 2.4 + p.id;
+        f.origin.set(
+          at.x - 0.43 * s + side * 0.42 * c,
+          at.y - 0.17,
+          at.z - 0.43 * c - side * 0.42 * s,
+        );
+        const speed = pose.speed * 0.17;
+        f.drift.set(
+          speed * s + side * 0.54 * c,
+          0.82 + 0.11 * T.MathUtils.clamp(pose.verticalSpeed ?? 0, -4, 5),
+          speed * c - side * 0.54 * s,
+        );
+      }
+      for (const f of trail.motes) {
+        if (f.age >= featherLife) continue;
+        const t = f.age,
+          a = f.phase + 8 * t;
+        f.age += dt;
+        o.position.copy(f.origin).addScaledVector(f.drift, t);
+        o.position.x += 0.13 * Math.sin(a);
+        o.position.y += 0.05 * Math.sin(2 * a) - 2 * t * t;
+        o.position.z += 0.13 * Math.cos(a);
+        const d = camera.distanceTo(o.position);
+        const opacity =
+          T.MathUtils.smoothstep(d, 0.9, 1.9) *
+          (1 - T.MathUtils.smoothstep(d, 17, 28)) *
+          (1 - T.MathUtils.smoothstep(t, 0.19, featherLife));
+        if (!opacity) continue;
+        o.rotation.set(0.74 * Math.sin(a), a * 0.56, f.phase + 3 * t, "YXZ");
+        o.scale.setScalar(
+          (0.89 + 0.14 * Math.cos(f.phase)) * (0.5 + 0.5 * opacity),
+        );
+        o.updateMatrix();
+        this.setMatrixAt(count, o.matrix);
+        this.fade.setX(count++, 0.93 * opacity);
+      }
+    }
+    this.count = count;
+    this.visible = count > 0;
+    if (count) this.instanceMatrix.needsUpdate = this.fade.needsUpdate = true;
+  }
+}
+
 const film = new T.SphereGeometry(1.18, 48, 30);
 export function pearl() {
   return new T.Mesh(

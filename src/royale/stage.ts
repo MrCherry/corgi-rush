@@ -275,6 +275,8 @@ export class Stage {
       if (e.kind === "bonk" || e.kind === "hit")
         this.shake = e.kind === "bonk" ? 0.145 : 0.08;
       if (e.kind === "rage" || e.kind === "catHit") this.shake = 0.1;
+      if (e.kind === "fall")
+        this.shake = Math.min(0.15, 0.05 + e.value! * 0.002);
       if (e.kind === "crash") this.shake = 0.18;
     }
     if (e.contact || e.kind === "snap")

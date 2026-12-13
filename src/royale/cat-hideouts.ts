@@ -13,7 +13,7 @@ export class CatRoom {
     gifts: Gift[],
     random: () => number,
   ) {
-    const chest = gifts.find((g) => g.house === h);
+    const chest = gifts.find((g) => g.house === h && !g.roof);
     const paths = new CatPaths(h, chest);
     this.paths = paths;
     const treats: Place[] = snacks

@@ -35,6 +35,10 @@ Pinepeak starts with 191 outdoor bone treats and 36 outdoor chests. The game sca
 
 A white cross marks first aid. It restores full health and stays available if you already have 100 HP. All other chests restore 8 HP and grant one of the following rewards.
 
+Look for coloured triangles on the map during the drop. They mark extra rooftop chests on eight buildings in Pinepeak and three or four on the other maps. The locations change every round. One Pinepeak roof always has a feather. You can also find feathers indoors and on the ground.
+
+After touchdown, falling faster than 13 m/s costs HP. At normal gravity that is roughly a 4.5 m drop from rest. Running off a low edge is safer than jumping from the ridge. A hard landing makes your corgi yelp and lift a paw. A pearl shield absorbs the impact. Featherlight makes the fall gentler but very long drops can still hurt.
+
 | Reward | Effect | Duration |
 | --- | --- | --- |
 | Zoomies | Run faster | 12 s |
@@ -43,6 +47,7 @@ A white cross marks first aid. It restores full health and stays available if yo
 | Bone magnet | Collect treats within 6 m on the same floor | 18 s |
 | Power bite | Deal 35% more bite damage | 12 s |
 | Spring paws | Jump higher and recover stamina faster | 14 s |
+| Featherlight | Reduce gravity for your corgi by 60% | 16 s |
 | Endless stamina | Sprint without draining the stamina bar | 15 s |
 | Bone broth | Recover 3 HP per second out of combat. Only found indoors. | 16 s |
 

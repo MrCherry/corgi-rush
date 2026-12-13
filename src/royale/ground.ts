@@ -71,7 +71,11 @@ export function below(region: number, x: number, z: number, y: number) {
 export function incline(region: number, x: number, z: number, y: number) {
   const roof = roofAt(region, x, z, y);
   if (roof) {
-    const sample = (a: number, b: number) => roofAt(region, a, b, y) || roof;
+    const sample = (a: number, b: number) => {
+      const top = roofAt(region, a, b, y);
+      // The vertical side of a skylight is not a slope under the paws.
+      return Math.abs(top - roof) <= 0.2 ? top : roof;
+    };
     return {
       dx: (sample(x + 0.2, z) - sample(x - 0.2, z)) / 0.4,
       dz: (sample(x, z + 0.2) - sample(x, z - 0.2)) / 0.4,

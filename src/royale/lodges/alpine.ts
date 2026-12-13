@@ -1,5 +1,5 @@
 import type { Shelter } from "../shelters";
-import { roofVariant } from "../roof";
+import { trade } from "../roof";
 import {
   type Structure,
   light,
@@ -17,16 +17,7 @@ const oak = 0x4c3021,
   iron = 0x30373f;
 const sides = [-1, 1];
 
-// The two passages and the walkable roof planes are shared with the
-// collision model. Vary what hangs from those planes instead of moving them.
-export function trade(h: Shelter, index: number) {
-  if (h.style === 0)
-    return h.loft ? "inn" : index % 9 === 0 ? "chalet" : "farm";
-  if (h.style === 1)
-    return h.loft || roofVariant(h) === 0 ? "hall" : "workshop";
-  return h.loft ? "villa" : "cafe";
-}
-
+export { trade };
 export type Trade = ReturnType<typeof trade>;
 
 // Keep the window reveals at every distance. Only the near model needs

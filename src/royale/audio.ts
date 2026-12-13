@@ -34,6 +34,7 @@ type Cue =
   | "hiss"
   | "swipe"
   | "catHit"
+  | "fall"
   | "warning"
   | "crash"
   | "bark"
@@ -573,7 +574,7 @@ export class Soundtrack {
     const now = this.graph.ctx.currentTime;
     const wound = (cue === "hit" || cue === "bonk") && !!event?.contact;
     const jaw = cue === "bite" || cue === "snap" || wound;
-    if (jaw || cue === "catHit") {
+    if (jaw || cue === "catHit" || cue === "fall") {
       // Cooldowns are already per dog in the match. Preserve simultaneous
       // attacks at their own stereo positions and trim only the crowd.
       if (
@@ -658,6 +659,10 @@ export class Soundtrack {
         break;
       case "catHit":
         fx("impact", 0.48, roll(1.08, 1.26));
+        break;
+      case "fall":
+        // The paw track supplies the surface and the staggered footfalls.
+        fx("impact", 0.34, roll(0.78, 0.91));
         break;
       case "bite":
         // Split the gust from the jaw (51 ms into this take). Only the

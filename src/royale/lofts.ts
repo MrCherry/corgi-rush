@@ -5,7 +5,14 @@ type Place = Point & { y: number };
 // Heights and footprints are in the house's frame. For sloped solids the
 // upper surface is top + slope * (z - centreZ), with a vertical thickness.
 export interface Solid extends Wall {
-  kind: "gallery" | "stair" | "banister" | "counter" | "lintel" | "rail";
+  kind:
+    | "gallery"
+    | "stair"
+    | "banister"
+    | "counter"
+    | "lintel"
+    | "rail"
+    | "roof";
   top: number;
   thickness: number;
   slope: number;

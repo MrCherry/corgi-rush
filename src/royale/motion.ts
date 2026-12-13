@@ -28,6 +28,7 @@ class Snapshot {
   verticalSpeed = 0;
   clearance = 0;
   bite = 0;
+  sore = 0;
   turn = 0;
   dance = 0;
   limp = 0;
@@ -44,6 +45,7 @@ class Snapshot {
       Math.min(12, Math.hypot(v.x, v.z)) *
       (1 - MathUtils.smoothstep(this.limp, 0, 1));
     this.bite = p.bite / biteDuration;
+    this.sore = p.sore;
     this.turn = p.spin;
     this.dance = p.dancing;
     this.parts = p.tumble?.pose();
@@ -84,7 +86,8 @@ class DogMotion {
     // slow-motion finish, when physics still advances but match.time stops.
     if (reset || !p.connected || !p.bite) this.contact = undefined;
     if (p.connected && p.bite) this.contact ??= this.after.bite;
-    if (reset) this.hurtTicks = Infinity;
+    // A hard landing also updates lastHurt, but has no sideways impulse.
+    if (reset || p.sore > 0) this.hurtTicks = Infinity;
     else if (p.lastHurt > this.hurtStamp) {
       this.hurtTicks = 0;
       // Remember the launch direction in the victim's local frame once.
@@ -109,6 +112,9 @@ class DogMotion {
     pose.activeRecovery = !!(a.parts || b.parts);
     pose.speed = lerp(a.speed, b.speed, t);
     pose.turn = lerp(a.turn, b.turn, t);
+    // Start at the loaded pose. Interpolating up from zero would play
+    // the whole recovery backwards on the first frame after impact.
+    pose.sore = !b.sore || b.sore > a.sore ? b.sore : lerp(a.sore, b.sore, t);
     // The top of the bite counter is the resting pose, never lerp through a full bite on its first tick.
     pose.bite =
       b.bite > a.bite || (!b.bite && a.bite > step / biteDuration)

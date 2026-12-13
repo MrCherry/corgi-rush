@@ -33,6 +33,8 @@ export interface DogPose {
   speed: number;
   turn: number;
   airborne: boolean;
+  /** Seconds remaining in the brief recovery from a damaging fall. */
+  sore?: number;
   bite: number;
   /** Seconds since the attacking teeth first made contact. */
   biteContact?: number;
@@ -1129,6 +1131,47 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.117 * twistBite -
         0.143 * sideHit,
     );
+    // A hard fall compresses both shoulders first. Then lean towards the
+    // sound leg, lift the other wrist and glance down before testing it.
+    // At speed the same wrist folds only on its normal swing.
+    let sink = 0,
+      favor = 0,
+      raised = 0,
+      guardedSwing = 0;
+    if (state.sore) {
+      const remaining = state.sore;
+      const weight =
+        alive * (1 - flying) * (1 - groove) * (1 - max(snap, aim, flinch));
+      sink =
+        weight *
+        smoothstep(remaining, 0.65, 0.82) *
+        (1 - smoothstep(remaining, 0.82, 0.9));
+      favor =
+        weight *
+        smoothstep(remaining, 0.025, 0.305) *
+        (1 - smoothstep(remaining, 0.64, 0.85));
+      const resting = 1 - smoothstep(run, 0.03, 0.74);
+      const shift = lead * favor * (0.32 + 0.68 * resting);
+      const glance =
+        favor *
+        resting *
+        smoothstep(remaining, 0.16, 0.38) *
+        (1 - smoothstep(remaining, 0.48, 0.73));
+      const testFloor =
+        smoothstep(remaining, 0.27, 0.4) *
+        (1 - smoothstep(remaining, 0.4, 0.52));
+      raised = favor * resting * (1 - 0.31 * testFloor);
+      guardedSwing = 0.28 * favor * (1 - resting);
+      body.position.x -= 0.072 * shift;
+      body.position.y -= 0.052 * sink + 0.021 * favor;
+      body.position.z -= 0.043 * sink;
+      body.rotation.x += 0.034 * sink;
+      body.rotation.z += 0.105 * shift;
+      hip.rotation.z -= 0.077 * shift;
+      head.rotation.x += 0.08 * sink + 0.309 * glance;
+      head.rotation.y += 0.284 * lead * glance;
+      head.rotation.z -= 0.167 * lead * glance;
+    }
     // Load the back legs, lift the forequarters and unfold from the hip.
     // The feet are still solved against the moving floor during the crouch.
     const push = state.pushOff ?? 0;
@@ -1199,7 +1242,9 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       ear.x +=
         0.082 * posture -
         0.16 * side * swivel +
-        0.064 * spring * run * sin(2 * phase - 0.51 * side);
+        0.064 * spring * run * sin(2 * phase - 0.51 * side) -
+        0.23 * sink -
+        (side === lead ? 0.23 : 0.12) * favor;
       ear.z += side * (0.072 * breadth * waiting - 0.11 * swivel);
     }
     // Sample the contact edge only for a continuous ground stride. Jump
@@ -1295,6 +1340,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // Fold the wrist first, reach ahead and catch the chest on the
       // leading paw a fraction before its partner. The hips stay loaded.
       const stepTime = biteTime + (leading ? 0.008 : -0.008);
+      const tender = f === 1 && leading ? raised + guardedSwing * knee : 0;
       const pawLift =
         f === 1
           ? smoothstep(stepTime, 0.048, 0.117) *
@@ -1305,6 +1351,9 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
           : 0;
       if (f === 1) {
         const reachAhead = smoothstep(stepTime, 0.087, 0.165);
+        x -= s * 0.018 * tender;
+        y += 0.172 * tender;
+        z += 0.091 * tender;
         x += s * 0.046 * pawLift;
         z = lerp(z, footZ - 0.036 + 0.476 * reachAhead, pawLift);
         y = lerp(y, 0.295 - 0.039 * reachAhead, pawLift);
@@ -1392,7 +1441,12 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // Keep the contact fixed in world coordinates throughout stance.
       // Let the foot return to its regular stride after toe-off.
       const anchor = leg.anchor;
-      const lock = run > 0.09 && jump < 0.16 && groove < 0.04 && pawLift < 0.01;
+      const lock =
+        run > 0.09 &&
+        jump < 0.16 &&
+        groove < 0.04 &&
+        pawLift < 0.01 &&
+        !(f === 1 && leading && raised > 0.01);
       // Number each touchdown at the end of swing, even when a frame
       // skips the entire stance. A change of pace can move the boundary
       // backwards briefly, but a paw only sounds once per stride.
@@ -1459,7 +1513,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       const offer = f === 1 && s === 1 ? 0.38 * salute : 0;
       ankle.setFromAxisAngle(
         pitchAxis,
-        extension + knee * wrist + fold + 0.31 * hop + offer,
+        extension + knee * wrist + fold + 0.31 * hop + offer + 0.57 * tender,
       );
       ankle.premultiply(inv);
       reach.copy(foot.position).applyQuaternion(ankle);
@@ -1506,7 +1560,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // Toe-off lags the intended swing while the planted foot releases.
       // Limit the roll by the actual clearance of the 0.162 long forefoot.
       const roll = lerp(
-        knee * (0.233 + 0.51 * direction),
+        knee * (0.233 + 0.51 * direction) + 0.52 * tender,
         0.56 - 0.78 * smoothstep(stepTime, 0.081, 0.164),
         pawLift,
       );

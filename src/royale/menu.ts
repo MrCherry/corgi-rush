@@ -172,6 +172,7 @@ export function help() {
     <p>Outlast 15 rivals. Stay inside the shrinking ring and grab bone treats for health, rage and stamina.</p>
     <p>When the light turns green, left-click to jump. <strong>Right-click in freefall to open your parachute above 30 m.</strong> It never opens automatically. You can also tap the prompts or press Space separately for each action. Steer with WASD and hold Shift to dive.</p>
     <p>Press M or tap the radar to see the full map. The dashed circle shows the next safe area. On the ground, only nearby opponents in the open show on radar.</p>
+    <p>Triangles mark rooftop chests. Long drops hurt your paws and cost HP. A feather gives you 16 seconds of low gravity for higher jumps and softer landings.</p>
     <p>Houses have two entrances and supplies inside. Walls block sight and bites. Get under a roof to disappear from enemy radar. Check the doorway and stairs for cats. They pounce and can knock you out in two swipes. Get outside to escape. Sprint for the exit or jump when a paw goes up. You cannot hurt them.</p>
     <div class="keys">
       <div>${mouseKey("LMB", "F")} <strong>Bite</strong></div><div>${mouseKey("RMB", "Q")} <strong>Rage</strong></div>

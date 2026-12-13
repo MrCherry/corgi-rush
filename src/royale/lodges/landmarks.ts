@@ -1,4 +1,4 @@
-import type { Shelter } from "../shelters";
+import type { Workshop } from "../roof";
 import {
   type Structure,
   glass,
@@ -21,15 +21,8 @@ const sides = [-1, 1];
 // roofline. Kilns stand off to one side with different coping heights.
 export function workshopRoof(
   b: Structure,
-  h: Shelter,
-  height: (z: number) => number,
-  index: number,
+  { x, z, width, top, kilnX, kilns }: Workshop,
 ) {
-  const half = h.depth / 2,
-    width = h.width * 0.542;
-  const x = h.width * (index % 2 ? 0.147 : -0.147);
-  const z = -half * 0.407;
-  const top = Math.max(height(z - 0.837), height(z + 0.837)) + 1.062;
   b.face(x, z, 0);
   b.silhouette = true;
   b.box(0, top - 0.842, 0, width, 1.688, 1.646, 0x26373e, glass);
@@ -74,11 +67,8 @@ export function workshopRoof(
     }
     b.silhouette = true;
   }
-  b.face(-Math.sign(x) * (h.width * 0.5 - 1.228), 0, 0);
-  for (const s of sides) {
-    const zz = -half * 0.505 + s * 0.78;
-    const floor = height(zz);
-    const chimney = top + 1.164 + s * 0.488;
+  b.face(kilnX, 0, 0);
+  for (const { z: zz, floor, chimney } of kilns) {
     b.box(0, floor + 0.042, zz, 1.077, 0.762, 1.102, 0xf2bc9c, brick);
     b.drum(
       0,
@@ -163,7 +153,7 @@ export function vane(b: Structure, x: number, y: number, accent: number) {
   b.silhouette = false;
 }
 
-export function hallSpire(b: Structure, y: number, tall: boolean) {
+export function hallSpire(b: Structure, y: number, rise: number) {
   // Green copper roof with kicked eaves, a louvred lantern and gold finial.
   b.silhouette = true;
   b.cone(0, y + 0.57, 0, 4.341, 1.152, patina);
@@ -184,7 +174,6 @@ export function hallSpire(b: Structure, y: number, tall: boolean) {
     );
   }
   b.silhouette = true;
-  const rise = tall ? 2.54 : 1.482;
   b.cone(0, y + 1.367 + rise * 0.5, 0, 1.927, rise, patina);
   b.drum(0, y + 1.411 + rise, 0, 0.073, 0.802, 0xd29942);
   b.oval(0, y + 1.417 + rise, 0, 0.279, 0.303, 0.282, 0xffcb71);

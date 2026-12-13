@@ -2,6 +2,7 @@ import { beforeAll, afterEach, expect, it } from "vitest";
 import R from "@dimforge/rapier3d-compat";
 import { Match, still } from "../src/royale/match";
 import { Motion } from "../src/royale/motion";
+import { step } from "../src/royale/physics";
 import { readyLine, rampDepth, rampWidth } from "../src/royale/air/layout";
 import { doorsOpen } from "../src/royale/drop";
 import { FlightView } from "../src/royale/flight-view";
@@ -16,24 +17,152 @@ function start() {
   m = new Match(92, 0);
   for (const p of m.pups) p.brain = 1000;
 }
-it("keeps the selected mouse orbit on the same side of the dog during takeoff", () => {
+it.each([16 / 9, 4 / 3, 9 / 16])(
+  "locks the entire ramp in frame through approach, waiting and push-off at aspect %f",
+  (aspect) => {
+    start();
+    m.flyIn();
+    const flight = m.flight!;
+    const motion = new Motion();
+    const view = new FlightView();
+    const camera = new PerspectiveCamera(55, aspect);
+    const aim = new Vector3();
+    const origin = new Vector3();
+    motion.capture(m, true);
+    let framing: number[] | undefined;
+    while (flight.player.onDeck) {
+      m.advance({ ...still, jump: flight.time > 14 });
+      motion.capture(m);
+      if (!flight.player.onDeck) break;
+      const t = flight.time;
+      const alpha = (1 + Math.cos(t * 3)) / 2;
+      motion.sample(m, alpha);
+      // Simulate fresh movement, zoom, shake and a changing cinematic preset.
+      camera.position.set(t, -3, 40);
+      camera.up.set(0, 0, 1);
+      camera.fov = 70;
+      view.update(
+        m,
+        motion,
+        alpha,
+        camera,
+        aim,
+        t * 7,
+        t,
+        1 + 0.4 * Math.sin(t),
+        t < 8,
+      );
+      origin.set(
+        0,
+        flight.altitude,
+        flight.z + flight.speed * (1 - alpha) * step,
+      );
+      camera.lookAt(aim);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      const shot = [
+        ...camera.position.clone().sub(origin).toArray(),
+        ...aim.clone().sub(origin).toArray(),
+        ...camera.up.toArray(),
+        camera.fov,
+      ];
+      if (!framing) {
+        framing = shot;
+        for (const x of [-rampWidth / 2, rampWidth / 2]) {
+          const at = origin
+            .clone()
+            .add(new Vector3(x, 0, 0))
+            .project(camera);
+          expect(Math.abs(at.x)).toBeLessThan(0.96);
+          expect(Math.abs(at.y)).toBeLessThan(0.96);
+        }
+      }
+      const locked = framing;
+      expect(shot.every((v, i) => Math.abs(v - locked[i]) < 1e-6)).toBe(true);
+      const dog = motion.dogs[0].at.clone().project(camera);
+      expect(Math.abs(dog.x)).toBeLessThan(0.84);
+      expect(Math.abs(dog.y)).toBeLessThan(0.62);
+    }
+    expect(flight.player.lifted).toBeGreaterThan(14);
+  },
+);
+
+it.each([6, 20])(
+  "tracks a jump at %is continuously and hands the orbit back to the player",
+  (jumpAt) => {
+    start();
+    m.flyIn();
+    const flight = m.flight!;
+    const motion = new Motion();
+    const view = new FlightView();
+    const camera = new PerspectiveCamera(55, 16 / 9);
+    const aim = new Vector3();
+    while (flight.time < jumpAt) m.advance(still);
+    motion.capture(m, true);
+    let largestStep = 0;
+    let largestFov = 0;
+    for (let frame = 0; frame < 135; frame++) {
+      m.advance({ ...still, jump: frame === 1 });
+      motion.capture(m);
+      motion.sample(m, 1);
+      const eye = camera.position.clone();
+      const lens = camera.fov;
+      const angle = flight.player.turnAt(flight.time);
+      view.update(m, motion, 1, camera, aim, angle, 0, 1, true);
+      if (frame) {
+        largestStep = Math.max(largestStep, eye.distanceTo(camera.position));
+        largestFov = Math.max(largestFov, Math.abs(lens - camera.fov));
+      }
+      camera.lookAt(aim);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      const dog = motion.dogs[0].at.clone().project(camera);
+      expect(Math.abs(dog.x)).toBeLessThan(0.47);
+      expect(Math.abs(dog.y)).toBeLessThan(0.52);
+    }
+    expect(largestStep).toBeLessThan(0.95);
+    expect(largestFov).toBeLessThan(0.32);
+    for (const angle of [7 * Math.PI, -8 * Math.PI]) {
+      view.update(m, motion, 1, camera, aim, angle, 4 * Math.PI, 1, true);
+      expect((camera.position.z - aim.z) * Math.cos(angle)).toBeGreaterThan(5);
+      expect(camera.up.y).toBeGreaterThan(0.7);
+    }
+  },
+);
+
+it("keeps a close freefall shot and eases back to frame the inflating canopy", () => {
   start();
   m.flyIn();
+  const flight = m.flight!;
   const motion = new Motion();
   const view = new FlightView();
   const camera = new PerspectiveCamera(55, 16 / 9);
   const aim = new Vector3();
-  while (m.flight!.time < doorsOpen + 1) m.advance(still);
-  const angle = 7 * Math.PI - 0.59;
-  for (let frame = 0; frame < 135; frame++) {
-    m.advance({ ...still, jump: frame === 1 });
-    motion.capture(m, true);
+  while (flight.time < 6) m.advance(still);
+  motion.capture(m, true);
+  let previous = 0;
+  for (let frame = 0; frame < 165; frame++) {
+    m.advance({ ...still, jump: frame === 1, deploy: frame === 105 });
+    motion.capture(m);
     motion.sample(m, 1);
-    view.update(m, motion, 1, camera, aim, angle, 4 * Math.PI, 1, true);
-    expect(camera.position.z).toBeLessThan(aim.z - 5);
-    expect(camera.up.y).toBeGreaterThan(0.9);
+    if (frame < 100) {
+      view.update(m, motion, 1, camera, aim, 7 * Math.PI, 0, 1, true);
+      expect(camera.position.distanceTo(aim)).toBeGreaterThan(1.7);
+      continue;
+    }
+    view.update(m, motion, 1, camera, aim, 0, 0, 1, true);
+    const distance = camera.position.distanceTo(aim);
+    if (frame < 105) expect(distance).toBeLessThan(8);
+    if (previous) {
+      expect(distance - previous).toBeGreaterThan(-1e-6);
+      expect(distance - previous).toBeLessThan(0.15);
+    }
+    previous = distance;
   }
+  expect(flight.player.canopy).toBe(1);
+  expect(previous).toBeGreaterThan(12);
 });
+
 it("holds still at the open ramp until the player actually exits", () => {
   start();
   m.flyIn();

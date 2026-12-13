@@ -33,3 +33,13 @@ const paths = {
 export type Icon = keyof typeof paths;
 export const icon = (name: Icon) =>
   `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+
+export function mouseKey(button: "LMB" | "RMB", alternate: string) {
+  const flip =
+    button === "RMB" ? ' transform="translate(20 0) scale(-1 1)"' : "";
+  return `<kbd class="mouse-key"><svg viewBox="0 0 20 26" fill="none" aria-hidden="true">
+    <rect x="1.5" y="1" width="17" height="24" rx="8.5" stroke="currentColor" stroke-width="1.65"/>
+    <path d="M3 11V9A7 7 0 0 1 9 2.5V11Z" fill="currentColor"${flip}/>
+    <path d="M10 1V12H1.5M10 12H18.5" stroke="currentColor" stroke-width="1.2"/>
+  </svg>${button}<small>${alternate}</small></kbd>`;
+}

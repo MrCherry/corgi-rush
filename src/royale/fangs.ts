@@ -1,6 +1,10 @@
 import { Vector3 } from "three";
 
 type Point = { x: number; y: number; z: number };
+const halfWidth = 0.126;
+const reachAt = (pose: number) => 1.02 + 0.15 * Math.sin(Math.PI * pose);
+const heightAt = (pose: number) =>
+  0.17 + 0.115 * Math.sin(2 * Math.PI * pose - Math.PI);
 export type Jaw = [Vector3, Vector3];
 export type Contact = Point & { dx: number; dz: number };
 
@@ -9,9 +13,9 @@ export type Contact = Point & { dx: number; dz: number };
 export function teeth(at: Point, yaw: number, pose: number) {
   const s = Math.sin(yaw),
     c = Math.cos(yaw);
-  const reach = 1.02 + 0.15 * Math.sin(Math.PI * pose);
-  const y = at.y + 0.17 + 0.115 * Math.sin(2 * Math.PI * pose - Math.PI);
-  return [-0.126, 0.126].map(
+  const reach = reachAt(pose);
+  const y = at.y + heightAt(pose);
+  return [-halfWidth, halfWidth].map(
     (x) => new Vector3(at.x + s * reach + c * x, y, at.z + c * reach - s * x),
   ) as Jaw;
 }
@@ -23,6 +27,39 @@ const volumes = [
   [0.15, 0.095, 0.417],
   [0.64, 0.35, 0.343],
 ];
+
+// Brake for the first surface the canines will meet when the jaw closes.
+// The same lunge needs a shorter stride nose-to-nose than from the flank.
+export function biteStride(
+  at: Point,
+  heading: number,
+  target: Point,
+  yaw: number,
+) {
+  const s = Math.sin(heading),
+    c = Math.cos(heading);
+  const dx = target.x - at.x,
+    dz = target.z - at.z;
+  const forward = dx * s + dz * c,
+    side = dx * c - dz * s;
+  const along = Math.cos(yaw - heading),
+    across = Math.sin(yaw - heading);
+  const pose = 0.22 / 0.34;
+  let stride = Infinity;
+  for (const [z, y, r] of volumes) {
+    const lateral = Math.abs(side + z * across) - halfWidth;
+    const lift = target.y - at.y + y - heightAt(pose);
+    // Aim slightly inside the contact tolerance to allow for a moving head.
+    const depth = (r + 0.09) ** 2 - lateral ** 2 - lift ** 2;
+    if (depth <= 0) continue;
+    const distance = forward + z * along - reachAt(pose);
+    const radius = Math.sqrt(depth);
+    if (distance + radius >= 0)
+      stride = Math.min(stride, Math.max(0, distance - radius));
+  }
+  return stride;
+}
+
 export function biteContact(
   previous: Jaw,
   now: Jaw,

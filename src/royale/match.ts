@@ -1,8 +1,14 @@
-import { teeth, biteContact, type Jaw, type Contact } from "./fangs";
+import {
+  teeth,
+  biteContact,
+  biteStride,
+  type Jaw,
+  type Contact,
+} from "./fangs";
 import { decide, recoilFromCat } from "./brain";
 import { Cats } from "./cats";
 import { Airlift } from "./drop";
-import { groves } from "./groves";
+import { firstTree, groves } from "./groves";
 import { covers, obstructed, shelters } from "./shelters";
 import {
   canReachBone,
@@ -85,7 +91,9 @@ export interface Command {
   x: number;
   z: number;
   bite?: boolean;
+  aim?: number;
   jump?: boolean;
+  deploy?: boolean;
   sprint?: boolean;
   dance?: boolean;
   rage?: boolean;
@@ -153,6 +161,7 @@ export class Pup {
   bump = 0;
   spin = 0;
   lockedHeading = 0;
+  lockedTarget = -1;
   bite = 0;
   connected = false;
   jaw?: Jaw;
@@ -515,6 +524,44 @@ export class Match {
     p.charge = Math.min(100, p.charge + n);
     if (p.charge === 100) this.notify("ready", p);
   }
+  // The gold fang marker and the lunge share one target decision. Check
+  // direction against the original input, not a previously considered rival.
+  biteTarget(p: Pup, input: Command) {
+    const at = p.pos;
+    const moving = Math.hypot(input.x, input.z) > 0.1;
+    const facing = moving ? Math.atan2(input.x, input.z) : input.aim;
+    let best = Infinity;
+    let target: Pup | undefined;
+    for (const other of this.pups) {
+      if (
+        other === p ||
+        !other.alive ||
+        other.tumble ||
+        other.descending ||
+        other.bubble ||
+        other.invulnerable > 0
+      )
+        continue;
+      const b = other.pos;
+      const d = distance(at, b);
+      if (d > 2.95 || Math.abs(b.y - at.y) > 0.9) continue;
+      const alignment =
+        facing === undefined
+          ? 1
+          : Math.cos(Math.atan2(b.x - at.x, b.z - at.z) - facing);
+      if (moving && alignment < -0.1) continue;
+      const score = d + (input.aim === undefined ? 0 : 0.86 * (1 - alignment));
+      if (
+        score >= best ||
+        obstructed(this.region, at, b) ||
+        firstTree(this.region, at, b, 0.2)
+      )
+        continue;
+      best = score;
+      target = other;
+    }
+    return target;
+  }
   private move(p: Pup, input: Command) {
     const v = p.velocity,
       at = p.pos;
@@ -554,25 +601,12 @@ export class Match {
     const attack = input.bite && p.cooldown <= 0;
     let direction = moving ? Math.atan2(input.x, input.z) : p.facing;
     if (attack) {
-      // Soft lock: moving favors the forward cone, stationary snaps to the closest threat.
-      let nearest = 2.95;
-      for (const other of this.pups) {
-        if (!other.alive || other === p || other.tumble || other.descending)
-          continue;
-        const b = other.pos,
-          d = distance(at, b);
-        if (
-          d > nearest ||
-          other.bubble > 0 ||
-          Math.abs(b.y - at.y) > 0.9 ||
-          obstructed(this.region, at, b)
-        )
-          continue;
-        const angle = Math.atan2(b.x - at.x, b.z - at.z);
-        if (moving && Math.cos(angle - direction) < -0.1) continue;
-        direction = angle;
-        nearest = d;
-      }
+      const target = this.biteTarget(p, input);
+      p.lockedTarget = target?.id ?? -1;
+      if (target) {
+        const b = target.pos;
+        direction = Math.atan2(b.x - at.x, b.z - at.z);
+      } else if (!moving && input.aim !== undefined) direction = input.aim;
       p.lockedHeading = direction;
       p.bite = 0.34;
       p.sprintBite = p.sprinting && Math.hypot(v.x, v.z) > 8;
@@ -624,6 +658,18 @@ export class Match {
             : 0.26;
     let vx = v.x + (Math.sin(p.facing) * speed - v.x) * k,
       vz = v.z + (Math.cos(p.facing) * speed - v.z) * k;
+    if (!pivot && p.bite > 0.22 && p.lockedTarget >= 0) {
+      const target = this.pups[p.lockedTarget];
+      if (target.alive && !target.tumble) {
+        const room = biteStride(at, p.lockedHeading, target.pos, target.facing);
+        const limit = room / Math.max(step, p.bite - 0.23);
+        const fx = Math.sin(p.lockedHeading),
+          fz = Math.cos(p.lockedHeading);
+        const excess = Math.max(0, vx * fx + vz * fz - limit);
+        vx -= excess * fx;
+        vz -= excess * fz;
+      }
+    }
     if (
       grounded &&
       !p.spring &&
@@ -696,7 +742,8 @@ export class Match {
         Math.abs(b.y - a.y) > 0.92 ||
         dx * dx + dz * dz > 6.25 ||
         fx * dx + fz * dz < 0.17 ||
-        obstructed(this.region, a, b)
+        obstructed(this.region, a, b) ||
+        firstTree(this.region, a, b, 0.2)
       )
         continue;
       const contact = biteContact(previous, now, b, dog.facing, p.fury > 0);
@@ -872,7 +919,7 @@ export class Match {
       }
     }
   }
-  // With no input, all 16 seats use the same AI (useful for simulation tests).
+  // On the ground, omitting input allows the AI to play every surviving dog.
   advance(input?: Command) {
     if (this.done) return;
     if (this.flight?.active) {

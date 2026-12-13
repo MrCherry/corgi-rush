@@ -3,6 +3,7 @@ import { Quaternion, Vector3, type SkinnedMesh } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { loadDogs, type DogPose } from "../src/royale/dog";
+import { teeth } from "../src/royale/fangs";
 
 let createDog: Awaited<ReturnType<typeof loadDogs>>;
 
@@ -602,6 +603,100 @@ describe("Pembroke face and coat", () => {
       expect(widest).toBeGreaterThan(0.44);
       expect(high - low).toBeGreaterThan(0.06);
       expect(speed).toBeLessThan(9);
+    },
+  );
+
+  it.each([30, 60, 120])(
+    "loads the shoulders and keeps the skinned fangs on the contact arc in a gallop at %i Hz",
+    (hz) => {
+      const { pose, joint, dt } = rig(hz, 4);
+      const mesh = joint("Shortstack") as SkinnedMesh;
+      const { skinIndex, position } = mesh.geometry.attributes;
+      const enamel = ["toothL", "toothR"].map((name) => {
+        let tip = -1;
+        const owner = mesh.skeleton.bones.findIndex((b) => b.name === name);
+        for (let i = 0; i < position.count; i++) {
+          if (
+            skinIndex.getX(i) === owner &&
+            (tip < 0 || position.getY(i) < position.getY(tip))
+          )
+            tip = i;
+        }
+        expect(tip).toBeGreaterThan(-1);
+        return tip;
+      });
+      const centre = () =>
+        enamel
+          .reduce(
+            (p, i) => p.add(mesh.getVertexPosition(i, new Vector3())),
+            new Vector3(),
+          )
+          .multiplyScalar(0.5);
+      for (let i = 0; i < hz; i++)
+        pose({ speed: 8, turn: 2, attentive: true, gazeYaw: 0.67 });
+      const restLip = joint("lipL").position.y;
+      const restHead = joint("head").position.clone();
+      let closest = Infinity,
+        furthest = 0;
+      for (let frame = 0; frame * dt < 0.34; frame++) {
+        const time = frame * dt,
+          bite = 1 - time / 0.34;
+        pose({ speed: 8, turn: 2, angry: true, bite });
+        const point = centre();
+        if (time < 0.065) closest = Math.min(closest, point.z);
+        if (time < 0.1 || time > 0.26) continue;
+        const [left, right] = teeth({ x: 0, y: 0.52, z: 0 }, 0, bite);
+        expect(point.distanceTo(left.lerp(right, 0.5))).toBeLessThan(0.015);
+        expect(joint("lipL").position.y - restLip).toBeGreaterThan(0.046);
+        expect(joint("tongue").scale.z).toBeLessThan(0.32);
+        expect(joint("head").position.distanceTo(restHead)).toBeLessThan(0.23);
+        furthest = Math.max(furthest, point.z);
+      }
+      expect(furthest - closest).toBeGreaterThan(0.18);
+    },
+  );
+
+  it.each([0.1, 0.15, 0.2])(
+    "clamps the jaws as soon as the bite connects at %f s",
+    (contact) => {
+      const hit = rig(),
+        miss = rig();
+      for (let frame = 0; frame < 40; frame++) {
+        const elapsed = frame / 120,
+          age = elapsed - contact;
+        const state = { bite: 1 - elapsed / 0.34, angry: true };
+        hit.pose({ ...state, biteContact: age >= 0 ? age : undefined });
+        miss.pose(state);
+        const jaw = hit.joint("jaw").rotation.x;
+        if (age <= 0) expect(jaw).toBeCloseTo(miss.joint("jaw").rotation.x, 5);
+        if (age > 0.025 && age < 0.045)
+          expect(jaw).toBeLessThan(miss.joint("jaw").rotation.x - 0.05);
+        if (age >= 0.054 && elapsed < 0.29) expect(jaw).toBeLessThan(-0.25);
+      }
+    },
+  );
+
+  it.each([-1, 1])(
+    "recoils from the incoming direction %i, then yields to the physics pose",
+    (x) => {
+      const hit = rig(),
+        neutral = rig();
+      const parts = rolledParts(new Quaternion());
+      const state = { limp: 0.3, parts };
+      hit.pose({ ...state, hit: { x, z: 0, age: 0.032 } });
+      neutral.pose(state);
+      expect(
+        x * (hit.position("head").x - neutral.position("head").x),
+      ).toBeGreaterThan(0.06);
+      expect(hit.joint("upperL").rotation.x).toBeGreaterThan(0.9);
+      expect(hit.joint("jaw").rotation.x).toBeGreaterThan(0.22);
+      hit.pose({ limp: 1, parts, hit: { x, z: 0, age: 0.1 } });
+      neutral.pose({ limp: 1, parts });
+      for (const name of ["body", "head", "pawFL", "pawBR"]) {
+        expect(
+          hit.position(name).distanceTo(neutral.position(name)),
+        ).toBeLessThan(0.001);
+      }
     },
   );
 

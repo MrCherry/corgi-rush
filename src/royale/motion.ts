@@ -52,6 +52,10 @@ class DogMotion {
   private before = new Snapshot();
   private after = new Snapshot();
   private joints: Parts = [];
+  private contact?: number;
+  private hurtStamp = -10;
+  private hurtTicks = Infinity;
+  private impulse = { x: 0, z: 0, age: 0 };
   at = new Vector3();
   heading = 0;
   pose: DogPose = {
@@ -65,12 +69,33 @@ class DogMotion {
     speed: 0,
     airborne: false,
   };
-  capture(p: Pup, reset: boolean, row: number) {
+  capture(p: Pup, reset: boolean, row: number, attacker?: Pup) {
     const prev = this.before;
     this.before = this.after;
     this.after = prev;
     this.after.read(p, row);
     if (reset) this.before.read(p, row);
+    // A hit cancels the gameplay timer instantly. Hand the actual pose
+    // to the ragdoll instead of fast-forwarding a whole bite in one tick.
+    if (!reset && p.tumble && this.after.limp < 1 && !p.bite)
+      this.after.bite = this.before.bite;
+    // Sample the first connection even at low frame rates and during the
+    // slow-motion finish, when physics still advances but match.time stops.
+    if (reset || !p.connected || !p.bite) this.contact = undefined;
+    if (p.connected && p.bite) this.contact ??= this.after.bite;
+    if (reset) this.hurtTicks = Infinity;
+    else if (p.lastHurt > this.hurtStamp) {
+      this.hurtTicks = 0;
+      // Remember the launch direction in the victim's local frame once.
+      // A cat has no pup ID, so use its knockback velocity instead.
+      const source = attacker?.pos;
+      const x = source ? this.after.at.x - source.x : p.velocity.x;
+      const z = source ? this.after.at.z - source.z : p.velocity.z;
+      const angle = x || z ? Math.atan2(x, z) - p.facing : Math.PI;
+      this.impulse.x = Math.sin(angle);
+      this.impulse.z = Math.cos(angle);
+    } else this.hurtTicks++;
+    this.hurtStamp = p.lastHurt;
   }
   sample(p: Pup, t: number, deckSpeed?: number) {
     const a = this.before,
@@ -84,7 +109,17 @@ class DogMotion {
     pose.speed = lerp(a.speed, b.speed, t);
     pose.turn = lerp(a.turn, b.turn, t);
     // The top of the bite counter is the resting pose, never lerp through a full bite on its first tick.
-    pose.bite = b.bite > a.bite ? b.bite : lerp(a.bite, b.bite, t);
+    pose.bite =
+      b.bite > a.bite || (!b.bite && a.bite > step / 0.34)
+        ? b.bite
+        : lerp(a.bite, b.bite, t);
+    pose.biteContact =
+      this.contact === undefined
+        ? undefined
+        : Math.max(0, (this.contact - pose.bite) * 0.34);
+    const age = (this.hurtTicks - 1 + t) * step;
+    this.impulse.age = age;
+    pose.hit = age >= 0 && age < 0.32 ? this.impulse : undefined;
     pose.dance = b.dance ? lerp(a.dance, b.dance, t) : 0;
     pose.angry = p.fury > 0 || p.bite > 0;
     pose.limp = lerp(a.limp, b.limp, t);
@@ -135,7 +170,12 @@ export class Motion {
   capture(m: Match, reset = false) {
     for (const p of m.pups) {
       const dog = (this.dogs[p.id] ??= new DogMotion());
-      dog.capture(p, reset, m.flight?.seats[p.id].row ?? 0);
+      dog.capture(
+        p,
+        reset,
+        m.flight?.seats[p.id].row ?? 0,
+        m.pups[p.lastAttacker],
+      );
     }
     m.balls.forEach(({ body }, i) => {
       const ball = (this.balls[i] ??= {

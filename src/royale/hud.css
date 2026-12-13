@@ -875,3 +875,105 @@
     max-width: 58vw;
   }
 }
+
+/* Keep the mouse and keyboard alternatives together even during cooldown. */
+@media (pointer: fine) and (min-width: 681px) {
+  #abilities :is([data-key="KeyF"], [data-key="KeyQ"]) {
+    width: 5.38em;
+    padding-top: 0.54em;
+  }
+  #abilities button kbd.mouse-key {
+    display: inline-flex;
+    top: -0.93em;
+    font-size: 0.8em;
+    padding: 0.3em 0.43em;
+    border-radius: 0.45em;
+  }
+  #abilities button .mouse-key svg {
+    width: 1.04em;
+    height: 1.33em;
+  }
+  #abilities [data-key="KeyF"] kbd {
+    color: #142134;
+    background: #ffedab;
+  }
+  #abilities [data-key="KeyQ"] kbd {
+    background: #f7faff;
+  }
+}
+@media (pointer: coarse), (max-width: 680px) {
+  #abilities button kbd.mouse-key {
+    display: none;
+  }
+}
+@media (pointer: fine) {
+  #leave-plane .mouse-key {
+    display: inline-flex;
+    padding: 0.44em 0.65em;
+  }
+}
+#abilities button.snapping {
+  color: #28120a;
+  background: #ff944c;
+  box-shadow: 0 0 1.12em #ff913691;
+}
+#abilities button.aiming {
+  border-color: #fff8ce;
+  box-shadow:
+    0 0 0 0.11em #ffc95e,
+    0 0 1em #ffb329aa;
+}
+.label svg {
+  display: none;
+}
+.label.marked {
+  box-shadow:
+    0 0 0 0.13em #ffcb57,
+    0 0.2em 0.7em #0c193665;
+}
+.label.marked svg {
+  display: block;
+  position: absolute;
+  right: calc(100% + 0.26em);
+  top: 50%;
+  translate: 0 -50%;
+  width: 2.4em;
+  height: 2.4em;
+  padding: 0.37em;
+  background: #ffd467;
+  color: #182337;
+  border: 1px solid #fff3bd;
+  border-radius: 50%;
+  box-shadow: 0 0.2em 0.6em #06132980;
+}
+#bite-result {
+  position: absolute;
+  bottom: max(6.6em, 20%);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.52em;
+  padding: 0.54em 0.97em;
+  font:
+    900 1.04em/1 Barlow,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: #172133;
+  background: #ffcf61;
+  border: 1px solid #fff0bc;
+  border-radius: 0.57em;
+  box-shadow: var(--rim);
+  white-space: nowrap;
+  opacity: 0;
+}
+#bite-result svg {
+  width: 1.29em;
+  height: 1.29em;
+}
+#bite-result.incoming {
+  background: #a91e2cef;
+  color: #fff;
+  border-color: #ffaea3;
+}

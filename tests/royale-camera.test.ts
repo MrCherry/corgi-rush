@@ -62,8 +62,70 @@ function pointer(horizon = false) {
     );
   const key = (code: string) =>
     win.dispatchEvent(Object.assign(new Event("keydown"), { code }));
-  return { controls, lock, move, canvas, doc, pause, key };
+  const mouse = (button: number, down = true) =>
+    (down ? canvas : win).dispatchEvent(
+      Object.assign(
+        new Event(down ? "mousedown" : "mouseup", { cancelable: true }),
+        { button },
+      ),
+    );
+  return { controls, lock, move, canvas, doc, pause, key, mouse };
 }
+describe("mouse actions", () => {
+  it("allows Rage during a held bite and only consumes Rage once", () => {
+    const { controls, mouse, key } = pointer();
+    mouse(0);
+    expect(controls.read()).toMatchObject({ bite: true, rage: false });
+    mouse(2);
+    expect(controls.read()).toMatchObject({ bite: true, rage: true });
+    expect(controls.read()).toMatchObject({ bite: true, rage: false });
+    mouse(2, false);
+    expect(controls.read().bite).toBe(true);
+    mouse(0, false);
+    expect(controls.read().bite).toBe(false);
+    key("KeyF");
+    key("KeyQ");
+    expect(controls.read()).toMatchObject({ bite: true, rage: true });
+  });
+  it("discards camera motion and early clicks on deck, then requires a fresh right click", () => {
+    const { controls, mouse, move } = pointer();
+    mouse(0);
+    mouse(2);
+    move(65, 46, 1279);
+    expect(controls.read(true, true)).toMatchObject({
+      jump: true,
+      deploy: false,
+      bite: false,
+      rage: false,
+    });
+    expect(controls).toMatchObject({ angle: 0, pitch: 0, zoom: 1 });
+    expect(controls.read(true).deploy).toBe(false);
+    expect(controls.angle).toBe(0);
+    mouse(0, false);
+    mouse(0);
+    expect(controls.read(true)).toMatchObject({
+      jump: false,
+      deploy: false,
+      bite: false,
+    });
+    mouse(2, false);
+    mouse(2);
+    expect(controls.read(true)).toMatchObject({ deploy: true, rage: false });
+    expect(controls.read()).toMatchObject({
+      bite: false,
+      rage: false,
+      deploy: false,
+    });
+  });
+  it("holding Space from the ramp never opens the parachute", () => {
+    const { controls, key } = pointer();
+    key("Space");
+    expect(controls.read(true, true).jump).toBe(true);
+    expect(controls.read(true).deploy).toBe(false);
+    key("Space");
+    expect(controls.read(true)).toMatchObject({ jump: false, deploy: true });
+  });
+});
 describe("continuous mouse orbit", () => {
   it("requests capture once on the play gesture and can turn through multiple poles", () => {
     const { controls, lock, move, canvas, pause, key } = pointer();

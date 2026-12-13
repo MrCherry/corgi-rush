@@ -27,6 +27,48 @@ beforeAll(async () => {
 });
 
 describe("impact, bracing and recovery", () => {
+  it("samples both sides of a bite on the same tick through slow motion", () => {
+    const match = new Match(77);
+    try {
+      const motion = new Motion();
+      const [attacker, victim] = match.pups;
+      for (const p of match.pups) p.brain = 100;
+      match.snacks.length = 0;
+      attacker.body.setTranslation({ x: 0, y: 0.52, z: 20 }, true);
+      attacker.facing = Math.PI;
+      victim.body.setTranslation({ x: 0, y: 0.52, z: 18.4 }, true);
+      victim.facing = Math.PI / 2;
+      motion.capture(match, true);
+      for (let i = 0; i < 18 && !attacker.connected; i++) {
+        match.advance({ x: 0, z: 0, bite: i === 0 });
+        motion.capture(match);
+      }
+      expect(victim.tumble).toBeDefined();
+      motion.sample(match, 1);
+      const [source, target] = motion.dogs;
+      expect(source.pose.biteContact).toBeCloseTo(0);
+      expect(target.pose.hit?.age).toBeCloseTo(0);
+      expect(target.pose.hit?.x).toBeGreaterThan(0.9);
+      for (let tick = 1; tick <= 4; tick++) {
+        match.settle();
+        motion.capture(match);
+        motion.sample(match, 0.5);
+        const age = (tick - 0.5) * step;
+        expect(source.pose.biteContact).toBeCloseTo(age, 6);
+        expect(target.pose.hit?.age).toBeCloseTo(age, 6);
+      }
+      for (let tick = 0; tick < 18; tick++) {
+        match.settle();
+        motion.capture(match);
+      }
+      motion.sample(match, 1);
+      expect(target.pose.hit).toBeUndefined();
+      expect(source.pose.biteContact).toBeUndefined();
+    } finally {
+      match.dispose();
+    }
+  });
+
   it("uses the contact lever and carries incoming velocity without moving the chest", () => {
     const world = createWorld(0);
     try {

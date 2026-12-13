@@ -13,6 +13,7 @@ import { events, regions } from "./regions";
 import { prizes, giftHeight } from "./loot";
 import { badgeIcon, tint } from "./prize-icons";
 import { el } from "./menu";
+import { icon, mouseKey } from "./icons";
 import { landmarks, valleyChart } from "./atlas";
 import { firstTree } from "./groves";
 import { doorsOpen } from "./drop";
@@ -29,7 +30,7 @@ export class Hud {
   private labels = names.map((name, i) => {
     const label = document.createElement("div");
     label.className = "label";
-    label.innerHTML = "<span>" + name + "</span><i></i>";
+    label.innerHTML = "<span>" + name + "</span><i></i>" + icon("bite");
     if (i) el("tags").appendChild(label);
     return label;
   });
@@ -76,6 +77,7 @@ export class Hud {
     this.notices = [];
     this.floats = [];
     this.timer = 0;
+    for (const effect of el("bite-result").getAnimations()) effect.cancel();
     this.focus.hidden = true;
     for (const { badge } of this.perks) badge.hidden = true;
     text("toast", "");
@@ -88,6 +90,12 @@ export class Hud {
   }
   event(e: Notice) {
     const player = !e.id;
+    if (e.kind === "bite" && player) {
+      this.buttons.bite.animate(
+        [{ scale: ".86" }, { scale: "1.09" }, { scale: "1" }],
+        { duration: 280 },
+      );
+    }
     if (e.kind === "out") {
       const source = e.source ?? -1;
       const node = document.createElement("div");
@@ -148,6 +156,24 @@ export class Hud {
         el("flash").animate([{ opacity: 1 }, { opacity: 0 }], {
           duration: 350,
         });
+      if (e.contact) {
+        const result = el("bite-result");
+        result.classList.toggle("incoming", player);
+        result.querySelector("span")!.textContent = player
+          ? names[e.source!] + " bit you"
+          : e.kind === "bonk"
+            ? "Power bite!"
+            : "Bite!";
+        result.animate(
+          [
+            { opacity: 0, scale: "1.3" },
+            { opacity: 1, scale: "1", offset: 0.095 },
+            { opacity: 1, scale: "1", offset: 0.68 },
+            { opacity: 0, scale: ".98" },
+          ],
+          { duration: player ? 870 : 510 },
+        );
+      }
       const node = document.createElement("div");
       node.className = "damage" + (player ? " red" : "");
       node.textContent = (e.kind === "bonk" ? "BONK!  " : "") + "−" + e.value;
@@ -187,8 +213,15 @@ export class Hud {
     const prompt = el("leave-plane");
     prompt.hidden = !(jumpNow || seat?.canDeploy);
     const action = seat?.canDeploy ? "Open parachute" : "Jump from plane";
-    const caption = prompt.querySelector("b")!;
-    if (caption.textContent !== action) caption.textContent = action;
+    const promptKey = seat?.canDeploy ? "Deploy" : "Space";
+    if (prompt.dataset.key !== promptKey) {
+      prompt.dataset.key = promptKey;
+      prompt.innerHTML =
+        mouseKey(seat?.canDeploy ? "RMB" : "LMB", "Space") +
+        "<b>" +
+        action +
+        "</b>";
+    }
     prompt.classList.toggle("urgent", !!seat?.danger);
     flight.classList.toggle("urgent", !!seat?.danger);
     if (opening) text("landmark", regions[m.region].name);
@@ -224,14 +257,14 @@ export class Hud {
         "guidance",
         aboard
           ? ready
-            ? "Pick a landing spot  ·  Auto jump in " +
+            ? "Choose your exit  ·  Forced jump in " +
               Math.ceil(m.flight.deadline - t) +
               "s"
-            : "Ramp opens in " + Math.ceil(doorsOpen - t) + "s"
+            : "Green light in " + Math.ceil(doorsOpen - t) + "s"
           : packed
             ? seat?.danger
               ? "Open now! Fatal impact ahead"
-              : "Open your chute above 30 m to survive"
+              : "Open above 30 m  ·  No automatic chute"
             : touch
               ? "Steer with stick  ·  Hold Dive"
               : "WASD to steer  ·  Hold Shift to dive",
@@ -349,6 +382,16 @@ export class Hud {
     el("move-hint").hidden = p.descending || m.time > 8;
     if ((this.timer -= dt) <= 0) text("toast", "");
     const buttons = this.buttons;
+    const target =
+      !p.descending && p.alive && !p.tumble && !m.done
+        ? p.bite
+          ? p.lockedTarget
+          : !p.cooldown
+            ? m.biteTarget(p, p.input)?.id
+            : undefined
+        : undefined;
+    buttons.bite.classList.toggle("snapping", p.bite > 0);
+    buttons.bite.classList.toggle("aiming", !!target && target > 0);
     buttons.bite.style.setProperty(
       "--wait",
       (Math.max(0, p.cooldown) / 0.54) * 100 + "%",
@@ -390,6 +433,7 @@ export class Hud {
         Math.abs(point.x) > 1 ||
         Math.abs(point.y) > 0.94;
       if (label.hidden) continue;
+      label.classList.toggle("marked", dog.id === target);
       label.style.transform = `translate3d(${((point.x + 1) * innerWidth) / 2}px,${((1 - point.y) * innerHeight) / 2}px,0) translate(-50%,-100%) scale(${Math.min(1, 1.3 - d * 0.049)})`;
       label.style.setProperty("--hp", dog.hp + "%");
       label.classList.toggle("hot", dog.fury > 0);

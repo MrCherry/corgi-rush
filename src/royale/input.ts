@@ -70,6 +70,20 @@ export class Controls {
       this.rotate(e.movementX, e.movementY);
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    // Pointer events only report the first button down and last button up.
+    // Mouse events keep Rage usable while the player holds Bite.
+    canvas.addEventListener("mousedown", (e) => {
+      if (!this.enabled()) return;
+      e.preventDefault();
+      if (e.button !== 0 && e.button !== 2) return;
+      this.capture();
+      const code = "Mouse" + e.button;
+      this.held.add(code);
+      this.pressed.add(code);
+    });
+    window.addEventListener("mouseup", (e) =>
+      this.held.delete("Mouse" + e.button),
+    );
     canvas.addEventListener("pointermove", (e) => {
       if (this.dressing() && !e.buttons && e.pointerType === "mouse")
         this.attention = {
@@ -123,17 +137,15 @@ export class Controls {
           y: box.y + box.height / 2,
         };
         this.dragStick(e, joystick);
-      } else if (
-        this.enabled() &&
-        (action ||
-          (target === canvas && e.pointerType === "mouse" && e.button === 0))
-      ) {
-        if (!action) this.capture();
-        const code = action || "Mouse0";
-        this.pointers.set(e.pointerId, code);
-        this.held.add(code);
-        this.pressed.add(code);
+      } else if (this.enabled() && action) {
+        this.pointers.set(e.pointerId, action);
+        this.held.add(action);
+        this.pressed.add(action);
       } else if (target === canvas && !this.locked) {
+        if (this.enabled() && e.pointerType === "mouse" && e.button !== 1)
+          return;
+        // A look gesture must not synthesize a primary click on release.
+        if (e.pointerType !== "mouse") e.preventDefault();
         this.attention = undefined;
         canvas.setPointerCapture(e.pointerId);
         this.rotating = true;
@@ -237,7 +249,7 @@ export class Controls {
       this.zoom = 1;
     }
   }
-  read(glide = false): Command {
+  read(glide = false, onDeck = false): Command {
     const down = (...keys: string[]) =>
       keys.some((k) => this.held.has(k) || this.pressed.has(k));
     const both = (...keys: string[]) => Number(down(...keys));
@@ -255,18 +267,37 @@ export class Controls {
       this.edgeX = this.edgeY = 0;
     }
     if (this.levelHorizon()) this.pitch = this.level(this.pitch);
-    if (Math.cos(this.pitch + restingPitch) < 0) z *= -1;
+    if (onDeck) {
+      this.pitch = this.angle = this.edgeX = this.edgeY = 0;
+      this.zoom = 1;
+    }
+    const inverted = Math.cos(this.pitch + restingPitch) < 0;
+    if (inverted) z *= -1;
     const c = Math.cos(this.angle),
       s = Math.sin(this.angle);
     const result = {
       x: c * x + s * z,
       z: c * z - s * x,
-      bite: down("KeyF") || (!glide && down("Mouse0")),
+      aim: this.angle + (inverted ? 0 : Math.PI),
+      bite: !glide && down("Mouse0", "KeyF"),
       sprint: down("ShiftLeft", "ShiftRight"),
-      jump: this.pressed.has("Space") || (glide && this.pressed.has("Mouse0")),
-      dance: this.pressed.has("KeyE"),
-      rage: this.pressed.has("KeyQ"),
+      jump: onDeck
+        ? this.pressed.has("Mouse0") || this.pressed.has("Space")
+        : !glide && this.pressed.has("Space"),
+      deploy:
+        glide &&
+        !onDeck &&
+        (this.pressed.has("Mouse2") ||
+          this.pressed.has("Space") ||
+          this.pressed.has("Deploy")),
+      dance: !glide && this.pressed.has("KeyE"),
+      rage: !glide && (this.pressed.has("Mouse2") || this.pressed.has("KeyQ")),
     };
+    if (glide) {
+      // Holding the jump button through touchdown must not start a bite.
+      this.held.delete("Mouse0");
+      this.held.delete("KeyF");
+    }
     this.pressed.clear();
     return result;
   }

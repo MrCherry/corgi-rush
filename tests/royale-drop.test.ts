@@ -33,7 +33,7 @@ for (const [region, arena] of regions.entries())
       for (let i = 0; i < 52 / step && f.active; i++) {
         m.advance(
           f.player.canDeploy && f.time - f.player.exited > 1.75
-            ? { ...still, jump: true }
+            ? { ...still, deploy: true }
             : still,
         );
         most = Math.max(most, f.seats.filter((s) => s.canopy > 0.95).length);
@@ -135,7 +135,14 @@ for (const [region, arena] of regions.entries())
     it("completes a seeded airdrop round with a single winner", () => {
       const m = new Match(187 + region, region);
       m.flyIn();
-      for (let i = 0; i < 310 / step && !m.done; i++) m.advance();
+      for (let i = 0; i < 310 / step && !m.done; i++) {
+        const seat = m.flight!.player;
+        m.advance(
+          seat.canDeploy && seat.clearance < 44
+            ? { ...still, deploy: true }
+            : undefined,
+        );
+      }
       expect(m.done).toBe(true);
       expect(m.alive).toBe(1);
       for (let i = 0; i < 160; i++) m.settle();
@@ -154,7 +161,8 @@ it("accepts a manual jump, opening, steering and accelerated descent", () => {
       m.advance({
         x: t < 8 ? 1 : 0,
         z: 0,
-        jump: i === 6 || i === 360 || i === 384,
+        jump: i === 6 || i === 360,
+        deploy: i === 384,
         sprint: dive,
       });
     }
@@ -172,7 +180,7 @@ it("accepts a manual jump, opening, steering and accelerated descent", () => {
   expect(land(true)).toBeLessThan(land(false) - 2);
 });
 
-it("queues a second press during push-off without opening the rig inside the plane", () => {
+it("ignores early pulls during push-off and waits for a new pull in freefall", () => {
   const m = new Match(83);
   try {
     m.flyIn();
@@ -181,11 +189,16 @@ it("queues a second press during push-off without opening the rig inside the pla
     while (f.time < doorsOpen + 0.1) m.advance(still);
     m.advance({ ...still, jump: true });
     m.advance(still);
-    m.advance({ ...still, jump: true });
+    m.advance({ ...still, jump: true, deploy: true });
     expect(seat.onDeck).toBe(true);
     expect(seat.canDeploy).toBe(false);
     expect(seat.deployed).toBe(-1);
-    for (let i = 0; i < 70; i++) m.advance(still);
+    for (let i = 0; i < 70; i++) m.advance({ ...still, jump: true });
+    expect(seat.canDeploy).toBe(true);
+    expect(seat.deployed).toBe(-1);
+    expect(seat.canopy).toBe(0);
+    m.advance({ ...still, deploy: true });
+    for (let i = 0; i < 40; i++) m.advance(still);
     expect(seat.deployed).toBeGreaterThan(seat.lifted);
     expect(seat.canopy).toBe(1);
     expect(seat.danger).toBe(false);
@@ -204,7 +217,11 @@ it.each([false, true])(
       let warning = 0;
       for (let i = 0; i < 40 / step && seat.flying; i++) {
         m.advance(
-          !automaticExit && i === 360 ? { ...still, jump: true } : still,
+          automaticExit
+            ? undefined
+            : i === 360
+              ? { ...still, jump: true }
+              : still,
         );
         if (seat.danger) warning += step;
         expect(seat.deployed).toBe(-1);
@@ -239,7 +256,7 @@ it.each([...regions.keys()])(
         for (let i = 0; i < 25 / step && seat.flying; i++) {
           const deploy = seat.canDeploy && seat.clearance <= height;
           if (deploy) expect(seat.danger).toBe(true);
-          m.advance({ ...still, sprint: true, jump: i === 360 || deploy });
+          m.advance({ ...still, sprint: true, jump: i === 360, deploy });
         }
         expect(seat.deployed).toBeGreaterThan(seat.lifted);
         expect(seat.landed).toBeGreaterThan(seat.deployed);
@@ -293,7 +310,7 @@ it("spreads the pack out in the first minute after a manual valley jump", () => 
     m.flyIn();
     let firstFight = Infinity;
     for (let i = 0; i < 90 / step && m.time < 60; i++) {
-      m.advance(i === 440 || i === 548 ? { ...still, jump: true } : still);
+      m.advance({ ...still, jump: i === 440, deploy: i === 548 });
       if (m.events.some((e) => e.kind === "hit" || e.kind === "bonk"))
         firstFight = Math.min(firstFight, m.time);
       m.events.length = 0;

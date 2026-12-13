@@ -16,6 +16,57 @@ beforeAll(async () => {
 });
 
 describe("canine contacts", () => {
+  it.each([
+    [Math.PI, 2.1],
+    [Math.PI / 2, 1.49],
+    [0, 1.87],
+  ])("shortens the lunge at a target facing %f radians", (yaw, minimum) => {
+    const match = new Match(77);
+    try {
+      for (const p of match.pups) p.brain = 100;
+      const [self, target] = match.pups;
+      self.body.setTranslation({ x: 0, y: 0.52, z: 20 }, true);
+      self.facing = 0;
+      target.body.setTranslation({ x: 0, y: 0.52, z: 22.45 }, true);
+      target.facing = yaw;
+      match.snacks.length = 0;
+      for (let i = 0; i < 16 && !self.connected; i++)
+        match.advance({ ...still, aim: 0, bite: i === 0 });
+      expect(self.connected).toBe(true);
+      expect(22.45 - self.pos.z).toBeGreaterThan(minimum);
+      expect(self.pos.z).toBeGreaterThan(20.1);
+    } finally {
+      match.dispose();
+    }
+  });
+  it("marks and bites the rival in view over a nearer one behind the player", () => {
+    const match = new Match(77);
+    try {
+      for (const p of match.pups) p.brain = 100;
+      const [self, ahead, behind] = match.pups;
+      self.body.setTranslation({ x: 0, y: 0.52, z: 20 }, true);
+      ahead.body.setTranslation({ x: 0, y: 0.52, z: 22.35 }, true);
+      behind.body.setTranslation({ x: 0, y: 0.52, z: 18.3 }, true);
+      match.snacks.length = 0;
+      const input = { ...still, aim: 0, bite: true };
+      expect(match.biteTarget(self, input)?.id).toBe(ahead.id);
+      expect(match.biteTarget(self, { ...input, aim: Math.PI })?.id).toBe(
+        behind.id,
+      );
+      match.advance(input);
+      expect(self.lockedTarget).toBe(ahead.id);
+      for (let i = 0; i < 20; i++) match.advance(still);
+      expect(ahead.hp).toBeLessThan(100);
+      expect(behind.hp).toBe(100);
+      expect(
+        match.events.filter(
+          (e) => e.contact && e.source === self.id && e.id === ahead.id,
+        ),
+      ).toHaveLength(1);
+    } finally {
+      match.dispose();
+    }
+  });
   it("catches a glancing pass between simulation ticks and excludes a different level", () => {
     const row = (x: number): Jaw => [
       new Vector3(x, 0.66, 0.2),

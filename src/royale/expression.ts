@@ -35,7 +35,9 @@ export function expression(
       snarl,
       anger,
       snap,
-      bite,
+      biteTime,
+      clampDown,
+      hurtAge,
       groove,
       gait,
       shimmy,
@@ -56,7 +58,9 @@ export function expression(
       snarl: number;
       anger: number;
       snap: number;
-      bite: number;
+      biteTime: number;
+      clampDown: number;
+      hurtAge: number;
       groove: number;
       gait: number;
       shimmy: number;
@@ -124,23 +128,40 @@ export function expression(
       0.195 * shut;
     // Close around the retracted tongue first. A low growl leaves just
     // enough space between the teeth for a pulsing exhalation.
-    const brace = smoothstep(anger, 0.19, 0.94) * (1 - limp);
+    const brace = smoothstep(snarl, 0.19, 0.94) * (1 - limp);
     const exhale = 0.5 + 0.5 * sin(3.92 * t + 0.44 * sin(2.07 * t));
     const flutter = exhale * sin(64 * t + 0.67 * sin(7.7 * t));
     const warning = -0.307 + 0.026 * exhale + 0.004 * flutter;
-    // The bite timer runs from one to zero over 340 ms. Peak opening
-    // leads full extension, leaving time to close and follow through.
+    // A miss follows the complete downstroke. On contact begin shutting
+    // immediately and hold the bite while the shoulders decelerate.
+    const lock =
+      state.biteContact === undefined
+        ? 0
+        : smoothstep(state.biteContact, 0, 0.052);
     const gape =
-      smoothstep(bite, 0.165, 0.58) * (1 - smoothstep(bite, 0.58, 0.995));
+      smoothstep(biteTime, 0, 0.14) *
+      (1 - smoothstep(biteTime, 0.14, 0.279)) *
+      (1 - lock) *
+      (1 - limp);
+    const yelp =
+      smoothstep(hurtAge, 0, 0.044) * (1 - smoothstep(hurtAge, 0.077, 0.212));
     const opening = lerp(panting, warning, brace);
-    jaw.rotation.x = clamp(lerp(opening, 0.51, gape), -0.31, 0.52);
+    // At impact the lower incisors briefly seat just behind the uppers.
+    // Ease back to the growl gap before ordinary breathing resumes.
+    const mandible = lerp(opening, 0.514, gape) - 0.066 * clampDown;
+    jaw.rotation.x = clamp(lerp(mandible, 0.38, yelp), -0.362, 0.52);
     jaw.rotation.z = 0.012 * limp + 0.009 * run * gait * (1 - brace);
     const sealed = shut * (1 - snarl) * (1 - bark);
-    jaw.position.z = rest.jaw.z - 0.012 * sealed - 0.023 * brace * (1 - gape);
+    jaw.position.z =
+      rest.jaw.z -
+      0.012 * sealed -
+      0.023 * brace * (1 - gape) +
+      0.002 * clampDown;
     const withdraw = max(
       smoothstep(snarl, 0, 0.63),
       smoothstep(shut, 0, 0.76),
       0.85 * limp,
+      yelp,
     );
     // The tongue is parented to the mandible. Pull its root back along
     // the jaw as it closes so the pink blade stays behind the incisors.
@@ -190,6 +211,8 @@ export function expression(
       0.9 * limp,
       0.26 * land,
       0.11 * sniff,
+      smoothstep(hurtAge, 0, 0.026) * (1 - smoothstep(hurtAge, 0.081, 0.18)),
+      0.39 * clampDown,
     );
     for (const half of face) {
       const {
@@ -228,6 +251,8 @@ export function expression(
         (1 - snarl);
       ear.rotation.set(
         -0.41 * pin -
+          0.16 * snap -
+          0.26 * yelp -
           0.23 * run +
           0.063 * run * sin(phase - 0.46 * s) +
           0.06 * idle * sin(t * 3 + s) -
@@ -269,8 +294,9 @@ export function expression(
         (0.92 + 0.09 * exhale + 0.04 * lead + 0.017 * flutter) *
         (1 - limp);
       lip.position.copy(rest[lip.name]);
-      lip.position.y += 0.052 * curl + 0.002 * breath - 0.017 * sealed;
-      lip.position.z -= 0.017 * curl;
+      lip.position.y +=
+        (0.052 + 0.012 * snap) * curl + 0.002 * breath - 0.017 * sealed;
+      lip.position.z -= (0.017 + 0.007 * snap) * curl;
       lip.position.x += (0.003 * curl + 0.005 * sealed) * s;
       nostril.position.copy(rest[nostril.name]);
       nostril.position.x +=

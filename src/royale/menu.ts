@@ -1,5 +1,5 @@
 import { coats } from "./coats";
-import { icon, type Icon } from "./icons";
+import { icon, mouseKey, type Icon } from "./icons";
 import { regions } from "./regions";
 import { scarves } from "./match";
 
@@ -83,6 +83,7 @@ export function mount() {
   </div>
   <div id="hud" hidden>
     <div id="tags"></div>
+    <div id="bite-result" role="status">${icon("bite")}<span></span></div>
     <div id="status"><div>${icon("paw")}<span id="alive"></span> left</div><div>${icon("crown")}<span id="kos"></span> KOs</div></div>
     <div id="clock"></div><div id="weather"></div><div id="perk"></div>
     <button id="radar" aria-label="Toggle map" aria-pressed="false"><canvas width="260" height="260"></canvas><span>M</span></button>
@@ -97,19 +98,19 @@ export function mount() {
           ["ShiftLeft", "Shift", "sprint", "Sprint"],
           ["Space", "Space", "jump", "Jump"],
           ["KeyE", "E", "music", "Dance"],
-          ["KeyQ", "Q", "bolt", "Rage"],
           ["KeyF", "F", "bite", "Bite"],
+          ["KeyQ", "Q", "bolt", "Rage"],
         ] as const
       )
         .map(
           ([key, caption, image, name]) =>
-            `<button data-key="${key}" aria-label="${name}">${icon(image)}<span>${name}</span><kbd>${caption}</kbd></button>`,
+            `<button data-key="${key}" aria-label="${name}">${icon(image)}<span>${name}</span>${key === "KeyF" ? mouseKey("LMB", caption) : key === "KeyQ" ? mouseKey("RMB", caption) : `<kbd>${caption}</kbd>`}</button>`,
         )
         .join("")}</div>
       <div id="move-hint"><kbd>WASD</kbd> Move <span id="look-help"></span></div>
     </div>
     <div id="establishing" hidden><span>Drop zone</span><strong id="landmark"></strong></div>
-    <button id="leave-plane" data-key="Space" hidden><kbd>Space / Click</kbd><b>Jump from plane</b></button>
+    <button id="leave-plane" data-key="Space" hidden>${mouseKey("LMB", "Space")}<b>Jump from plane</b></button>
     <div id="flight" hidden>
       <div id="flight-data"><b id="flight-title"></b><span id="altitude"></span></div>
       <div class="flight-track"><i></i></div>
@@ -123,7 +124,7 @@ export function mount() {
 export function moveHint() {
   el("look-help").innerHTML = prefs.mouse
     ? "<kbd>Mouse</kbd> Look  <kbd>Wheel</kbd> Zoom"
-    : "<kbd>RMB</kbd> Drag to look";
+    : "<kbd>MMB</kbd> Drag to look";
 }
 export function selectMap() {
   moveHint();
@@ -169,17 +170,17 @@ export function help() {
     "How to play",
     `
     <p>Outlast 15 rivals. Stay inside the shrinking ring and grab bone treats for health, rage and stamina.</p>
-    <p>When the green light comes on, click, press Space or tap Jump from plane. Press again to open your parachute above 30 m. A closed chute or a late opening can kill you. Steer with WASD, hold Shift to descend faster and aim for a roof or open ground.</p>
+    <p>When the light turns green, left-click to jump. <strong>Right-click in freefall to open your parachute above 30 m.</strong> It never opens automatically. You can also tap the prompts or press Space separately for each action. Steer with WASD and hold Shift to dive.</p>
     <p>Press M or tap the radar to see the full map. The dashed circle shows the next safe area. On the ground, only nearby opponents in the open show on radar.</p>
     <p>Houses have two entrances and supplies inside. Walls block sight and bites. Get under a roof to disappear from enemy radar. Watch for cats. Red eyes and a hiss mean back away. Their swipes can knock you out, and you cannot hurt them.</p>
     <div class="keys">
+      <div>${mouseKey("LMB", "F")} <strong>Bite</strong></div><div>${mouseKey("RMB", "Q")} <strong>Rage</strong></div>
       <div><kbd>WASD</kbd> Move</div><div><kbd>Space</kbd> Jump</div>
-      <div><kbd>F</kbd> or click <strong>Bite</strong></div><div><kbd>Shift</kbd> Hold to sprint</div>
-      <div><kbd>E</kbd> Dance</div><div><kbd>Q</kbd> Rage</div>
+      <div><kbd>Shift</kbd> Hold to sprint</div><div><kbd>E</kbd> Dance</div>
       <div><kbd>Wheel</kbd> Zoom</div><div><kbd>Esc</kbd> Pause</div>
     </div>
-    <p>${prefs.mouse ? "Play captures the mouse for continuous turns and vertical orbits. If your cursor stays visible, hold it at an edge to keep turning. Esc releases the mouse and pauses. Enable Keep horizon level in Settings to avoid flipping over." : "Drag with the right mouse button to look around."} Press C to reset the camera.</p>
-    <p>Hold bite to snap at nearby rivals. Sprint into a bite for a bigger hit, or launch a tennis ball at them.</p>
+    <p>${prefs.mouse ? "Play captures the mouse for continuous turns and vertical orbits. If your cursor stays visible, hold it at an edge to keep turning. Esc releases the mouse and pauses. Enable Keep horizon level in Settings to avoid flipping over." : "Drag with the middle mouse button to look around."} Press C to reset the camera.</p>
+    <p>Look for the gold fangs above a nearby rival. Hold the left mouse button to keep biting. Sprint into a bite for a bigger hit, or launch a tennis ball at them.</p>
     <p>Sprint for five seconds on a full bar. Release Shift to recover. Bones refill stamina. Some cases give 15 seconds of unlimited sprint.</p>
     <p>Dance for two seconds to send a shockwave and build rage. At full charge, unleash seven seconds of angry chomps!</p>
     <p>Look for golden treats and bone broth indoors. A white cross on a case means full health. Other cases grant speed, full rage, a shield, a bone magnet, stronger bites or higher jumps. Shields last 14 seconds and cannot stop the storm.</p>

@@ -352,11 +352,13 @@ function respond(m: Match, e: Notice) {
           ? "jump"
           : e.kind;
   if (cue !== "ready" && !(cue === "crash" && !e.id))
-    sound.play(cue, gain, pan, muffled);
+    sound.play(cue, gain, pan, muffled, e);
   if (e.kind === "out" && !e.id)
     reason =
       e.source === -3
-        ? "Hard landing · Open your chute above 30 m"
+        ? m.flight!.player.deployed < 0
+          ? "Chute stayed closed · Open it in freefall"
+          : "Hard landing · Open your chute above 30 m"
         : e.source === -2
           ? "Clawed by a house cat"
           : e.source === -1
@@ -392,16 +394,19 @@ function playFrame(m: Match, dt: number) {
   if (screen === "battle") {
     acc += dt;
     while (acc >= step) {
-      const command = controls.read(m.player.descending);
+      const flight = m.flight!;
+      const command = controls.read(m.player.descending, flight.player.onDeck);
       if (
         !m.player.descending &&
         command.rage &&
         m.player.charge < 100 &&
         !m.player.fury
       )
-        hud.toast("Dance to build rage", 1);
+        hud.toast(
+          "Rage " + Math.floor(m.player.charge) + "% · Dance [E] to charge",
+          1.15,
+        );
       const dancing = m.player.dancing;
-      const flight = m.flight!;
       const danger = flight.player.danger,
         onDeck = flight.player.onDeck,
         packed = flight.player.deployed < 0,

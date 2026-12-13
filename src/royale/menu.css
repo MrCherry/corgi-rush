@@ -792,3 +792,24 @@ dialog .credits {
 .credits a {
   color: inherit;
 }
+
+kbd.mouse-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32em;
+  white-space: nowrap;
+}
+kbd.mouse-key svg {
+  width: 1.1em;
+  height: 1.36em;
+}
+kbd.mouse-key small {
+  padding: 0.06em 0.06em 0.06em 0.48em;
+  border-left: 1px solid currentColor;
+  font:
+    700 0.83em/1 Barlow,
+    sans-serif;
+  letter-spacing: 0.01em;
+  opacity: 0.76;
+}

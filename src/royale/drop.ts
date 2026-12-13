@@ -27,7 +27,6 @@ export class Jumper {
   readonly spring: number;
   deployed = -1;
   landed = -1;
-  openRequested = false;
   crashed = false;
   clearance = Infinity;
   bank = 0;
@@ -204,16 +203,15 @@ export class Airlift {
     for (const p of match.pups) {
       const s = this.seats[p.id];
       if (!s.flying) continue;
-      const pilot = !p.id && input;
-      // The jump button is edge-triggered. Check before processing departure
-      // so one press never doubles as an opening. Queue a quick second tap
-      // during the leap, then wait for the harness to clear the sill.
-      if (pilot && input.jump && !s.aboard) s.openRequested = true;
+      // Seat zero never inherits the bots' opening schedule, even on a tick
+      // without input. Only accept an explicit pull after clearing the ramp.
+      const pilot = p.id === 0;
+      const pull = s.canDeploy && input?.deploy;
       if (s.onDeck) {
         if (
           s.aboard &&
           (this.time >= s.departure ||
-            (pilot && input.jump && this.time >= doorsOpen))
+            (pilot && input?.jump && this.time >= doorsOpen))
         ) {
           s.exited = this.time;
           s.inward = this.z < 1;
@@ -234,23 +232,24 @@ export class Airlift {
       const at = p.pos,
         clearance = at.y - 0.52 - below(match.region, at.x, at.z, at.y);
       const deploy = pilot
-        ? s.openRequested && leap >= 0.08
+        ? pull
         : elapsed >= (match.region === 0 ? 1.79 : 1.43) + 0.06 * (p.id % 4) ||
           clearance < 23;
       if (s.canDeploy && deploy) s.deployed = this.time;
       s.canopy = s.deployed < 0 ? 0 : unfold((this.time - s.deployed) / 0.56);
       const open = s.canopy,
-        brake = pilot && input.sprint;
+        brake = pilot && input?.sprint;
       const sink = brake ? 10.1 : 5.35;
       s.vy += step * (-14.8 + open * (14.8 + (-sink - s.vy) * 4.2));
       if (clearance < 2.1 && open > 0.9) s.vy += (-2.95 - s.vy) * 0.11;
       let tx: number, tz: number;
       if (pilot) {
-        const magnitude = Math.hypot(input.x, input.z);
+        const x = input?.x ?? 0,
+          z = input?.z ?? 0;
+        const magnitude = Math.hypot(x, z);
         const speed = (brake ? 17 : 13.5) / Math.max(1, magnitude);
-        tx = input.x * speed;
-        tz =
-          input.z * speed + (magnitude < 0.1 ? (s.inward ? 2.72 : -2.12) : 0);
+        tx = x * speed;
+        tz = z * speed + (magnitude < 0.1 ? (s.inward ? 2.72 : -2.12) : 0);
       } else {
         const remaining = Math.max(0.6, (clearance - 7 * (1 - open)) / 5.35);
         const dx = s.target.x - at.x,

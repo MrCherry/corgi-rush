@@ -19,7 +19,7 @@ The loading screen stays up while Three.js builds the alpine scene, loads the do
 
 Select **My corgi** to try six coat variations and eight bandanas. Ginger, Deep red, Honey and Fawn span the red shades. Sable has dark-tipped guard hairs. Tricolor has a red head and a dark saddle. The patterns follow the [Pembroke Welsh Corgi Club of America’s examples](https://pwcca.org/Color-of-the-PWC). The last swatch removes the bandana. Drag the model to rotate it, scroll to zoom in on the face and press C to reset the view. Move the pointer across the preview to catch the dog's eye. **Dance** pulls the camera back for an eight-second routine with a play bow, alternating paw taps, a hind-leg balance, a hip shimmy, a stepped spin and a hop.
 
-Select **Play** to board the transport with all 15 rivals. The camera moves from a wide shot to the wing and the cargo bay. Your corgi trots down the centre aisle and waits at the edge while the others use four staggered lanes. Wait for the green light and the **Jump from plane** prompt. On Pinepeak Park you have about 23 seconds to choose your exit while the others jump at intervals. The plane releases you automatically at the end of its run. Press Space or click a second time to open your parachute. A warning sounds at 45 m. Open above 30 m to give the canopy time to slow you down. Landing without an open canopy or hitting the ground faster than 13 m/s eliminates you. Hold Shift to descend more quickly. Aim for a roof to scout or land near a doorway to collect supplies.
+Select **Play** to board the transport with all 15 rivals. A wide shot stays fixed to the ramp until your corgi leaves the plane. Your corgi trots down the centre aisle and waits at the edge while the others use four staggered lanes. Wait for the green light and the **Jump from plane** prompt. On Pinepeak Park you have about 23 seconds to choose your exit while the others jump at intervals. The plane releases you automatically at the end of its run. Left-click to jump. Right-click once you are in freefall to open your parachute. You can also press Space separately for each action. Early clicks on the ramp are ignored. The parachute never opens automatically. A warning sounds at 45 m. Open above 30 m to give the canopy time to slow you down. Landing without an open canopy or hitting the ground faster than 13 m/s eliminates you. Hold Shift to descend more quickly. Aim for a roof to scout or land near a doorway to collect supplies.
 
 Pinepeak Park is the default arena. Its 32 buildings sit among 364 pines, 350 birches and 242 [boulders](public/royale/valley/stone-credits.md). Twenty buildings have a second floor. The other five maps have 12–16 buildings apiece. Every house has two entrances. Short gold marks on the radar show the doors. The larger buildings have gold outlines on the map. Follow the carpeted stairs for a supply case, hide behind the counter or escape through the gap in the gallery railing. Town halls have a second stairway. The camera moves closer and widens its view as you enter. You can look around the room, under the gallery and up the stairs without losing the ceiling. The roof hides your radar marker. Solid walls block sight, bites and dance pulses. You can still be spotted through an open doorway. Some opponents wait in cover until the ring forces them to move.
 
@@ -52,16 +52,17 @@ Treats return after 26 seconds, golden biscuits after 40, chests after 48 and fi
 
 | Action | Controls |
 | --- | --- |
-| Leave the plane, open the parachute | Press Space or click for each action, or tap Jump from plane and Open parachute |
+| Leave the plane | Left-click, press Space or tap Jump from plane |
+| Open the parachute | Right-click in freefall, press Space again or tap Open parachute |
 | Glide and dive | WASD or left stick to steer, hold Shift or Dive for a faster descent |
 | Expand or collapse the map | M or tap the radar |
 | Move relative to the camera | WASD or arrow keys |
-| Look around | Play and Resume request mouse capture. Move the mouse to orbit in either direction, including full vertical turns. If the cursor stays visible, hold it at an edge to continue rotating. With Mouse look off, drag with the right mouse button. |
+| Look around | Play and Resume request mouse capture. Move the mouse to orbit in either direction, including full vertical turns. If the cursor stays visible, hold it at an edge to continue rotating. With Mouse look off, drag with the middle mouse button. |
 | Zoom and recenter | Wheel to zoom, C to reset, Z and X to rotate without a mouse |
 | Snap at a nearby rival or hit a tennis ball | Click or hold the left mouse button, or press F |
 | Sprint or jump | Hold Shift while moving or press Space |
 | Dance | E starts a routine. Move, attack or press E again to stop. |
-| Rage | Q at full charge |
+| Rage | Right-click or press Q at full charge, even while holding Bite |
 | Pause and release the pointer | Esc or P |
 
 Adjust **Look speed** in Settings. Enable **Keep horizon level** to stop just short of vertical while retaining full horizontal turns.
@@ -70,7 +71,7 @@ On touchscreens use the left stick, swipe the open field to look around and tap 
 
 Full stamina lasts five seconds at a sprint. Release Shift to recover. After running out, release Shift and wait for at least 30% stamina before sprinting again.
 
-A stationary bite turns toward the nearest unshielded rival. Move to favor targets in that direction. Sprinting into a bite or landing the third hit of a combo produces stronger knockback. Every two uninterrupted seconds of dancing sends out a short-range pulse and adds rage. Rage lasts seven seconds, reduces incoming damage and strengthens bites. Watch the dashed circle on the radar for the next safe area. On Pinepeak, the ring starts closing 62 seconds after the first dog lands. Four contractions alternate with holds of 20, 18 and 11 seconds. The smaller maps have a 26-second opening and three contractions. Buildings offer no protection from the storm. Low gravity, double dance power, falling tennis balls and bonus healing rotate in random order during play.
+Gold fangs mark your bite target. Standing still favors nearby rivals in the direction of the camera. Moving favors rivals ahead of your corgi. Each attack has a bark. A hit makes the other corgi flinch and yelp. Sprinting into a bite or landing the third hit of a combo produces stronger knockback. Every two uninterrupted seconds of dancing sends out a short-range pulse and adds rage. Rage lasts seven seconds, reduces incoming damage and strengthens bites. Watch the dashed circle on the radar for the next safe area. On Pinepeak, the ring starts closing 62 seconds after the first dog lands. Four contractions alternate with holds of 20, 18 and 11 seconds. The smaller maps have a 26-second opening and three contractions. Buildings offer no protection from the storm. Low gravity, double dance power, falling tennis balls and bonus healing rotate in random order during play.
 
 ## Arenas
 

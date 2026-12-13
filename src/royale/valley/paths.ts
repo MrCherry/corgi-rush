@@ -11,6 +11,7 @@ import { groves } from "../groves";
 import { fromLocal } from "../terrain";
 import { regions } from "../regions";
 import { shelters, houseWorld } from "../shelters";
+import { ceiling, roofFinish } from "../roof";
 
 type Point = { x: number; z: number };
 const paths = new Map<number, ReturnType<typeof bake>>();
@@ -23,7 +24,7 @@ function bake(region: number) {
     resolution = 3,
     width = span * resolution;
   // Alpine ground also records fallen needles and a broad shadow for the
-  // trees outside the high resolution shadow camera.
+  // trees and lodges outside the high resolution shadow camera.
   const channels = region === 0 ? 4 : 1;
   const wear = new Uint8Array(width * width * channels);
   const homes = shelters(region);
@@ -111,6 +112,28 @@ function bake(region: number) {
       );
   }
   if (region === 0) {
+    // Project the walls and roof profiles opposite the Pinepeak sun.
+    // Store soft silhouettes in the same blue channel as tree shadows.
+    // The local shadow map takes over before individual windows resolve.
+    for (const h of homes) {
+      const wall = (x: number, z: number) => {
+        const corner = houseWorld(h, x, z);
+        const height = h.height + ceiling + roofFinish(0, h, z);
+        for (let y = 0; y <= height; y += 0.25)
+          brush(
+            { x: corner.x + (y * 32) / 28, z: corner.z + (y * 23) / 28 },
+            0.65,
+            0.93,
+            2,
+          );
+      };
+      for (const sign of [-1, 1]) {
+        for (let x = -h.width / 2; x <= h.width / 2; x += 0.35)
+          wall(x, (sign * h.depth) / 2);
+        for (let z = -h.depth / 2; z <= h.depth / 2; z += 0.35)
+          wall((sign * h.width) / 2, z);
+      }
+    }
     for (const tree of groves(region)) {
       const { x, z, height } = tree;
       if (tree.kind === "rock") {

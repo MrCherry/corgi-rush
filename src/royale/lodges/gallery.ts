@@ -94,7 +94,12 @@ function stairs(b: Structure, s: Solid, accent: number) {
     const t = i + 0.5,
       z = dir * (t * tread - s.d / 2),
       y = t * rise;
+    // Keep the solid steps visible through doorways even at a distance.
+    b.detail = false;
+    b.silhouette = true;
     b.box(s.x, y - rise * 0.5, z, s.w, rise + 0.016, tread, oak, cedar);
+    b.silhouette = false;
+    b.detail = true;
     b.box(
       s.x,
       y - 0.001,
@@ -135,8 +140,12 @@ function stairs(b: Structure, s: Solid, accent: number) {
 
 function cupboard(b: Structure, s: Solid, accent: number) {
   const { x, z, top, w, d } = s;
+  b.detail = false;
+  b.silhouette = true;
   b.box(x, top / 2, z, w - 0.13, top - 0.12, d - 0.11, oak, cedar);
   b.box(x, top - 0.063, z, w, 0.126, d, honey, plank);
+  b.silhouette = false;
+  b.detail = true;
   b.box(x, 0.081, z, w, 0.16, d, ink, cedar);
   for (let i = -1; i <= 1; i++)
     for (const side of [-1, 1]) {
@@ -226,7 +235,11 @@ export function gallery(
     else if (s.kind === "rail" || s.kind === "banister") rail(b, s);
     else if (s.kind === "counter") cupboard(b, s, accent);
     else {
+      b.detail = false;
+      b.silhouette = true;
       b.box(x, top - thickness / 2, z, w, thickness, d, 0xf6c999, plank);
+      b.silhouette = false;
+      b.detail = true;
       const side = d > w;
       for (const sign of [-1, 1]) {
         const edgeX = x + (side ? sign * (w / 2 - 0.06) : 0),

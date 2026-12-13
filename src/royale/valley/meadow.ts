@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { elevationAt } from "../ground";
 import { elevationGLSL, groundMap } from "../height-map";
 import { regions } from "../regions";
-import { terrainGrid, tiledFloor } from "./terrain";
+import { terrainBlendEnd, terrainGrid, tiledFloor } from "./terrain";
 import { woodland } from "./woodland";
 import {
   Batch,
@@ -153,19 +153,38 @@ function terrain(
     }),
   );
   const trails = footpaths(0);
+  const viewer = { value: new THREE.Vector3() };
   mesh.material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sky);
     shader.uniforms.breeze = breeze;
+    shader.uniforms.viewer = viewer;
     shader.uniforms.trails = { value: trails.map };
     shader.uniforms.soilMap = { value: soil };
     shader.uniforms.soilNormals = { value: relief };
     shader.vertexShader =
       sunshine +
-      "varying vec3 pasture;\n" +
-      shader.vertexShader.replace(
-        "#include <color_vertex>",
-        "#include <color_vertex>\npasture=position;vColor.xyz *= sunshine(position.xz);",
-      );
+      `varying vec3 pasture;
+       uniform vec3 viewer;
+       attribute vec3 far_position,far_normal,far_color;
+      ` +
+      shader.vertexShader
+        .replace(
+          "#include <uv_vertex>",
+          `float morph=smoothstep(42.,${terrainBlendEnd}.,distance(viewer,far_position));
+           pasture=mix(position,far_position,morph);
+           vec2 terrainUV=.5+pasture.xz*vec2(1.,-1.)/${2 * half}.;
+           vMapUv=(mapTransform*vec3(terrainUV,1.)).xy;
+           vNormalMapUv=(normalMapTransform*vec3(terrainUV,1.)).xy;`,
+        )
+        .replace(
+          "#include <color_vertex>",
+          "vColor.xyz=mix(color,far_color,morph)*sunshine(pasture.xz);",
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          "vec3 objectNormal=mix(normal,far_normal,morph);",
+        )
+        .replace("#include <begin_vertex>", "vec3 transformed=pasture;");
     shader.fragmentShader =
       skyGLSL +
       "varying vec3 pasture;\nuniform sampler2D trails,soilMap,soilNormals;\n" +
@@ -189,7 +208,14 @@ function terrain(
       vec3 surface=mix(meadow,mineral,exposed);
       surface*=1.-.25*needleFall;
       float distant=smoothstep(21.,43.,length(cameraPosition-pasture));
-      surface*=1.-landMask.b*.54*distant;
+      // Hand off to the baked ground shade in light space. While gliding
+      // the moving atlas covers the whole valley, so avoid double shadows.
+      float baked=1.;
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+        vec2 edgeUV=abs(vDirectionalShadowCoord[0].xy-.5);
+        baked=smoothstep(.34,.495,max(edgeUV.x,edgeUV.y));
+      #endif
+      surface*=1.-landMask.b*.54*baked;
       // Finer blades disappear into the grass mipmaps at altitude. Mix
       // larger scans across the pasture to keep patches of clover and
       // exposed soil legible at the scale of the whole valley.
@@ -217,7 +243,9 @@ function terrain(
     heights.dispose();
   });
   mesh.receiveShadow = true;
-  const levels: ((focus: THREE.Vector3) => void)[] = [];
+  const levels: ((focus: THREE.Vector3) => void)[] = [
+    (focus) => viewer.value.copy(focus),
+  ];
   return { mesh: tiledFloor(mesh, 8, levels), heights, levels };
 }
 

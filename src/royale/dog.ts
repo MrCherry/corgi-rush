@@ -54,6 +54,7 @@ export interface Dog {
   readonly pawStrikes: number;
   pose(state: DogPose): void;
   setVisibility(weight: number): void;
+  updateCoat(projectedSize: number, indoors: number): void;
 }
 
 const { sin, cos, PI, min, max } = Math;
@@ -197,6 +198,7 @@ function coatMaterial(
   fibers: THREE.DataTexture,
   headCoat: THREE.Texture | null,
   bodyCoat: THREE.Texture | null,
+  skylight: THREE.IUniform<number>,
 ) {
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -204,6 +206,7 @@ function coatMaterial(
     roughness: 1,
   });
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.skylight = skylight;
     shader.uniforms.bandana = { value: new THREE.Color(color) };
     const pattern = markings(coat, id);
     shader.uniforms.dye = { value: new THREE.Vector3().fromArray(pattern.dye) };
@@ -228,6 +231,7 @@ function coatMaterial(
     shader.fragmentShader =
       surfaceVaryings +
       groomShader +
+      "uniform float skylight;\n" +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -328,6 +332,12 @@ function coatMaterial(
            normal=normalize(normal-vec3(ripple,0.));`,
         )
         .replace(
+          "#include <aomap_fragment>",
+          `#include <aomap_fragment>
+           reflectedLight.indirectDiffuse *= skylight;
+           reflectedLight.indirectSpecular *= skylight;`,
+        )
+        .replace(
           "#include <emissivemap_fragment>",
           `
           #include <emissivemap_fragment>
@@ -357,26 +367,39 @@ function coatMaterial(
   return material;
 }
 
-function sparseGroom(mesh: THREE.BufferGeometry) {
-  // Detached fur triangles follow the base surface. Keep every eleventh strand
-  // on opponents and share their vertex buffers with the player.
+function progressiveGroom(mesh: THREE.BufferGeometry) {
+  // Keep the entire skin, accessories and every eleventh guard hair at
+  // all distances. The rest can be drawn a strand at a time.
   const index = mesh.index!;
-  const counts = new Uint8Array(mesh.getAttribute("position").count);
+  const look = mesh.getAttribute("_look");
+  const counts = new Uint16Array(mesh.getAttribute("position").count);
   for (let i = 0; i < index.count; i++) counts[index.getX(i)]++;
-  const indices = [];
+  const indices = [],
+    strands = [];
   for (let i = 0; i < index.count; i += 3) {
     const a = index.getX(i),
       b = index.getX(i + 1),
       c = index.getX(i + 2);
-    if (i % 11 && counts[a] === 1 && counts[b] === 1 && counts[c] === 1)
-      continue;
-    indices.push(a, b, c);
+    if (
+      i % 11 &&
+      counts[a] === 1 &&
+      counts[b] === 1 &&
+      counts[c] === 1 &&
+      look.getX(a) >= 0.868
+    )
+      strands.push(i);
+    else indices.push(a, b, c);
   }
-  const sparse = new THREE.BufferGeometry();
-  for (const [name, attribute] of Object.entries(mesh.attributes))
-    sparse.setAttribute(name, attribute);
-  sparse.setIndex(indices);
-  return sparse;
+  const base = indices.length;
+  // Interleave regions of the authored groom to avoid growing a whole
+  // patch of hair at once. Every rival shares this one immutable buffer.
+  for (let lane = 0; lane < 257; lane++)
+    for (let j = lane; j < strands.length; j += 257) {
+      const i = strands[j];
+      indices.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+    }
+  const order = new THREE.Uint32BufferAttribute(indices, 1);
+  return { order, base, extra: strands.length };
 }
 
 export async function loadDogs(): Promise<
@@ -400,7 +423,7 @@ export async function loadDogs(): Promise<
   const fibers = undercoat();
   const geometry = (model.getObjectByName("Shortstack") as THREE.SkinnedMesh)
     .geometry;
-  const sparse = sparseGroom(geometry);
+  const groom = progressiveGroom(geometry);
   // The artist exports the scarf last. Share the original buffers and omit
   // its contiguous indices when the player chooses a natural coat.
   const bare = new THREE.BufferGeometry();
@@ -415,9 +438,17 @@ export async function loadDogs(): Promise<
   return (id, color, coat) => {
     const root = clone(model) as THREE.Group;
     const mesh = root.getObjectByName("Shortstack") as THREE.SkinnedMesh;
-    mesh.geometry = color < 0 ? bare : id !== 0 ? sparse : geometry;
+    const rival = id !== 0 && color >= 0;
+    if (rival) {
+      mesh.geometry = new THREE.BufferGeometry();
+      for (const [name, attribute] of Object.entries(geometry.attributes))
+        mesh.geometry.setAttribute(name, attribute);
+      mesh.geometry.setIndex(groom.order);
+      mesh.geometry.setDrawRange(0, groom.base);
+    } else mesh.geometry = color < 0 ? bare : geometry;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.64, 0), 2.6);
+    const skylight = { value: 1 };
     const material = coatMaterial(
       max(color, 0),
       coat,
@@ -425,6 +456,7 @@ export async function loadDogs(): Promise<
       fibers,
       headCoat,
       bodyCoat,
+      skylight,
     );
     mesh.material = material;
     const animate = animator(mesh.skeleton.bones, id, root);
@@ -444,6 +476,15 @@ export async function loadDogs(): Promise<
       setVisibility(weight) {
         material.opacity = weight;
         mesh.castShadow = weight > 0.5;
+      },
+      updateCoat(projectedSize, indoors) {
+        skylight.value = 1 - 0.38 * indoors;
+        if (!rival) return;
+        const coverage = smoothstep(projectedSize, 0.17, 0.57);
+        mesh.geometry.setDrawRange(
+          0,
+          groom.base + 3 * Math.round(groom.extra * coverage),
+        );
       },
     };
   };

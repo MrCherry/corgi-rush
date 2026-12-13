@@ -86,11 +86,6 @@ export function seaAndSky(
     map.wrapS = THREE.RepeatWrapping;
     return map;
   };
-  const light = read("ambient");
-  light.mapping = THREE.EquirectangularReflectionMapping;
-  scene.environment = light;
-  scene.environmentIntensity = 0.68;
-  scene.environmentRotation.y = 3.75;
   const time = { value: 0 };
   const atmosphere = {
     time,

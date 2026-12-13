@@ -7,11 +7,12 @@ import { makeArena } from "./arena";
 import { below } from "./ground";
 import { stanceSlope } from "./locomotion";
 import { Lighting } from "./rays";
-import { Props, pawShadow, shadow } from "./props";
+import { Props, pawShadow } from "./props";
+import { SunShadows } from "./sun-shadows";
 import { packSize, scarves, type Match, type Notice } from "./match";
 import { prefs, el } from "./menu";
 import { Tracks } from "./tracks";
-import { TitleScene } from "./title";
+import { TitleScene, portraitX } from "./title";
 import { FlightView } from "./flight-view";
 import { obstructed } from "./shelters";
 import { Impact } from "./impact";
@@ -50,10 +51,11 @@ export class Stage {
   private biteCamera = new BiteCamera();
   private focus = new Int16Array(packSize);
   private groundHeight?: (x: number, z: number, y: number) => number;
-  private contacts = pawShadow(1.37, 2.24, 0.094);
-  private shadows = Array.from({ length: packSize }, (_, i) =>
-    i ? shadow(1.37, 2.24) : this.contacts.mesh,
+  private sunShadows = new SunShadows();
+  private contacts = Array.from({ length: packSize }, () =>
+    pawShadow(1.37, 2.24, 0.094),
   );
+  private shadows = this.contacts.map((contact) => contact.mesh);
   private cursor = new T.Mesh(
     new T.RingGeometry(0.94, 1, 80).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({
@@ -125,6 +127,12 @@ export class Stage {
     this.actors.add(this.dogs[0].root);
   }
   resize() {
+    if (this.arena)
+      this.sunShadows.configure(
+        this.arena.scene,
+        prefs.quality,
+        this.renderer.capabilities.maxTextureSize,
+      );
     const width = innerWidth,
       height = innerHeight;
     const pixels = [1400000, 2700000, 4900000][prefs.quality];
@@ -180,13 +188,15 @@ export class Stage {
     this.shake = this.face = this.orbit = this.elevation = 0;
     this.zoom = 1;
     this.camera.fov = 55;
-    this.center.set(0, 0, 0);
+    this.center.set(portraitX, 0, 0);
     if (match) this.center.copy(match.player.pos);
     for (const [i, dog] of this.dogs.entries()) {
       this.shadows[i].visible = dog.root.visible = !wardrobe || !i;
+      this.shadows[i].quaternion.identity();
       dog.setVisibility(1);
       dog.root.rotation.set(0, 0, 0, "YXZ");
     }
+    return this.arena.lightingReady;
   }
   async loadTitle(progress: (ratio: number) => void) {
     const manager = T.DefaultLoadingManager;
@@ -205,7 +215,7 @@ export class Stage {
       };
     });
     this.enterTitle();
-    await done;
+    await Promise.all([done, this.arena.lightingReady]);
     this.lobby(0.016);
   }
   enterTitle() {
@@ -221,7 +231,7 @@ export class Stage {
     this.time += dt;
     const portrait = innerWidth <= innerHeight;
     const dog = this.dogs[0];
-    dog.root.position.set(0, 0, 0);
+    dog.root.position.set(portraitX, 0, 0);
     this.orbit = smooth(this.orbit, controls.angle, dt, 27);
     this.face = smooth(this.face, dance ? 1 : 0, dt, 6);
     this.zoom = smooth(this.zoom, dance ? 1 : controls.zoom, dt, 10);
@@ -252,20 +262,20 @@ export class Stage {
       airborne: false,
       angry: false,
     });
-    this.shadows[0].position.set(0, 0.003, 0);
+    this.shadows[0].position.set(portraitX, 0.003, 0);
     this.shadows[0].rotation.y = dog.root.rotation.y;
     const close = (1 - this.zoom) / 0.52;
     this.camera.fov = (portrait ? 54 : 44) * this.zoom;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(
-      0,
+      portraitX,
       1.04,
       (portrait ? 4.8 : 3.54) + 0.22 * this.face,
     );
     // Keep the head in frame when orbiting in a close shot, and pull
     // back for the full-body routine without losing the previous zoom.
     this.camera.lookAt(
-      -0.71 * Math.sin(yaw) * close,
+      portraitX - 0.71 * Math.sin(yaw) * close,
       0.81 + 0.19 * this.face + 0.155 * close,
       0.71 * Math.cos(yaw) * close,
     );
@@ -486,6 +496,12 @@ export class Stage {
         0.97 + 0.98 * low,
       );
       dog.setVisibility(visibility * nearEye);
+      const room = i ? interiorWeight(match.region, point) : this.indoors;
+      // Focal length controls the visible groom in both render passes.
+      dog.updateCoat(
+        this.camera.projectionMatrix.elements[5] / Math.max(clearance, 0.1),
+        room,
+      );
       view.pose.time = this.time;
       view.pose.dt = dt;
       const seat = match.flight?.seats[i];
@@ -529,14 +545,28 @@ export class Stage {
       dog.pose(view.pose);
       if (seat?.flying && seat.canopy < 1)
         this.flight.attach(i, dog, seat.canopy);
-      const offsetY = dx || dz ? 0.046 : 0.003;
-      s.position.set(point.x, land + offsetY, point.z);
       this.normal.set(-dx, 1, -dz).normalize();
       s.quaternion.setFromUnitVectors(this.up, this.normal);
       if (!i) this.cursor.quaternion.copy(s.quaternion);
-      s.rotateY(dog.root.rotation.y);
-      const shade = 1 - Math.max(0, Math.min(0.6, dy * 0.4));
-      s.scale.set(1.37 * shade * visibility, 1, 2.24 * shade * visibility);
+      // Only local occlusion should disappear on takeoff. The sun still
+      // projects the actual airborne silhouette onto whatever is below.
+      const shade =
+        visibility * nearEye * (1 - T.MathUtils.smoothstep(dy, 0.025, 1.05));
+      s.visible = shade > 0.001;
+      if (s.visible) {
+        // The modeled planks, rugs and door mats sit above the physical
+        // floor. Project onto their surface instead of underneath it.
+        const lift =
+          0.004 +
+          Math.max(
+            0.038 * room,
+            0.033 * T.MathUtils.smoothstep(dx * dx + dz * dz, 0, 0.04),
+          );
+        s.position.set(point.x, land + lift, point.z);
+        s.rotateY(dog.root.rotation.y);
+        const detail = 1 - T.MathUtils.smoothstep(clearance, 13, 23);
+        this.contacts[i].update(dog.paws, shade, detail);
+      }
       if (p.fury > 0 && Math.random() < dt * 22)
         this.props.burst(
           point.x,
@@ -587,7 +617,23 @@ export class Stage {
     this.render(dt);
   }
   private render(dt: number) {
-    this.contacts.update(this.dogs[0].paws);
+    // Adapt gradually on the way inside and recover faster in sunlight.
+    const exposure = this.arena.exposure * (1 + 0.22 * this.indoors);
+    const previous = this.renderer.toneMappingExposure;
+    this.renderer.toneMappingExposure = smooth(
+      previous,
+      exposure,
+      dt,
+      previous < exposure ? 2.8 : 5,
+    );
+    if (this.dress) {
+      for (const [i, dog] of this.dogs.entries()) {
+        if (!dog.root.visible) continue;
+        const distance = this.camera.position.distanceTo(dog.root.position);
+        dog.updateCoat(this.camera.projectionMatrix.elements[5] / distance, 0);
+        this.contacts[i].update(dog.paws);
+      }
+    }
     this.arena.landscape.update(
       this.time,
       dt,

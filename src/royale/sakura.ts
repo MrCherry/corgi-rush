@@ -17,9 +17,6 @@ function sunset(scene: T.Scene, loader: T.TextureLoader, radius: number) {
   const sky = loader.load("/royale/sakura/fuji.webp");
   sky.colorSpace = T.SRGBColorSpace;
   sky.wrapS = T.RepeatWrapping;
-  sky.mapping = T.EquirectangularReflectionMapping;
-  scene.environment = sky;
-  scene.environmentIntensity = 0.66;
   const dome = new T.Mesh(
     new T.SphereGeometry(1, 28, 16),
     new T.ShaderMaterial({

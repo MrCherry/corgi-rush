@@ -85,16 +85,23 @@ export function landscapeLight(
   const groundDensity = fog.density;
   const distance = radius + 116;
   key.position.copy(direction).multiplyScalar(distance);
-  key.shadow.bias = -0.000065;
-  key.shadow.normalBias = 0.021;
   camera.near = 1;
   camera.far = distance + radius + 26;
+  const depth = camera.far - camera.near;
+  // Keep the projection scale fixed on high ground and the upper roofs.
+  const takeoff = radius > 100 ? 24 : 10;
   const follow = (focus: Vector3) => {
-    const altitude = MathUtils.smoothstep(focus.y, 9, 38);
+    const altitude = MathUtils.smoothstep(focus.y, takeoff, takeoff + 30);
     const half = MathUtils.lerp(32, radius + 42, altitude);
     fog.density = groundDensity * (1 - thinning * altitude);
     const texel = (2 * half) / key.shadow.mapSize.x;
-    target.set(focus.x, 0, focus.z).multiplyScalar(1 - altitude);
+    // A fixed depth bias used to shift contacts by 3.4 cm on Pinepeak.
+    // Express both offsets in texels and the solar half angle in
+    // projected texels per unit depth for the contact-hardening filter.
+    key.shadow.bias = (-0.22 * texel) / depth;
+    key.shadow.normalBias = 0.52 * texel;
+    key.shadow.radius = (0.00465 * depth) / texel;
+    target.copy(focus).multiplyScalar(1 - altitude);
     // Only the orthographic bounds move. Keep the world-space direction
     // fixed for atmosphere, reflections and screen-space light shafts.
     const x = texel * Math.round(target.dot(across) / texel);
@@ -115,40 +122,24 @@ export function landscapeLight(
   return follow;
 }
 
-// Alternate indices for the distant valley. Leave every boundary vertex in
-// place, even where an adjacent tile is still using the one-metre grid.
-function distantIndices(
-  stride: number,
-  left: number,
-  right: number,
-  top: number,
-  bottom: number,
-) {
+export const terrainBlendEnd = 74;
+
+// Collapse the one-metre grid onto the nearest three-metre node. The
+// perimeter stays fixed even if the adjacent patch is still fully detailed.
+function coarseNode(i: number, start: number, end: number) {
+  if (i === end - 1) return i;
+  return Math.min(end - 1, start + 1 + 3 * Math.round((i - start - 1) / 3));
+}
+
+// The far draw is exactly what remains of the full mesh after the shader
+// has merged each group of vertices. Skip only the degenerate triangles.
+function distantIndices(indices: Uint32Array, parent: Uint32Array) {
   const out: number[] = [];
-  const id = (x: number, y: number) => x + y * stride;
-  for (let y = top; y < bottom; ) {
-    const y1 = y + Math.min(3, bottom - y === 4 ? 2 : bottom - y);
-    for (let x = left; x < right; ) {
-      const x1 = x + Math.min(3, right - x === 4 ? 2 : right - x);
-      const a = id(x, y),
-        b = id(x, y1),
-        c = id(x1, y1),
-        d = id(x1, y);
-      if (x !== left && x1 !== right && y !== top && y1 !== bottom) {
-        out.push(a, b, d, b, c, d);
-      } else {
-        const center = id(x + 1, y + 1);
-        const fan = (from: number, to: number, step: number) => {
-          for (let k = from; k !== to; k += step) out.push(center, k, k + step);
-        };
-        fan(a, b, x === left ? stride : b - a);
-        fan(b, c, y1 === bottom ? 1 : c - b);
-        fan(c, d, x1 === right ? -stride : d - c);
-        fan(d, a, y === top ? -1 : a - d);
-      }
-      x = x1;
-    }
-    y = y1;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = parent[indices[i]],
+      b = parent[indices[i + 1]],
+      c = parent[indices[i + 2]];
+    if (a !== b && b !== c && a !== c) out.push(a, b, c);
   }
   return out;
 }
@@ -165,6 +156,17 @@ export function tiledFloor(
   const n = g.parameters.widthSegments;
   const source = g.index!.array;
   const pos = g.attributes.position;
+  const parent = levels && new Uint32Array(pos.count);
+  const targets = parent
+    ? ["position", "normal", "color"]
+        .filter((name) => g.hasAttribute(name))
+        .map((name) => {
+          const from = g.attributes[name];
+          const to = new BufferAttribute(new Float32Array(pos.count * 3), 3);
+          g.setAttribute("far_" + name, to);
+          return { from, to };
+        })
+    : [];
   const result = new Group();
   const point = new Vector3();
   for (let row = 0; row < tiles; row++) {
@@ -181,14 +183,29 @@ export function tiledFloor(
             source.subarray(6 * (j * n + lo), 6 * (j * n + hi)),
             6 * (j - top) * (hi - lo),
           );
-        for (let i = lo; i <= hi; i++)
-          bounds.expandByPoint(point.fromBufferAttribute(pos, j * (n + 1) + i));
+        for (let i = lo; i <= hi; i++) {
+          const index = j * (n + 1) + i;
+          bounds.expandByPoint(point.fromBufferAttribute(pos, index));
+          if (!parent) continue;
+          const target =
+            i === lo || i === hi || j === top || j === bottom
+              ? index
+              : coarseNode(j, top, bottom) * (n + 1) + coarseNode(i, lo, hi);
+          parent[index] = target;
+          for (const { from, to } of targets)
+            to.setXYZ(
+              index,
+              from.getX(target),
+              from.getY(target),
+              from.getZ(target),
+            );
+        }
       }
       const tile = new BufferGeometry();
       for (const name in g.attributes)
         tile.setAttribute(name, g.attributes[name]);
-      if (levels && hi - lo >= 2 && bottom - top >= 2) {
-        const coarse = distantIndices(n + 1, lo, hi, top, bottom);
+      if (levels && parent && hi - lo >= 2 && bottom - top >= 2) {
+        const coarse = distantIndices(indices, parent);
         const both = new Uint32Array(indices.length + coarse.length);
         both.set(indices);
         both.set(coarse, indices.length);
@@ -196,7 +213,8 @@ export function tiledFloor(
         tile.setDrawRange(0, indices.length);
         let close = true;
         levels.push((focus) => {
-          const next = bounds.distanceToPoint(focus) < (close ? 76 : 65);
+          const next =
+            bounds.distanceToPoint(focus) < terrainBlendEnd + (close ? 6 : 1);
           if (next === close) return;
           close = next;
           tile.setDrawRange(

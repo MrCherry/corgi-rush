@@ -142,16 +142,34 @@ export function boulders(
   scree.frustumCulled = false;
   scree.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scree.receiveShadow = true;
+  const viewer = { value: new V() };
+  const fadeEnd = 68;
+  scree.material.onBeforeCompile = (shader) => {
+    shader.uniforms.viewer = viewer;
+    shader.vertexShader =
+      "uniform vec3 viewer;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+         float range=distance(instanceMatrix[3].xyz,viewer);
+         transformed*=1.-smoothstep(44.,${fadeEnd}.,range);`,
+      );
+  };
   scene.add(stone, scree);
-  // Only refresh the scree buffer after traversing five metres. Pebbles
-  // are below a pixel at the cutoff during a drop.
+  // Keep the entire blend band resident between buffer updates, including
+  // during a fast descent. The large collidable rocks never change size.
   const last = new V(Infinity, 0, 0);
+  const step = 5;
   return (focus: THREE.Vector3) => {
-    if (last.distanceToSquared(focus) < 25) return;
+    viewer.value.copy(focus);
+    if (last.distanceToSquared(focus) < step * step) return;
     last.copy(focus);
     let count = 0;
     for (const matrix of pebbles) {
-      if (v.setFromMatrixPosition(matrix).distanceToSquared(focus) > 74 * 74)
+      if (
+        v.setFromMatrixPosition(matrix).distanceToSquared(focus) >
+        (fadeEnd + step + 1) ** 2
+      )
         continue;
       scree.setMatrixAt(count++, matrix);
     }

@@ -10,6 +10,7 @@ import { makePools } from "./pools";
 import { makeToys } from "./toys";
 import { makeLodges } from "./lodges";
 import { regions } from "./regions";
+import { lightArena } from "./environment";
 
 export function makeArena(region: number, renderer: T.WebGLRenderer) {
   const scene = new T.Scene();
@@ -22,13 +23,7 @@ export function makeArena(region: number, renderer: T.WebGLRenderer) {
     makeMoon,
   ][region];
   const landscape = factory(scene, renderer, regions[region].size);
-  // The key carries shape and grounded shadows. The sky fills the
-  // underside of the coat without flattening the sunlit edges.
-  for (const light of scene.children) {
-    if (light instanceof T.HemisphereLight) light.intensity *= 0.81;
-    if (light instanceof T.DirectionalLight && !light.castShadow)
-      light.intensity *= 0.84;
-  }
+  const lightingReady = lightArena(scene, region, renderer);
   const interior = new T.Scene();
   scene.add(interior);
   const bridge = makeOverpass(interior, region);
@@ -38,6 +33,7 @@ export function makeArena(region: number, renderer: T.WebGLRenderer) {
     region === 1 || region === 2 ? makePools(interior, region) : undefined;
   return {
     scene,
+    lightingReady,
     interior,
     bridge,
     lodges,

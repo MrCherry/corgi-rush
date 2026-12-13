@@ -355,8 +355,9 @@ export function windowFrame(
     0xecc595,
     cedar,
   );
-  for (const edge of [-1, 1]) {
-    if (!narrow)
+  if (!narrow) {
+    b.silhouette = true;
+    for (const edge of [-1, 1])
       b.box(
         x + edge * (width / 2 + 0.24),
         y,
@@ -366,6 +367,7 @@ export function windowFrame(
         0.103,
         accent,
       );
+    b.silhouette = false;
   }
   b.box(
     x,

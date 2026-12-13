@@ -5,6 +5,8 @@ import { ball, shadow } from "./props";
 import type { Dog } from "./dog";
 
 const { sin, cos, PI } = Math;
+// Keep the hero on the sunny side of the tree line in both preview modes.
+export const portraitX = 4.65;
 // The title and wardrobe share the player's skinned model and the real
 // valley. Nothing in this vignette advances the match or updates records.
 export class TitleScene {
@@ -38,11 +40,11 @@ export class TitleScene {
       0.47 * Math.exp(-t * 1.1);
     camera.fov = portrait ? 53 : 39;
     camera.position.set(
-      sin(azimuth) * reach,
+      portraitX + sin(azimuth) * reach,
       0.76 + 0.065 * cos(0.57 * t),
       cos(azimuth) * reach,
     );
-    camera.lookAt(0, 0.82 + 0.025 * sin(0.52 * t), 0.05);
+    camera.lookAt(portraitX, 0.82 + 0.025 * sin(0.52 * t), 0.05);
     camera.updateProjectionMatrix();
 
     // Two dogs round the bend after a bouncing felt ball. Slow down at
@@ -57,7 +59,8 @@ export class TitleScene {
     this.contact.position.set(bx, 0.032, bz);
     const shade = 0.75 - 0.38 * y;
     this.contact.scale.set(shade, 1, shade);
-    const interest = Math.abs(bx) < 4.8 ? -0.48 * Math.sign(cos(a)) : 0;
+    const interest =
+      Math.abs(bx - portraitX) < 4.8 ? -0.48 * Math.sign(cos(a)) : 0;
     this.gaze = T.MathUtils.damp(this.gaze, interest, 4.2, dt);
     for (let i = 0; i < 3; i++) {
       const dog = dogs[i],
@@ -66,7 +69,7 @@ export class TitleScene {
       const phase = a - i * 0.295;
       const vx = 6.72 * cos(phase),
         vz = -0.74 * sin(phase);
-      const x = i ? 12 * sin(phase) : 0;
+      const x = i ? 12 * sin(phase) : portraitX;
       const z = i ? -6.4 + 1.32 * cos(phase) - (i - 1) * 1.3 : 0;
       const yaw = i ? Math.atan2(vx, vz) : -0.62 + 0.047 * sin(t * 0.83);
       root.position.set(x, 0, z);

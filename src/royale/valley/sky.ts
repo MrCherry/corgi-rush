@@ -25,8 +25,9 @@ export const skyGLSL = `
     sky = mix(sky*vec3(.4,1.06,1.31),sky*vec3(1.12,1.045,1.),white);
     sky += vec3(.075,.052,.026)*(1.-smoothstep(.018,.138,elevation));
     vec3 color = mix(ridge,sky,mask);
-    float glow = max(0.,dot(d,normalize(vec3(-.84,.67,-.59))));
+    float glow = max(0.,dot(d,normalize(vec3(-32.,28.,-23.))));
     color += vec3(1.,.64,.22)*pow(glow,18.)*.56;
+    color += vec3(1.,.85,.58)*(.68*pow(glow,265.)+8.*smoothstep(.99993,.99998,glow));
     // Keep the near fields in the panorama below the haze layer
     // while airborne, so only the photographic peaks show through.
     float flight = smoothstep(5.,68.,cameraPosition.y);

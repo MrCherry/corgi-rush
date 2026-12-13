@@ -1,4 +1,5 @@
 import * as T from "three";
+import { lodgeDepth, lodgeEye, lodgeLevel } from "./lodges/detail";
 import { fittings, shopfront } from "./lodges/fittings";
 import { gallery, cutLoft, landingSection } from "./lodges/gallery";
 import { intersects } from "./lofts";
@@ -76,6 +77,7 @@ function build(h: Shelter, region: number, index: number) {
     W - h.walls.filter((w) => w.z > 0).reduce((sum, w) => sum + w.w, 0);
   // The cutaway leaves the floor, threshold and baseboards in view.
   const finish = moon ? sheet : kind === 0 ? plank : cedar;
+  b.silhouette = true;
   b.box(
     0,
     -0.076,
@@ -86,6 +88,7 @@ function build(h: Shelter, region: number, index: number) {
     moon ? 0x9ca5ad : kind === 2 ? 0xffe6ca : 0xe7c19a,
     finish,
   );
+  b.silhouette = false;
   const border = moon ? 0x4c5a62 : 0x624837;
   for (const sign of [-1, 1]) {
     b.box(
@@ -330,30 +333,25 @@ export function makeLodges(scene: T.Scene, region: number) {
       house.style
     ];
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.customDepthMaterial = lodgeDepth;
     mesh.position.set(house.x, house.y, house.z);
     mesh.rotation.y = house.yaw;
     const windows = new T.Mesh(panes, glass);
     windows.name = "Glazing";
     mesh.add(windows);
     scene.add(mesh);
-    return { house, cut, bounds, windows, level: 0 };
+    return { house, cut, bounds, mesh, windows };
   });
   return {
     bounds: houses.map((entry) => entry.bounds),
     update(player: T.Vector3, camera: T.Vector3) {
       flameTime.value = performance.now() * 0.001;
+      lodgeEye.value.copy(camera);
       lamp.intensity = 0;
       let hiddenLanding: Shelter | undefined;
       for (const lodge of houses) {
         const h = lodge.house;
-        const distSq = (camera.x - h.x) ** 2 + (camera.z - h.z) ** 2;
-        // Retain the current detail across a short hysteresis band.
-        lodge.level =
-          distSq < (lodge.level === 2 ? 31 * 31 : 27 * 27)
-            ? 2
-            : distSq < (lodge.level > 0 ? 71 * 71 : 64 * 64)
-              ? 1
-              : 0;
+        const level = lodgeLevel(camera.distanceTo(lodge.mesh.position));
         let mask = 0;
         if (insideShelter(h, player, 2.4)) {
           const p = { ...houseLocal(h, player), y: player.y - h.y };
@@ -402,8 +400,8 @@ export function makeLodges(scene: T.Scene, region: number) {
             }
           }
         }
-        lodge.windows.visible = lodge.level > 0 && !(mask & 0x1e);
-        lodge.cut(mask, lodge.level);
+        lodge.windows.visible = level > 0 && !(mask & 0x1e);
+        lodge.cut(mask, level);
       }
       return hiddenLanding;
     },

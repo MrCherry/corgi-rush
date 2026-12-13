@@ -5,6 +5,7 @@ import { boneCapacity } from "./loot";
 import type { Match } from "./match";
 import type { Motion } from "./motion";
 
+const treatRange = 56;
 // Hide pickups close to the chase camera and limit their apparent size
 // when a wall moves the camera through a piece of loot.
 export function pickupScale(
@@ -12,9 +13,17 @@ export function pickupScale(
   x: number,
   y: number,
   z: number,
+  range = treatRange,
 ) {
-  const d = Math.hypot(camera.x - x, camera.y - y, camera.z - z);
-  return Math.min(T.MathUtils.smoothstep(d, 1.55, 3.54), d * 0.235);
+  // Keep the drop view useful. Horizontal range controls the far fade
+  // while true eye distance controls the close camera clearance.
+  const horizontal = Math.hypot(camera.x - x, camera.z - z);
+  if (horizontal >= range) return 0;
+  const d = Math.hypot(horizontal, camera.y - y);
+  return (
+    Math.min(T.MathUtils.smoothstep(d, 1.55, 3.54), d * 0.235) *
+    (1 - T.MathUtils.smoothstep(horizontal, range * 0.78, range))
+  );
 }
 
 // The beveled crust, paw stamp and docking holes read from either side.
@@ -177,10 +186,8 @@ export class Biscuits extends T.Group {
     for (const [i, s] of match.snacks.entries()) {
       const pulled = s.wait ? s.pulled : undefined;
       const t = pulled ? (match.time - pulled.time) / 0.27 : 0;
-      if (
-        (s.wait && (!pulled || t >= 1)) ||
-        (camera.x - s.x) ** 2 + (camera.z - s.z) ** 2 > 56 ** 2
-      )
+      if (s.wait && (!pulled || t >= 1)) continue;
+      if ((camera.x - s.x) ** 2 + (camera.z - s.z) ** 2 >= treatRange ** 2)
         continue;
       let x = s.x,
         z = s.z,

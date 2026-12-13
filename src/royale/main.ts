@@ -143,7 +143,7 @@ async function start(dressing: boolean) {
       match.flyIn();
       prevRegion = region;
       el("game").setAttribute("aria-label", regions[region].name);
-      stage.start(match);
+      await stage.start(match);
       stage.motion.capture(match, true);
       hud.reset();
       acc = finish = 0;

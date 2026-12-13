@@ -1063,13 +1063,11 @@ export function makeToys(scene: T.Scene, region: number) {
       gifts.forEach((gift, i) => {
         const { x, z, wait, house, roof } = gift;
         if (wait > 0 || (house?.loft && house === hiddenLanding)) return;
-        if (
-          camera &&
-          (x - camera.x) ** 2 + (z - camera.z) ** 2 > (roof ? 140 : 65) ** 2
-        )
+        const range = roof ? 140 : 65;
+        if (camera && (x - camera.x) ** 2 + (z - camera.z) ** 2 >= range ** 2)
           return;
         const y = giftHeight(region, gift);
-        const scale = camera ? pickupScale(camera, x, y + 0.47, z) : 1;
+        const scale = camera ? pickupScale(camera, x, y + 0.47, z, range) : 1;
         if (!scale) return;
         if (!house) {
           place(patches, x, 0.043, z, 0.94 * scale, 1, 0);
@@ -1091,8 +1089,8 @@ export function makeToys(scene: T.Scene, region: number) {
           x,
           y + 1.236 + 0.064 * sin(time * 2.57 + i),
           z,
-          1,
-          1,
+          scale,
+          scale,
           0,
         );
       });

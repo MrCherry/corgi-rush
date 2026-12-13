@@ -93,7 +93,7 @@ export function markers(count: number) {
         // close camera's sight line fade the medal out completely.
         float depth=max(0.,-p.z);
         float span=min(clamp(depth*.051,.72,1.4),.19*depth/projectionMatrix[1][1]);
-        visibility=smoothstep(2.8,4.35,depth);
+        visibility=instanceMatrix[1].y*smoothstep(2.8,4.35,depth);
         p.xy+=position.xy*span;
         gl_Position=projectionMatrix*p;
       }`,

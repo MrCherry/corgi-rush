@@ -7,6 +7,7 @@ import { TAU, point } from "./geometry";
 
 const V = THREE.Vector3;
 type Random = () => number;
+const detailEnd = 74;
 
 // Wood and foliage are batched separately per copse. In particular a trunk
 // behind the camera should not cost a shadow pass for every tree on the map.
@@ -42,6 +43,11 @@ class Canopy {
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.normals, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.colors, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+    // Secondary sprays and twigs have their own vertices. Preserve the
+    // silhouette and only thin those extra surfaces as they recede.
+    const fine = new Uint8Array(this.positions.length / 3);
+    for (const i of this.detail) fine[i] = 1;
+    g.setAttribute("fine", new THREE.BufferAttribute(fine, 1));
     g.setIndex(this.indices.concat(this.detail));
     return g;
   }
@@ -429,13 +435,26 @@ export function woodland(
   broadleaf.map = botanic;
   broadleaf.alphaTest = 0.42;
   const looseStones = boulders(scene, loader, random);
-  for (const material of [trunk, foliage, broadleaf]) {
+  const depths = [trunk, foliage, broadleaf].map((material) => {
     const leaves = material !== trunk;
-    material.onBeforeCompile = (shader) => {
+    const depth = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+    });
+    depth.customProgramCacheKey = () =>
+      leaves ? "canopy-leaves" : "canopy-wood";
+    material.addEventListener("dispose", () => depth.dispose());
+    // Use the same wind and player-relative coverage for both passes. The
+    // shadow camera's origin must never decide which branches are present.
+    depth.onBeforeCompile = (shader) => {
       shader.uniforms.pet = dog;
       shader.uniforms.breeze = breeze;
       shader.vertexShader =
-        "varying vec3 woodlandPoint;\nuniform float breeze;\n" +
+        `attribute float fine;
+        uniform float breeze;
+        uniform vec3 pet;
+        varying float branchFade;
+        varying vec3 woodlandPoint;
+        ` +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
           `
@@ -447,8 +466,19 @@ export function woodland(
           transformed.z+=.017*sin(1.75*breeze+position.y*1.9);`
             : ""
         }
+        branchFade=fine*smoothstep(42.,${detailEnd}.,distance(pet,position));
         woodlandPoint=transformed;`,
         );
+      shader.fragmentShader =
+        "varying float branchFade;\n" +
+        shader.fragmentShader.replace(
+          "#include <clipping_planes_fragment>",
+          `#include <clipping_planes_fragment>
+           if(branchFade>0. && branchFade>=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))) discard;`,
+        );
+    };
+    material.onBeforeCompile = (shader, renderer) => {
+      depth.onBeforeCompile(shader, renderer);
       // The physical boom already stops at the trunk. Only thin foliage
       // needs a window where it crosses the line to the dog.
       if (leaves)
@@ -490,7 +520,8 @@ export function woodland(
       `,
         );
     };
-  }
+    return depth;
+  });
   const sections = new Map<string, Tree[]>();
   for (const tree of groves(0)) {
     const key = Math.floor(tree.x / 96) + ":" + Math.floor(tree.z / 96);
@@ -506,16 +537,17 @@ export function woodland(
       if (tree.kind !== "rock") grow(wood, needles, leaves, tree, random);
       undergrowth(leaves, tree, random);
     }
-    for (const [layer, material] of [
-      [wood, trunk],
-      [needles, foliage],
-      [leaves, broadleaf],
+    for (const [layer, material, depth] of [
+      [wood, trunk, depths[0]],
+      [needles, foliage, depths[1]],
+      [leaves, broadleaf, depths[2]],
     ] as const) {
       if (!layer.indices.length) continue;
       const g = layer.geometry();
       g.computeBoundingSphere();
       g.computeBoundingBox();
       const mesh = new THREE.Mesh(g, material);
+      mesh.customDepthMaterial = depth;
       mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
       layers.push({ g, base: layer.indices.length, near: true });
@@ -528,7 +560,9 @@ export function woodland(
     looseStones(focus);
     for (const layer of layers) {
       const box = layer.g.boundingBox!;
-      const near = box.distanceToPoint(focus) < (layer.near ? 62 : 54);
+      // Drop the extra indices only once every vertex has faded out.
+      const near =
+        box.distanceToPoint(focus) < detailEnd + (layer.near ? 6 : 1);
       if (near === layer.near) continue;
       layer.near = near;
       layer.g.setDrawRange(0, near ? Infinity : layer.base);

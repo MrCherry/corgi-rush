@@ -1,6 +1,7 @@
 import * as T from "three";
 import { firstSign, printAtlas, printUV } from "./prints";
 import { CameraBounds } from "../camera";
+import { fadeLodge } from "./detail";
 
 // The eight photographic tiles are arranged in two rows, see lodges/CREDITS.md.
 // Negative slots identify hardware, glazing, lanterns and the printed atlas.
@@ -35,13 +36,14 @@ export function cladding() {
   });
   const prints = printAtlas();
   material.onBeforeCompile = (shader) => {
+    fadeLodge(shader);
     shader.uniforms.lodgePrints = { value: prints };
     shader.uniforms.flameTime = flameTime;
     shader.vertexShader =
-      "attribute float finish; attribute vec3 room; varying vec3 vRoom, vAt; varying float vFinish;\n" +
+      "attribute float finish; varying vec3 vRoom, vAt; varying float vFinish;\n" +
       shader.vertexShader.replace(
         "#include <uv_vertex>",
-        "#include <uv_vertex>\n vFinish = finish; vRoom=room/16.; vAt=position;",
+        "#include <uv_vertex>\n vFinish = finish; vRoom=room.xyz/16.; vAt=position;",
       );
     shader.fragmentShader =
       "varying float vFinish; varying vec3 vRoom, vAt; uniform sampler2D lodgePrints; uniform float flameTime;\n" +
@@ -103,6 +105,16 @@ export function cladding() {
     `,
         )
         .replace(
+          "#include <aomap_fragment>",
+          `#include <aomap_fragment>
+           // The roof blocks the open sky. Keep sun through openings and
+           // local lamps, with a shallower falloff just inside the doors.
+           float shelter = inward * mix(.26, .64, smoothstep(.1, 2.6, wallGap));
+           reflectedLight.indirectDiffuse *= 1. - shelter;
+           reflectedLight.indirectSpecular *= 1. - shelter;
+          `,
+        )
+        .replace(
           "#include <emissivemap_fragment>",
           `
       if(slot==-60.) {
@@ -145,11 +157,12 @@ export function windowGlass() {
   });
   m.forceSinglePass = true;
   m.onBeforeCompile = (shader) => {
+    fadeLodge(shader, true);
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
       `
       float edge = 1.-abs(dot(normal,normalize(vViewPosition)));
-      diffuseColor.a+=.63*edge*edge*edge;
+      diffuseColor.a=(diffuseColor.a+.63*edge*edge*edge)*vLodgeCoverage;
       #include <opaque_fragment>`,
     );
   };
@@ -461,16 +474,22 @@ export class Structure {
       "finish",
       new T.BufferAttribute(new Int8Array(this.finishes), 1),
     );
-    const room = new Uint8Array(this.finishes.length * 3);
+    // No vertices are shared between pieces. Pack the detail tier in the
+    // fourth byte so all levels can still use a single indexed draw.
+    const room = new Uint8Array(this.finishes.length * 4);
     const x = Math.round(this.width * 16),
       y = Math.round(this.height * 16),
       z = Math.round(this.depth * 16);
-    for (let i = 0; i < room.length; i += 3) {
+    for (let i = 0; i < room.length; i += 4) {
       room[i] = x;
       room[i + 1] = y;
       room[i + 2] = z;
     }
-    geo.setAttribute("room", new T.BufferAttribute(room, 3));
+    for (let i = sectionsPerLevel; i < this.parts.length; i++) {
+      const tier = Math.floor(i / sectionsPerLevel);
+      for (const vertex of this.parts[i]) room[4 * vertex + 3] = tier;
+    }
+    geo.setAttribute("room", new T.BufferAttribute(room, 4));
     const Element = this.finishes.length < 65535 ? Uint16Array : Uint32Array;
     const sections = this.parts.map((part) => new Element(part));
     const elements = new T.BufferAttribute(

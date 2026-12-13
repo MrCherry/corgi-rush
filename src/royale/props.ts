@@ -26,30 +26,40 @@ export function shadow(w: number, h: number) {
 // shadow alone leaves a strip of bright ground under the leading toes.
 export function pawShadow(width: number, length: number, ankle: number) {
   const pads = Array.from({ length: 4 }, () => new T.Vector3());
+  const opacity = { value: 1 },
+    detail = { value: 1 };
   const mesh = shadow(width, length);
   mesh.material = new T.ShaderMaterial({
-    uniforms: { pads: { value: pads } },
+    uniforms: { pads: { value: pads }, opacity, detail },
     transparent: true,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     vertexShader: shade.vertexShader,
     fragmentShader: `
       varying vec2 v;
       uniform vec3 pads[4];
+      uniform float opacity, detail;
       void main() {
         vec2 p = vec2(v.x-.5,.5-v.y);
-        float shade = .66 * pow(1.-smoothstep(0.,.5,length(p)),1.2);
-        for(int i=0;i<4;i++) {
-          vec2 offset = (p-pads[i].xz)*vec2(11.,14.);
-          float weight = 1.-smoothstep(.012,.13,pads[i].y);
-          shade += (1.-shade)*.92*weight*exp(-dot(offset,offset));
+        float shade = .52 * (1.-smoothstep(.015,.5,length(p)));
+        if (detail > 0.) for(int i=0;i<4;i++) {
+          float lift = smoothstep(.008,.165,pads[i].y);
+          vec2 offset = (p-pads[i].xz)*vec2(11.5,14.)/(1.+.68*lift);
+          shade += (1.-shade)*.86*detail*(1.-lift)*exp(-dot(offset,offset));
         }
-        gl_FragColor = vec4(0.,0.,0.,shade);
+        float edge = 1.-smoothstep(.43,.5,max(abs(p.x),abs(p.y)));
+        gl_FragColor = vec4(0.,0.,0.,shade * opacity * edge);
       }`,
   });
   const inverse = new T.Matrix4();
   return {
     mesh,
-    update(feet: T.Bone[]) {
+    update(feet: T.Bone[], strength = 1, padDetail = 1) {
+      opacity.value = strength;
+      detail.value = padDetail;
+      if (!padDetail || !strength) return;
       mesh.updateWorldMatrix(true, false);
       inverse.copy(mesh.matrixWorld).invert();
       for (const [i, foot] of feet.entries()) {

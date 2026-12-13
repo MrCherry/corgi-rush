@@ -237,3 +237,12 @@ it("keeps loot models away from the near plane of the chase camera", () => {
     expect(pickupScale(camera, 3, 5, 6 - d) / d).toBeLessThan(0.236);
   expect(pickupScale(camera, 3, 5, 0)).toBe(1);
 });
+
+it("fades distant treats and cases without hiding rooftop loot during the drop", () => {
+  const eye = new Vector3(0, 92, 0);
+  for (const reach of [56, 65, 140]) {
+    expect(pickupScale(eye, 0, 0, 0, reach)).toBe(1);
+    expect(pickupScale(eye, reach * 0.89, 0, 0, reach)).toBeCloseTo(0.5);
+    expect(pickupScale(eye, reach, 0, 0, reach)).toBe(0);
+  }
+});

@@ -46,7 +46,11 @@ vec3 shafts(vec3 p){
   for(int i=0;i<12;i++){
     vec4 depthRGBA=texture2D(sunDepth,q.xy);
     float stored=dot(depthRGBA,vec4(.99609375,.003890991,.000015199,.00000006));
-    visibility+=step(q.z-.0004,stored);
+    // Outside the projection, sampling the last texel draws long stripes
+    // of shadow in the sky. Match the sunlight fade at the atlas edge.
+    vec2 edge=abs(q.xy-.5);
+    float fade=smoothstep(.34,.495,max(edge.x,edge.y));
+    visibility+=mix(step(q.z-.0004,stored),1.,fade);
     q+=stride;
   }
   return sunlight*(visibility/12.)*(.12+phase*1.98)*aerial*(1.-exp(-extent*.052));
@@ -152,7 +156,7 @@ void main(){
     blur+=texture2D(hdr,v+offset*pixel*(1.1+.65*float(i))).rgb;
   }
   bounce/=total;
-  base=mix(base,blur/8.,mix(smoothstep(7.,23.,dist)*.32,smoothstep(5.,10.,dist)*.94,focus));
+  base=mix(base,blur/8.,mix(smoothstep(14.,55.,dist)*.12,smoothstep(5.,10.,dist)*.94,focus));
   vec3 color=base*bounce.w+bounce.rgb+glow*(.013+night*.015);
   color*=mix(vec3(1.055,1.016,.972),vec3(.99,1.,1.04),night);
   color+=disco*vec3(.12,.06,.12)*(.6+.4*sin(vec3(0.,2.,4.)+time*4.+v.x*10.));

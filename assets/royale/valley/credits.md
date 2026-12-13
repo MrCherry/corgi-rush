@@ -4,7 +4,7 @@ All third-party textures use the [CC0 1.0 dedication](https://creativecommons.or
 
 | Game file | Original |
 | --- | --- |
-| `alps.webp` and `light.webp` | [Alps Field](https://polyhaven.com/a/alps_field), Andreas Mischok, Poly Haven. The first is a horizon strip from the 8K tonemapped panorama and the second is a low-resolution environment map. |
+| `alps.webp` | [Alps Field](https://polyhaven.com/a/alps_field), Andreas Mischok, Poly Haven. Horizon strip from the 8K tonemapped panorama. |
 | `clouds.webp` | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), Greg Zaal and Jarod Guest, Poly Haven. |
 | `grass.webp` and `blades.webp` | [Grass 005](https://ambientcg.com/a/Grass005), ambientCG. Color and OpenGL normal maps from the 1K JPG set. |
 | `spruces.webp` | [High-res tree textures](https://opengameart.org/content/high-res-tree-textures), rubberduck, OpenGameArt. Color atlas from `trees_1K.zip`. |

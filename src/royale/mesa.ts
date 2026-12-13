@@ -13,11 +13,6 @@ import { canyon } from "./mesa/canyon";
 import { ranch } from "./mesa/ranch";
 
 function sunset(scene: T.Scene, loader: T.TextureLoader) {
-  const environment = loader.load("glow.webp");
-  environment.colorSpace = T.SRGBColorSpace;
-  environment.mapping = T.EquirectangularReflectionMapping;
-  scene.environment = environment;
-  scene.environmentIntensity = 0.47;
   const sky = loader.load("sundown.webp");
   sky.wrapS = T.RepeatWrapping;
   sky.colorSpace = T.SRGBColorSpace;

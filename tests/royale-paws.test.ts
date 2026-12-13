@@ -96,3 +96,31 @@ it.each([0, 1.1, 7.1])(
     }
   },
 );
+
+it("varies rival fur strand by strand without changing the hero or neighbouring dogs", () => {
+  const hero = createDog(0, 0xbb0000, 0);
+  const a = createDog(1, 0xaa00ff, 0),
+    b = createDog(2, 0xbbffaa, 1);
+  const mesh = (dog: typeof hero) =>
+    (dog.root.getObjectByName("Shortstack") as SkinnedMesh).geometry;
+  const full = mesh(hero).index!.count;
+  const ga = mesh(a),
+    gb = mesh(b);
+  expect(ga.index).toBe(gb.index);
+  expect(ga.attributes.position).toBe(mesh(hero).attributes.position);
+  const low = gb.drawRange.count;
+  expect(low).toBeLessThan(full);
+  let last = low;
+  for (let n = 0; n <= 100; n++) {
+    a.updateCoat(0.17 + 0.004 * n, 0);
+    const count = ga.drawRange.count;
+    expect(count % 3).toBe(0);
+    expect(count).toBeGreaterThanOrEqual(last);
+    expect(count - last).toBeLessThan(0.016 * (full - low));
+    last = count;
+  }
+  expect(last).toBe(full);
+  expect(gb.drawRange.count).toBe(low);
+  a.updateCoat(0, 1);
+  expect(ga.drawRange.count).toBe(low);
+});

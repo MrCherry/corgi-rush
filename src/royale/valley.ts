@@ -13,12 +13,6 @@ function panorama(scene: THREE.Scene, loader: THREE.TextureLoader) {
     return map;
   }
 
-  const light = photo("light.webp");
-  light.mapping = THREE.EquirectangularReflectionMapping;
-  scene.environment = light;
-  scene.environmentIntensity = 0.48;
-  scene.environmentRotation.y = -Math.PI;
-
   // The Alps stay on the horizon as the player moves. Compress only the
   // elevation so the ridgeline remains visible from the chase camera.
   const wind = { value: 0 };
@@ -69,7 +63,7 @@ export function makeValley(
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const sun = new THREE.DirectionalLight(0xffdfae, 4.65);
+  const sun = new THREE.DirectionalLight(0xffe6be, 4.45);
   sun.position.set(-32, 28, -23);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -86,16 +80,12 @@ export function makeValley(
   const airHaze = new THREE.Color().setRGB(0.317, 0.49, 0.596);
   const follow = landscapeLight(sun, radius, fog, 0.41);
   const loader = new THREE.TextureLoader().setPath("/royale/valley/");
-  const lightFocus = new THREE.Vector3();
   const sky = panorama(scene, loader);
   const grass = makeMeadow(scene, loader, random, sky);
   const festival = makeFestival(scene, random);
   return {
     update(time: number, _dt: number, focus: THREE.Vector3) {
-      // Keep local shadows tight when running along a high ridgeline.
-      lightFocus.copy(focus);
-      lightFocus.y = Math.max(0, focus.y - 10);
-      follow(lightFocus);
+      follow(focus);
       fog.color.lerpColors(
         groundHaze,
         airHaze,

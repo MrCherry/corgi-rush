@@ -518,13 +518,13 @@ export class Soundtrack {
     if (this.scene === "pause" && cue !== "click" && cue !== "hover") return;
     const now = this.graph.ctx.currentTime;
     const wound = (cue === "hit" || cue === "bonk") && !!event?.contact;
-    if (cue === "bite" || wound) {
+    if (cue === "bite" || wound || cue === "catHit") {
       // Cooldowns are already per dog in the match. Preserve simultaneous
       // attacks at their own stereo positions and trim only the crowd.
       if (gain < 0.8)
         gain *= Math.max(0.45, 1 / Math.sqrt(1 + this.combat.size));
       this.biteVoice(
-        wound ? "hurt" : "attack",
+        cue === "bite" ? "attack" : "hurt",
         event?.id ?? 0,
         clamp(gain),
         pan,
@@ -581,7 +581,6 @@ export class Soundtrack {
         break;
       case "catHit":
         fx("impact", 0.48, roll(1.08, 1.26));
-        if (Math.random() < 0.35) vocal("alert", 0.41, 0.06);
         break;
       case "sprint":
         fx("dash", 0.36, roll(0.9, 1.08));

@@ -1,6 +1,6 @@
 // Normalised phases shared by animation, the air swish and the damage tick.
 export const swat = {
-  duration: 0.55,
+  duration: 0.375,
   apex: 0.3,
   contact: 0.42,
   follow: 0.56,

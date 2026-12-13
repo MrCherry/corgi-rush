@@ -7,6 +7,29 @@ const { lerp, smoothstep, clamp } = T.MathUtils;
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const { Color } = T;
 const tau = 2 * PI;
+const gallopLength = 2.5;
+const stance = 0.155;
+const groundPhase = cos(PI * stance);
+const gallopLift = (cycle: number) =>
+  Math.max(0, (cos(cycle * tau) + groundPhase) / (1 + groundPhase));
+function pulse(u: number, start: number, peak: number, end: number) {
+  if (u <= start || u >= end) return 0;
+  return u < peak ? smoothstep(u, start, peak) : 1 - smoothstep(u, peak, end);
+}
+// In a gallop the forefeet land as a pair, followed by the hind feet.
+// The short stance travels back at exactly the resident's ground speed.
+function gallopStep(cycle: number) {
+  const u = cycle - Math.round(cycle);
+  // The planted portion straddles the wrap from +0.5 to -0.5.
+  if (Math.abs(u) >= (1 - stance) / 2)
+    return gallopLength * (0.5 * Math.sign(u) - u);
+  const swing = 0.5 + u / (1 - stance);
+  return (
+    gallopLength *
+    (stance * (smoothstep(swing, 0, 1) - 0.5) -
+      (1 - stance) * swing * (1 - swing) * (1 - 2 * swing) ** 3)
+  );
+}
 type Link = { index: number; parent?: Link; point: T.Vector3; name: string };
 type Skin = Link | [Link, Link, number];
 type Paint = [T.Color, number];
@@ -1132,6 +1155,7 @@ export function makeCat(id: number) {
     crouch = 0,
     travel = time * 2,
     lowTarget = 0,
+    leap = 0,
   ) {
     const t = time + phase,
       a = clamp(anger, 0, 1),
@@ -1151,13 +1175,31 @@ export function makeCat(id: number) {
       (1 - smoothstep(p, swat.contact, 0.65));
     if (p) sampleSwat(p, wrist);
     const engaged = smoothstep(p, 0, 0.14) * (1 - smoothstep(p, 0.82, 1));
-    const gait = clamp(stride, 0, 1) * (1 - engaged);
-    const c = clamp(crouch, 0, 1) * (1 - gait) * (1 - engaged) * idle;
+    // The view moves the root on its ballistic arc from .12 to .89.
+    // Compress against the ground, push from the haunches, then absorb
+    // the landing at the shoulders. A swipe can take over during recovery.
+    const jump = smoothstep(leap, 0, 0.1) * (1 - smoothstep(leap, 0.91, 1));
+    const free = 1 - engaged;
+    const brace = pulse(leap, 0, 0.071, 0.18) * free;
+    const rise = pulse(leap, 0.08, 0.265, 0.51) * free;
+    const extend = pulse(leap, 0.12, 0.495, 0.86) * free;
+    const dive = pulse(leap, 0.48, 0.72, 0.929) * free;
+    const absorb = pulse(leap, 0.806, 0.925, 1) * free;
+    const run = (1 - jump) * free;
+    const gait = clamp(stride, 0, 1) * run;
+    const c = clamp(crouch, 0, 1) * (1 - gait) * run * idle;
     // The paw planted for half the cycle moves back by the exact distance
     // covered, both on a charge and on the slower return to cover.
     const strideLength = 0.625;
     const cycle = (travel / strideLength) * tau + phase;
-    const bob = 0.013 * gait * cos(cycle * 2);
+    // Keep the cadence under six cycles/s even when overtaking a sprinter.
+    // Alternate between gathering and stretching the spine in suspension.
+    const gallop = smoothstep(stride, 1, 2) * run;
+    const beat = travel / gallopLength + phase / tau;
+    const flex = gallop * sin(beat * tau);
+    const bob =
+      0.013 * (gait - gallop) * cos(cycle * 2) -
+      gallop * (0.04 + 0.041 * cos(beat * tau * 2));
     const breath = 0.005 * sin(3.2 * t);
     const blink = idle * Math.pow(Math.max(0, cos(1.74 * t + 0.38)), 168);
     const huff = 0.5 + 0.5 * sin(time * 12.7 + phase);
@@ -1168,7 +1210,12 @@ export function makeCat(id: number) {
     pelvis.position.set(
       -side * 0.036 * load,
       0.54 + bob - 0.234 * c - 0.046 * load + 0.027 * rearUp,
-      -0.27 + 0.012 * c + 0.067 * strike - 0.045 * load + 0.059 * dip,
+      -0.27 +
+        0.012 * c +
+        0.067 * strike -
+        0.045 * load +
+        0.059 * dip +
+        0.045 * flex,
     );
     spine.position.z = -0.03 - 0.032 * rearUp + 0.073 * strike + 0.091 * dip;
     spine.rotation.x = -0.52 * rearUp;
@@ -1176,7 +1223,9 @@ export function makeCat(id: number) {
       0.55 +
       0.65 * bob +
       breath +
-      0.076 * a -
+      0.076 * a +
+      0.061 * flex -
+      0.073 * gallop -
       0.044 * strike -
       0.262 * c +
       0.129 * rearUp -
@@ -1198,21 +1247,37 @@ export function makeCat(id: number) {
         0.127 * dip -
         0.067 * rearUp -
         0.043 * load +
-        0.026 * c,
+        0.026 * c -
+        0.045 * flex,
     );
     chest.rotation.set(
       0.16 * a - 0.78 * rearUp + 0.227 * c,
       -side * (0.28 * strike - 0.14 * rearUp + 0.19 * follow),
       side * (0.24 * rearUp + 0.08 * load - 0.24 * follow),
     );
-    head.position.y = 0.158 - 0.041 * c;
+    // The shoulder blades and pelvis separate as the arched back uncoils.
+    // Counter-rotate the neck to keep the gaze on the target.
+    const pitch = -0.22 * rise - 0.1 * extend + 0.205 * dive;
+    pelvis.position.y +=
+      -0.137 * brace - 0.072 * rise + 0.055 * dive - 0.079 * absorb;
+    pelvis.position.z += 0.052 * brace - 0.061 * extend + 0.036 * absorb;
+    spine.position.y -= 0.084 * brace + 0.113 * extend + 0.091 * absorb;
+    spine.rotation.x += pitch;
+    chest.position.y +=
+      -0.076 * brace + 0.054 * rise - 0.049 * dive - 0.135 * absorb;
+    chest.position.z += -0.044 * brace + 0.066 * extend + 0.025 * dive;
+    chest.rotation.x += pitch;
+    head.position.y = 0.158 - 0.041 * c - 0.048 * extend + 0.037 * absorb;
     head.rotation.set(
       0.026 * sin(2.7 * t) -
         0.224 * a +
         0.035 * huff * a -
         0.262 * c +
         0.89 * rearUp +
-        0.08 * follow,
+        0.08 * follow -
+        pitch +
+        0.157 * extend +
+        0.098 * dive,
       -0.145 * sin(1.44 * t) * idle +
         side * (0.19 * strike - 0.15 * rearUp + 0.15 * follow),
       0.034 * sin(1.91 * t) * idle - side * (0.19 * rearUp - 0.18 * follow),
@@ -1249,23 +1314,48 @@ export function makeCat(id: number) {
       eye.scale.y = (1 - 0.91 * blink) * (1 - 0.075 * a + 0.041 * strike);
       pupil.scale.x = 0.91 + 0.105 * sin(0.83 * t) + 0.21 * c - 0.165 * a;
       ear.rotation.set(
-        -a * 0.55 + 0.038 * cos(t * 4 + s),
+        -a * 0.55 + 0.038 * cos(t * 4 + s) - 0.22 * extend,
         s * (-0.34 * a + 0.126 * sin(2 * t + s)),
         s * (-0.68 * a - 0.087 * Math.pow(Math.max(0, cos(t * 3.11 + s)), 18)),
       );
-      const offset = ((strideLength * gait) / tau) * Math.asin(s * cos(cycle));
-      const lift = 0.091 * gait * Math.max(0, -s * sin(cycle)) ** 2;
-      const rearLift = 0.098 * gait * Math.max(0, s * sin(cycle)) ** 2;
-      const hockFlex = (0.49 * rearLift) / 0.098 + 0.81 * c;
+      const trot = gait - gallop;
+      const offset = ((strideLength * trot) / tau) * Math.asin(s * cos(cycle));
+      const frontBeat = beat + s * 0.043,
+        rearBeat = beat + 0.49 + s * 0.052;
+      // The trailing foot follows a little later. Keep both pairs planted
+      // outside the flight interval, regardless of which side is leading.
+      const lead = (id % 2 ? s : -s) * 0.017;
+      const tuck = pulse(leap, 0.12, 0.26 + lead, 0.49) * free;
+      const reach = pulse(leap, 0.246 + lead, 0.551 + lead, 0.89) * free;
+      const trail = pulse(leap, 0.12, 0.444 - lead, 0.765) * free;
+      const gather = pulse(leap, 0.512 - lead, 0.715 - lead, 0.89) * free;
+      const lift =
+        0.091 * trot * Math.max(0, -s * sin(cycle)) ** 2 +
+        0.18 * gallop * gallopLift(frontBeat);
+      const rearLift =
+        0.098 * trot * Math.max(0, s * sin(cycle)) ** 2 +
+        0.193 * gallop * gallopLift(rearBeat);
+      const hockFlex =
+        (0.49 * rearLift) / 0.098 + 0.81 * c - 1.28 * trail + 0.89 * gather;
       hockQ.setFromAxisAngle(axis.set(1, 0, 0), -hockFlex);
-      hind.quaternion.copy(hockQ).invert();
+      hind.quaternion.setFromAxisAngle(axis, hockFlex + 0.79 * trail);
       start.copy(hip.position).add(pelvis.position);
-      sole.set(0.134 * s, 0.078 + rearLift, -0.324 - offset + 0.152 * c);
+      sole.set(
+        0.134 * s,
+        0.078 + rearLift + 0.314 * trail + 0.206 * gather,
+        -0.324 -
+          offset +
+          0.152 * c +
+          gallop * gallopStep(rearBeat) -
+          0.422 * trail +
+          0.166 * gather,
+      );
       goal.copy(hind.position).applyQuaternion(hockQ).negate().add(sole);
       rear(pelvis, start, goal, pole.set(s * 0.165, 0, 1), hockQ);
       const active = side === s;
       const hit = active ? strike : 0;
-      arm.position.z = 0.005 + (active ? 0.077 * rearUp + 0.048 * strike : 0);
+      arm.position.z =
+        0.005 + (active ? 0.077 * rearUp + 0.048 * strike : 0) + 0.064 * reach;
       arm.position.y = -0.003 + (active ? 0.033 * rearUp : -0.029 * rearUp);
       start
         .copy(arm.position)
@@ -1274,24 +1364,37 @@ export function makeCat(id: number) {
       if (active && p) {
         const [x, y, z, flex, turn, roll] = wrist;
         goal.set(s * x, y + lift - 0.155 * dip, z + offset + 0.185 * dip);
-        pawQ.setFromEuler(pawEuler.set(flex, s * turn, s * roll));
+        pawEuler.set(flex, s * turn, s * roll);
       } else {
         goal.set(
           s * (0.12 - 0.034 * c + 0.028 * rearUp),
           0.078 + lift + 0.371 * rearUp,
-          0.268 + offset + 0.052 * c + 0.144 * rearUp,
+          0.268 +
+            offset +
+            0.052 * c +
+            0.144 * rearUp +
+            gallop * gallopStep(frontBeat),
         );
-        pawQ.setFromEuler(pawEuler.set(0.91 * rearUp, -s * 0.18 * rearUp, 0));
+        pawEuler.set(0.91 * rearUp, -s * 0.18 * rearUp, 0);
       }
-      claws.scale.z = 0.12 + 0.88 * hit;
+      goal.x += s * 0.036 * tuck;
+      goal.y += 0.309 * tuck + 0.317 * reach;
+      goal.z += -0.056 * tuck + (0.494 + lead) * reach;
+      pawEuler.x += 0.94 * tuck - 0.18 * reach;
+      pawQ.setFromEuler(pawEuler);
+      claws.scale.z = 0.12 + 0.88 * Math.max(hit, reach);
       front(
         chest,
         start,
         goal,
         pole.set(
           s *
-            (0.064 + 0.2 * c + (active ? 0.61 : 0.14) * rearUp + 0.48 * follow),
-          -0.46 - 0.56 * rearUp,
+            (0.064 +
+              0.16 * tuck +
+              0.2 * c +
+              (active ? 0.61 : 0.14) * rearUp +
+              0.48 * follow),
+          -0.46 - 0.56 * rearUp - 0.75 * reach,
           -1,
         ),
         pawQ,
@@ -1309,7 +1412,8 @@ export function makeCat(id: number) {
         (i === 0 ? 0.545 - 0.59 * a : 0.147 - 0.097 * a) -
         0.233 * tip ** 4 +
         0.049 * sin(t * 3.24 - tip * 2) +
-        strike * 0.059;
+        strike * 0.059 +
+        (i === 0 ? 1 : 0.12) * (0.35 * dive - 0.24 * rise + 0.159 * absorb);
       const swish =
         (0.08 + 0.22 * tip * tip) * sin(t * 2.68 - tip * 3.4) +
         a * 0.125 * sin(10.3 * t - 2 * tip);

@@ -122,7 +122,7 @@ export class Hud {
         const prize = prizes[e.value!];
         this.toast(prize.key === "aid" ? "Full health!" : prize.name + "!");
       }
-      if (e.kind === "hiss") this.toast("Angry cat · Back away!", 1.15);
+      if (e.kind === "hiss") this.toast("Cat! Sprint or jump!", 1.15);
       if (e.kind === "spring") this.toast("Boiiing!", 0.7);
       if (e.kind === "ready") this.toast("Rage ready!");
       if (e.kind === "pulse") this.toast("Disco blast!", 0.85);

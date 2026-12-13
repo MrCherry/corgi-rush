@@ -311,20 +311,28 @@ function mindOf(p: Pup) {
   return mind;
 }
 
-// Learn about occupied houses on contact, never by reading the spawn list.
-export function recoilFromCat(m: Match, p: Pup, x: number, z: number) {
+// Rivals react to the same hiss and paw strikes that the player hears.
+export function recoilFromCat(
+  m: Match,
+  p: Pup,
+  x: number,
+  z: number,
+  warning = false,
+) {
   const pos = p.pos;
   const house = shelters(m.region).find((h) => covers(h, pos));
   if (!house) return;
   const mind = mindOf(p);
   const a = houseLocal(house, pos),
     b = houseLocal(house, { x, z });
-  const sign = Math.sign(Math.abs(a.z - b.z) > 0.35 ? a.z - b.z : a.z || 1);
+  const sign = Math.sign(
+    !warning && Math.abs(a.z - b.z) > 0.35 ? a.z - b.z : a.z || 1,
+  );
   mind.cat = { house, sign, hit: m.time };
   mind.hideout = undefined;
   mind.restUntil = undefined;
   mind.visited = mind.landmark;
-  p.brain = 0;
+  if (!warning) p.brain = 0;
 }
 
 export function decide(m: Match, p: Pup): Command {
@@ -721,12 +729,31 @@ export function decide(m: Match, p: Pup): Command {
     room && !bite && !dodging
       ? roomWaypoint(room, at, pos.y, to, room === upstairsGoal)
       : undefined;
+  // The shared shortest path can run straight back through both doors.
+  // Once outside, round the corner before resuming the original route.
+  let detour: Point | undefined;
+  if (avoidedHouse && !bite && !danger && !deck) {
+    const here = houseLocal(avoidedHouse, at);
+    const gap = Math.abs(here.z) - avoidedHouse.depth / 2;
+    if (gap > 0 && gap < 5 && Math.abs(here.x) < avoidedHouse.width / 2 + 1) {
+      const goal = houseLocal(avoidedHouse, to);
+      if (Math.sign(here.z) * goal.z < avoidedHouse.depth / 2) {
+        const side = Math.sign(Math.abs(here.x) > 1 ? here.x : goal.x || 1);
+        detour = houseWorld(
+          avoidedHouse,
+          side * (avoidedHouse.width / 2 + 2.25),
+          Math.sign(here.z) * (avoidedHouse.depth / 2 + 2.3),
+        );
+      }
+    }
+  }
   // On the roof the walls are below our paws. Walk off towards safety.
   const next = roofAt(m.region, pos.x, pos.z, pos.y)
     ? gap < 3
       ? to
       : center
-    : (indoor ??
+    : (detour ??
+      indoor ??
       waypoint(
         routes,
         mind,

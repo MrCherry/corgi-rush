@@ -56,6 +56,89 @@ describe("house cat animation", () => {
     },
   );
 
+  it.each([0, 1])(
+    "springs off planted feet, stretches and absorbs the landing with lead %i",
+    (id) => {
+      const { root, pose, paws } = makeCat(id);
+      const at = (name: string) =>
+        root.getObjectByName(name)!.getWorldPosition(new Vector3());
+      const feet = () => paws.map((p) => p.getWorldPosition(new Vector3()));
+      const planted = feet();
+      const limbs = ["elbow", "paw", "knee", "hock"].flatMap((name) =>
+        [-1, 1].map((s) => root.getObjectByName(name + s)!),
+      );
+      const lengths = limbs.map((b) => b.position.length());
+      let previous = planted,
+        drift = 0,
+        stretch = 0,
+        maxStep = 0;
+      for (let i = 0; i <= 100; i++) {
+        const leap = i / 100;
+        pose(leap * 0.26, 1, 0, 1, 0, 0, 0, 0, leap);
+        const now = feet();
+        now.forEach((v, j) => {
+          if (leap <= 0.12 || leap >= 0.89)
+            drift = Math.max(drift, v.distanceTo(planted[j]));
+          maxStep = Math.max(maxStep, v.distanceTo(previous[j]));
+        });
+        limbs.forEach(
+          (b, j) =>
+            (stretch = Math.max(
+              stretch,
+              Math.abs(b.position.length() - lengths[j]),
+            )),
+        );
+        if (i === 7) expect(at("pelvis").y).toBeLessThan(0.42);
+        if (i === 26) {
+          expect(at("chest").y).toBeGreaterThan(at("pelvis").y + 0.07);
+          for (const s of [-1, 1]) {
+            expect(at("paw" + s).y).toBeGreaterThan(0.35);
+            expect(at("paw" + s).z).toBeLessThan(0.26);
+          }
+        }
+        if (i === 51) {
+          expect(at("chest").z - at("pelvis").z).toBeGreaterThan(0.57);
+          for (const s of [-1, 1]) {
+            expect(at("paw" + s).z).toBeGreaterThan(0.7);
+            expect(at("hind" + s).z).toBeLessThan(-0.65);
+          }
+        }
+        if (i === 72) expect(at("chest").y).toBeLessThan(at("pelvis").y - 0.1);
+        if (i === 92) expect(at("chest").y).toBeLessThan(0.4);
+        previous = now;
+      }
+      expect(drift).toBeLessThan(1e-5);
+      expect(stretch).toBeLessThan(1e-5);
+      expect(maxStep).toBeLessThan(0.042);
+    },
+  );
+
+  it.each(["swipe", "gallop"])(
+    "hands the landing off to a %s without a pose jump",
+    (action) => {
+      const { root, pose } = makeCat(2);
+      const mesh = root.children[0] as SkinnedMesh;
+      const sample = (leap: number) => {
+        pose(
+          1,
+          1,
+          action === "swipe" ? 0.077 : 0,
+          -1,
+          action === "gallop" ? 2 : 0,
+          0,
+          3.2,
+          0,
+          leap,
+        );
+        root.updateMatrixWorld(true);
+        return mesh.skeleton.bones.map((b) => b.matrixWorld.clone());
+      };
+      const finish = sample(1);
+      const next = sample(0);
+      expect(finish.every((m, i) => m.equals(next[i]))).toBe(true);
+    },
+  );
+
   it.each([1.75, 2, 2.45, 3.05])(
     "keeps diagonal support paws planted at %f m/s",
     (speed) => {

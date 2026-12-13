@@ -1,6 +1,8 @@
 import R from "@dimforge/rapier3d-compat";
 import { afterEach, beforeAll, expect, it } from "vitest";
 import { Match, still, type Command } from "../src/royale/match";
+import { CatView } from "../src/royale/cat-view";
+import { below } from "../src/royale/ground";
 import { contains } from "../src/royale/lofts";
 import {
   covers,
@@ -30,7 +32,7 @@ function round(seed = 92, region = 0) {
 function encounter() {
   const m = round();
   m.terrain.gifts.length = m.snacks.length = 0;
-  const cat = m.cats.residents.find((c) => c.house.loft)!;
+  const cat = m.cats.residents.find((c) => c.house.loft && c.y === c.house.y)!;
   const h = cat.house;
   const player = m.player;
   const place = (point: { x: number; z: number }, height = 0) => {
@@ -57,20 +59,11 @@ it.each(regions.map((r, i) => [i, r.name] as const))(
       round(seed, region)
         .cats.residents.map((c) => {
           expect(covers(c.house, c, -0.75)).toBe(true);
-          expect(c.y).toBe(c.house.y);
+          expect(c.y).toBeCloseTo(below(region, c.x, c.z, c.y + 0.1));
           const h = c.house;
           const local = houseLocal(h, c);
-          const panel = h.walls.find((w) => w.z !== 0)!;
-          const halfDoor = Math.abs(panel.x) - panel.w / 2;
-          expect(Math.abs(local.x)).toBeGreaterThan(halfDoor + 0.5);
-          expect(h.width / 2 - Math.abs(local.x)).toBeLessThan(1.5);
-          const counter = h.loft?.solids.find((w) => w.kind === "counter");
-          if (counter) {
-            expect(Math.sign(local.x)).toBe(Math.sign(counter.x));
-            expect(Math.abs(local.x)).toBeGreaterThan(
-              Math.abs(counter.x) + counter.w / 2 + 0.6,
-            );
-          } else expect(Math.abs(local.z)).toBeGreaterThan(h.depth / 2 - 1.5);
+          // Allow a sightline from the doorway. The central aisle stays clear.
+          expect(Math.abs(local.x)).toBeGreaterThan(1.45);
           expect(c.crouch).toBe(1);
           expect(c.appearance).toBeGreaterThanOrEqual(0);
           expect(c.appearance).toBeLessThan(8);
@@ -87,7 +80,7 @@ it.each(regions.map((r, i) => [i, r.name] as const))(
 
 it("warns before attacking, alternates paws and can eliminate a biting corgi", () => {
   const { m, cat, player, advance } = encounter();
-  advance(26);
+  advance(10);
   expect(m.events.filter((e) => e.kind === "hiss" && !e.id)).toHaveLength(1);
   expect(cat.anger).toBeGreaterThan(0.5);
   expect(player.hp).toBe(100);
@@ -97,10 +90,10 @@ it("warns before attacking, alternates paws and can eliminate a biting corgi", (
     advance(1, { ...still, bite: true });
     if (player.hp < before) paws.push(cat.side);
   }
-  expect(paws).toEqual([-1, 1, -1, 1]);
+  expect(paws).toEqual([-1, 1]);
   expect(
     m.events.filter((e) => e.kind === "catHit" && !e.id).map((e) => e.value),
-  ).toEqual([27, 27, 27, 19]);
+  ).toEqual([55, 45]);
   expect(player.alive).toBe(false);
   expect(m.events).toContainEqual(
     expect.objectContaining({ kind: "out", id: 0, source: -2 }),
@@ -124,8 +117,8 @@ it("plays the swish at the top and applies one hit on the downstroke", () => {
       expect(cat.swipe - key).toBeLessThanOrEqual(step / swat.duration);
     }
   }
-  expect(player.hp).toBe(73);
-  advance(17);
+  expect(player.hp).toBe(45);
+  advance(12);
   expect(
     m.events
       .filter((e) => e.id === 0 && (e.kind === "swipe" || e.kind === "catHit"))
@@ -152,14 +145,14 @@ it("checks range on the contact frame and calms down after the dog escapes", () 
   const { cat, player, advance, h, place, home } = encounter();
   for (let i = 0; i < 72 && !cat.swipe; i++) advance(1);
   expect(cat.swipe).toBeGreaterThan(0);
-  place(houseWorld(h, 0, h.depth / 2 + 1));
+  place(houseWorld(h, 0, h.depth / 2 + 3.2));
   advance(154);
   expect(player.hp).toBe(100);
   expect(cat.anger).toBe(0);
   expect(Math.hypot(cat.x - home.x, cat.z - home.z)).toBeLessThan(0.02);
 });
 
-it("does not react to airborne dogs or attack through the roof, upper floor or exterior walls", () => {
+it("ignores dogs under parachute, on the roof or outside a solid wall", () => {
   const { cat, m, player, h, place } = encounter();
   const idle = () => {
     for (let i = 0; i < 120; i++) m.cats.step(m);
@@ -168,8 +161,6 @@ it("does not react to airborne dogs or attack through the roof, upper floor or e
   player.descending = true;
   idle();
   player.descending = false;
-  place(cat, h.loft!.height);
-  idle();
   place(cat, h.height + 0.5);
   idle();
   Object.assign(cat, houseWorld(h, h.width / 2 - 0.6, 0));
@@ -184,7 +175,7 @@ it("can finish a stationary dog after chasing it around the ground floor", () =>
   place(h);
   advance(330);
   expect(player.alive).toBe(false);
-  expect(m.events.filter((e) => e.kind === "catHit" && !e.id)).toHaveLength(4);
+  expect(m.events.filter((e) => e.kind === "catHit" && !e.id)).toHaveLength(2);
   expect(Math.hypot(cat.x - home.x, cat.z - home.z)).toBeGreaterThan(0.35);
   expect(covers(h, cat, -0.6)).toBe(true);
 });
@@ -224,19 +215,19 @@ it.each(regions.map((r, i) => [i, r.name] as const))(
         p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       };
       const obstacles = (h.loft?.solids ?? []).filter(
-        (s) => s.kind === "stair" || s.kind === "counter",
+        (s) => s.kind === "counter",
       );
       const chest = m.terrain.gifts.find((g) => g.house === h)!;
       const tick = () => {
         cat.update(m, [{ p, pos: p.pos }]);
         const local = houseLocal(h, cat);
         if (
-          !covers(h, cat, -1) ||
+          !covers(h, cat, -0.5) ||
           obstacles.some((w) => contains(w, local, 0.6)) ||
           (!h.loft &&
             contains({ ...houseLocal(h, chest), w: 1.04, d: 0.9 }, local, 0.6))
         )
-          throw new Error("cat overlapped a wall, stair, counter or chest");
+          throw new Error("cat overlapped a wall, counter or chest");
       };
       m.events.length = 0;
       p.hp = 100;
@@ -249,11 +240,11 @@ it.each(regions.map((r, i) => [i, r.name] as const))(
       expect(m.events).toHaveLength(0);
       place(0);
       for (let i = 0; i < 270 && p.hp === 100; i++) tick();
-      expect(p.hp).toBe(73);
+      expect(p.hp).toBe(45);
       expect(cat.crouch).toBe(0);
       expect(m.events.find((e) => e.kind === "hiss")).toBeTruthy();
       expect(m.events.find((e) => e.kind === "swipe")).toBeTruthy();
-      place(h.depth / 2 + 1);
+      place(h.depth / 2 + 3.2);
       for (let i = 0; i < 420; i++) tick();
       expect(cat.crouch).toBe(1);
       expect(cat.anger).toBe(0);
@@ -264,43 +255,138 @@ it.each(regions.map((r, i) => [i, r.name] as const))(
   },
 );
 
-it("keeps residents, their shadows and fight cues private to the occupied house", () => {
-  const m = round();
-  const player = m.player;
-  const [cat, other] = m.cats.residents;
+it("keeps every resident and paw shadow in the scene across both thresholds", () => {
+  const match = round();
+  const view = new CatView();
+  const residents = match.cats.residents;
+  const [cat] = residents;
   const h = cat.house;
-  const listen = (kind: "swipe" | "hiss" | "catHit", source = cat) =>
-    m.cats.audible(player, {
-      kind,
-      id: 2,
-      x: source.x,
-      y: source.y + 0.5,
-      z: source.z,
-    });
-  const move = (x: number, z: number, level = 0.52) =>
-    player.body.setTranslation(
-      { ...houseWorld(h, x, z), y: h.y + level },
+  view.start(match.cats);
+  view.update(match.cats, match.region, 0);
+  const roots = view.group.children.filter((o) => o.visible);
+  expect(roots).toHaveLength(10);
+  expect(new Set(roots.map((root) => root.children[0])).size).toBe(
+    residents.length,
+  );
+  const model = roots[0];
+  for (const sign of [-1, 1]) {
+    const z = (sign * h.depth) / 2;
+    match.player.body.setTranslation(
+      { ...houseWorld(h, 0, z + sign * 3.1), y: h.y + 0.52 },
       true,
     );
-  for (const sign of [-1, 1]) {
-    for (const [x, z] of [
-      [0, sign * (h.depth / 2 - 0.05)],
-      [sign * (h.width / 2 + 0.1), 0],
-    ]) {
-      move(x, z);
-      expect(m.cats.residentFor(player)).toBeUndefined();
-      expect(listen("hiss")).toBe(false);
-      expect(listen("swipe")).toBe(false);
-      expect(listen("catHit")).toBe(false);
+    for (const offset of [-1.4, -0.01, 0.01, 1.4]) {
+      Object.assign(cat, houseWorld(h, 0, z + sign * offset));
+      view.update(match.cats, match.region, 2 + offset);
+      expect(model.visible).toBe(true);
+      expect(model.position.x).toBeCloseTo(cat.x);
+      expect(model.position.z).toBeCloseTo(cat.z);
+      expect(model.children).toHaveLength(2);
+      expect(model.children.every((child) => child.visible)).toBe(true);
     }
-    move(0, sign * (h.depth / 2 - 0.5));
-    expect(m.cats.residentFor(player)).toBe(cat);
-    expect(listen("hiss")).toBe(true);
-    expect(listen("hiss", other)).toBe(false);
   }
-  move(0, 0, h.height + 0.5);
-  expect(m.cats.residentFor(player)).toBeUndefined();
-  move(0, 0);
-  player.descending = true;
-  expect(m.cats.residentFor(player)).toBeUndefined();
+  view.start();
+  expect(view.group.children.every((o) => !o.visible)).toBe(true);
+  view.start(match.cats);
+  expect(view.group.children.filter((o) => o.visible)).toEqual(roots);
+});
+
+it.each([-1, 1])(
+  "pursues up to exit %i and never strikes a dog across the threshold",
+  (sign) => {
+    const match = round();
+    const cat = match.cats.residents.find((c) => !c.house.loft)!;
+    const h = cat.house,
+      p = match.player;
+    const place = (gap: number) => {
+      const at = houseWorld(h, 0, sign * (h.depth / 2 + gap));
+      p.body.setTranslation({ ...at, y: h.y + 0.52 }, true);
+      p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    };
+    p.facing = h.yaw + (sign === 1 ? 0 : Math.PI);
+    const tick = () => cat.update(match, [{ p, pos: p.pos }]);
+    place(1);
+    for (let i = 0; i < 60; i++) tick();
+    expect(cat.anger).toBe(0);
+    place(-0.55);
+    for (let i = 0; i < 140 && !cat.swipe; i++) {
+      tick();
+      expect(covers(h, cat, -0.8)).toBe(true);
+    }
+    expect(cat.swipe).toBeGreaterThan(0);
+    expect(match.events.some((e) => e.kind === "hiss")).toBe(true);
+    place(0.1);
+    for (let i = 0; i < 360; i++) {
+      tick();
+      expect(covers(h, cat, -0.8)).toBe(true);
+    }
+    expect(cat.crouch).toBe(1);
+    expect(p.hp).toBe(100);
+  },
+);
+
+it("takes the stairs before hitting an intruder below the landing", () => {
+  const m = round();
+  const cat = m.cats.residents.find((c) => c.y > c.house.y + 2)!;
+  const h = cat.house;
+  const p = m.player;
+  p.body.setTranslation({ x: h.x, y: h.y + 0.52, z: h.z }, true);
+  let onStairs = false;
+  for (let i = 0; i < 220 && p.hp === 100; i++) {
+    const y = cat.y;
+    cat.update(m, [{ p, pos: p.pos }]);
+    expect(Math.abs(y - cat.y)).toBeLessThan(0.18);
+    if (cat.y > h.y + 0.7 && cat.y < h.y + 2.25) onStairs = true;
+    if (cat.y > h.y + 1) expect(p.hp).toBe(100);
+  }
+  expect(onStairs).toBe(true);
+  expect(p.hp).toBe(45);
+});
+
+it("springs across the aisle, lands and catches a running dog before it gets out", () => {
+  const match = round();
+  match.snacks.length = match.terrain.gifts.length = 0;
+  const cat = match.cats.residents.find((c) => !c.house.loft)!;
+  const h = cat.house;
+  const side = Math.sign(houseLocal(h, cat).z);
+  const p = match.player;
+  p.facing = h.yaw + (side > 0 ? 0 : Math.PI);
+  const start = houseWorld(h, 0, -side * (h.depth / 2 + 1.8));
+  p.body.setTranslation(
+    { ...start, y: below(match.region, start.x, start.z, h.y + 1) + 0.52 },
+    true,
+  );
+  p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  const view = new CatView();
+  view.start(match.cats);
+  const root = view.group.children[match.cats.residents.indexOf(cat)];
+  let high = 0,
+    flight = 0,
+    hit = -1;
+  for (let i = 0; i < 145 && p.alive; i++) {
+    const before = { x: cat.x, z: cat.z };
+    match.advance({ x: Math.sin(p.facing), z: Math.cos(p.facing) });
+    expect(covers(h, cat, -0.8)).toBe(true);
+    if (cat.lift > 0) {
+      flight += Math.hypot(cat.x - before.x, cat.z - before.z);
+      high = Math.max(high, cat.lift);
+      view.update(match.cats, match.region, match.time);
+      expect(root.position.y).toBeCloseTo(cat.y + 0.02 + cat.lift);
+      expect(root.position.y + root.children[1].position.y).toBeCloseTo(
+        cat.y + 0.042,
+      );
+    }
+    if (hit < 0 && p.hp < 100) {
+      hit = i;
+      expect(cat.lift).toBe(0);
+    }
+  }
+  expect(high).toBeGreaterThan(0.38);
+  // The dog is running towards the launch, shortening the available flight.
+  expect(flight).toBeGreaterThan(1.25);
+  expect(flight).toBeLessThan(3.55);
+  expect(hit).toBeGreaterThan(0);
+  expect(hit * step).toBeLessThan(1.4);
+  expect(p.alive).toBe(false);
+  expect(covers(h, p.pos)).toBe(true);
 });

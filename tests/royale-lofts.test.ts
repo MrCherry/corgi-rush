@@ -18,6 +18,8 @@ beforeAll(async () => {
 afterEach(() => m.dispose());
 function start() {
   m = new Match(92, 0);
+  // Test stair geometry and pickups in an empty building.
+  m.cats.residents.length = 0;
   for (const p of m.pups) p.brain = 1000;
 }
 function place(h: Shelter, x: number, z: number, dir: number, level = 0) {

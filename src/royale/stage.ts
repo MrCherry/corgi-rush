@@ -1,4 +1,4 @@
-import { makeCat } from "./cat-model";
+import { CatView } from "./cat-view";
 import { loadCatCoats } from "./cat-coat";
 import { coats } from "./coats";
 import * as T from "three";
@@ -21,15 +21,6 @@ import { FollowCamera, interiorWeight } from "./camera";
 const smooth = (a: number, b: number, dt: number, rate = 10) =>
   T.MathUtils.damp(a, b, rate, dt);
 
-function houseCat(appearance: number) {
-  const model = makeCat(appearance);
-  const contacts = pawShadow(1.07, 1.76, 0.078);
-  contacts.mesh.position.y = 0.022;
-  model.root.add(contacts.mesh);
-  model.root.visible = false;
-  return { ...model, contacts };
-}
-
 export class Stage {
   private renderer = new T.WebGLRenderer({
     canvas: el("game") as HTMLCanvasElement,
@@ -51,7 +42,7 @@ export class Stage {
   private tracks = new Tracks();
   private hits = new Impact();
   private dogs: Dog[] = [];
-  private cats = new Map<number, ReturnType<typeof houseCat>>();
+  private cats = new CatView();
   private focus = new Int16Array(packSize);
   private groundHeight?: (x: number, z: number, y: number) => number;
   private contacts = pawShadow(1.37, 2.24, 0.094);
@@ -90,6 +81,7 @@ export class Stage {
   async init() {
     this.actors.add(
       this.flight.group,
+      this.cats.group,
       this.title.root,
       this.tracks,
       this.hits,
@@ -158,14 +150,7 @@ export class Stage {
     const wardrobe = !match;
     const region = match?.region ?? 0;
     this.focus.fill(-1);
-    // Build the shared mesh during load instead of stalling at a doorway.
-    for (const { appearance } of match?.cats.residents ?? []) {
-      if (this.cats.has(appearance)) continue;
-      const model = houseCat(appearance);
-      this.cats.set(appearance, model);
-      this.actors.add(model.root);
-    }
-    for (const cat of this.cats.values()) cat.root.visible = false;
+    this.cats.start(match?.cats);
     this.flight.group.visible = false;
     this.title.root.visible = false;
     this.rig.reset();
@@ -326,7 +311,9 @@ export class Stage {
     );
     // Look past the corgi's ears when an angry cat is directly ahead.
     // Both offsets fade when looking away and sweep against the room.
-    const cat = match.cats.residentFor(player);
+    const cat = match.cats.residents.find(
+      (c) => c.anger && Math.hypot(pos.x - c.x, pos.z - c.z) < 4.8,
+    );
     let framing = 0;
     if (
       !close &&
@@ -416,24 +403,7 @@ export class Stage {
     }
     this.camera.lookAt(this.aim);
     this.camera.updateProjectionMatrix();
-    for (const model of this.cats.values()) model.root.visible = false;
-    if (cat) {
-      const model = this.cats.get(cat.appearance)!;
-      model.root.visible = true;
-      model.root.position.set(cat.x, cat.y + 0.02, cat.z);
-      model.root.rotation.y = cat.yaw;
-      model.pose(
-        this.time,
-        cat.anger,
-        cat.swipe,
-        cat.side,
-        cat.stride,
-        cat.crouch,
-        cat.travel,
-        cat.lowTarget,
-      );
-      model.contacts.update(model.paws);
-    }
+    this.cats.update(match.cats, match.region, this.time);
     for (const p of match.pups) {
       const i = p.id,
         dog = this.dogs[i],

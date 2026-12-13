@@ -45,13 +45,19 @@ function set(p: Pup, x: number, z: number, ground = false) {
 
 describe("rival decisions", () => {
   it.each([0, 1, 2, 3, 4, 5])(
-    "abandons loot and escapes the house after a cat strikes in arena %i",
+    "abandons loot and sprints through a nearby exit after a cat strikes in arena %i",
     (region) => {
       const { rival } = duel(region);
       const cat = match.cats.residents[0];
       const h = cat.house;
       const local = houseLocal(h, cat);
-      const spawn = houseWorld(h, 0, 0);
+      // Start a few steps from the exit. From the middle of the house
+      // the second swipe can now land before a rival reaches either door.
+      const spawn = houseWorld(
+        h,
+        0,
+        -Math.sign(local.z) * (h.depth / 2 - 1.65),
+      );
       rival.body.setTranslation({ ...spawn, y: h.y + 0.52 }, true);
       rival.facing = Math.atan2(cat.x - spawn.x, cat.z - spawn.z);
       const bone = {
@@ -61,7 +67,7 @@ describe("rival decisions", () => {
       };
       match.snacks.push(bone);
       for (let i = 0; i < 270 && rival.hp === 100; i++) match.advance(still);
-      expect(rival.hp).toBe(73);
+      expect(rival.hp).toBe(45);
       for (let i = 0; i < 160 && covers(h, rival.pos, 1); i++)
         match.advance(still);
       expect(covers(h, rival.pos, 1)).toBe(false);

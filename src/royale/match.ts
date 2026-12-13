@@ -828,15 +828,17 @@ export class Match {
     const dx = p.pos.x - x,
       dz = p.pos.z - z;
     const angle = dx || dz ? Math.atan2(dx, dz) : p.facing + Math.PI;
-    const damage = Math.min(27, p.hp);
+    const damage = Math.min(55, p.hp);
     p.hp -= damage;
     p.lastAttacker = -1;
     p.lastHurt = this.time;
     p.bite = p.spin = p.dancing = 0;
     p.sprinting = false;
-    p.bump = 0.32;
+    // The paw checks forward momentum for 0.18 s. A short shove keeps
+    // the second strike within reach but still allows an immediate jump.
+    p.bump = 0.43;
     p.body.setLinvel(
-      { x: Math.sin(angle) * 4.65, y: 1.1, z: Math.cos(angle) * 4.65 },
+      { x: Math.sin(angle) * 3.2, y: 0.7, z: Math.cos(angle) * 3.2 },
       true,
     );
     this.fuel(p, 12);

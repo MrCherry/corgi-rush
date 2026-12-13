@@ -327,7 +327,6 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("resize", () => stage?.resize());
 
 function respond(m: Match, e: Notice) {
-  if (!m.cats.audible(m.player, e)) return;
   hud.event(e);
   stage.event(e);
   const pos = m.player.pos,

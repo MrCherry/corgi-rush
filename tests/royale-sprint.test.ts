@@ -142,7 +142,7 @@ it("applies the same drain to a rival and stops both runners on a cat strike", (
       expect(dog.hp).toBe(100);
       dog.bubble = 0;
       expect(m.hurtByCat(dog, x - 1, z)).toBe(true);
-      expect(dog.hp).toBe(73);
+      expect(dog.hp).toBe(45);
       expect(dog.sprinting).toBe(false);
       expect(dog.tumble).toBeUndefined();
       expect(dog.velocity.x).toBeGreaterThan(0);

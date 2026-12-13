@@ -1,0 +1,98 @@
+import { readFileSync } from "node:fs";
+import { Vector3, type SkinnedMesh } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { beforeAll, expect, it, vi } from "vitest";
+import { loadDogs } from "../src/royale/dog";
+
+let createDog: Awaited<ReturnType<typeof loadDogs>>;
+beforeAll(async () => {
+  const bytes = readFileSync("public/royale/dog/shortstack.glb");
+  const model = await new GLTFLoader().parseAsync(
+    Uint8Array.from(bytes).buffer,
+    "",
+  );
+  const loader = vi
+    .spyOn(GLTFLoader.prototype, "loadAsync")
+    .mockResolvedValue(model);
+  try {
+    createDog = await loadDogs();
+  } finally {
+    loader.mockRestore();
+  }
+});
+
+it.each([0, 1.1, 7.1])(
+  "supports each paw on the actual pad mesh at %f units/s",
+  (speed) => {
+    const { root, pose } = createDog(0, -1, 0);
+    const mesh = root.getObjectByName("Shortstack") as SkinnedMesh;
+    const { position, skinIndex, _look } = mesh.geometry.attributes;
+    const paws = mesh.skeleton.bones
+      .filter((b) => b.name.startsWith("paw"))
+      .map((bone) => ({
+        bone,
+        origin: bone.getWorldPosition(new Vector3()),
+        sole: [] as { index: number; pad: number }[],
+        heights: new Float64Array(5),
+        contacts: 0,
+        lowest: Infinity,
+        gap: 0,
+        clearance: 0,
+      }));
+    expect(paws).toHaveLength(4);
+    // Measure the heel and four toe pads independently in the bind pose.
+    // Coat and claws count for penetration but cannot substitute for a pad.
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) > 0.055) continue;
+      const owner = mesh.skeleton.bones[skinIndex.getX(i)];
+      const paw = paws.find((p) => p.bone === owner);
+      if (!paw) continue;
+      let pad = -1;
+      if (Math.abs(_look.getW(i) - 0.375) < 0.025 && position.getY(i) < 0.012) {
+        const x = position.getX(i) - paw.origin.x,
+          z = position.getZ(i) - paw.origin.z;
+        pad = z < 0.05 ? 0 : x < -0.042 ? 1 : x < 0 ? 2 : x < 0.042 ? 3 : 4;
+      }
+      paw.sole.push({ index: i, pad });
+    }
+    const point = new Vector3();
+    const dt = 1 / 60;
+    for (let frame = 0; frame < 144; frame++) {
+      root.position.z = speed * dt * frame;
+      pose({
+        time: frame * dt,
+        dt,
+        speed,
+        turn: 0,
+        bite: 0,
+        dance: 0,
+        limp: 0,
+        angry: false,
+        airborne: false,
+      });
+      if (frame < 48) continue;
+      root.updateMatrixWorld(true);
+      for (const paw of paws) {
+        paw.heights.fill(Infinity);
+        for (const { index, pad } of paw.sole) {
+          const y = mesh
+            .getVertexPosition(index, point)
+            .applyMatrix4(mesh.matrixWorld).y;
+          paw.lowest = Math.min(paw.lowest, y);
+          if (pad >= 0) paw.heights[pad] = Math.min(paw.heights[pad], y);
+        }
+        paw.clearance = Math.max(paw.clearance, Math.min(...paw.heights));
+        if (point.setFromMatrixPosition(paw.bone.matrixWorld).y <= 0.09400001) {
+          paw.contacts++;
+          paw.gap = Math.max(paw.gap, ...paw.heights.map(Math.abs));
+        }
+      }
+    }
+    for (const paw of paws) {
+      expect(paw.contacts, paw.bone.name).toBeGreaterThan(8);
+      expect(paw.gap, paw.bone.name).toBeLessThan(0.0001);
+      expect(paw.lowest, paw.bone.name).toBeGreaterThan(-0.0001);
+      if (speed) expect(paw.clearance, paw.bone.name).toBeGreaterThan(0.02);
+    }
+  },
+);

@@ -1,0 +1,275 @@
+import type { Command } from "./match";
+
+// Keep the signed, unwrapped angle so the camera never interpolates a whole
+// turn backwards when the mouse crosses north.
+const nearestTurn = (a: number) => Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
+export const restingPitch = 0.26;
+
+export class Controls {
+  private held = new Set<string>();
+  private pressed = new Set<string>();
+  private pointers = new Map<number, string>();
+  private look?: { id: number; x: number; y: number };
+  private stick?: { id: number; x: number; y: number };
+  private axis = { x: 0, z: 0 };
+  private locked = false;
+  private wantsLock = false;
+  private pending = false;
+  private edgeX = 0;
+  private edgeY = 0;
+  angle = 0;
+  zoom = 1;
+  pitch = 0;
+  rotating = false;
+  attention?: { x: number; y: number; time: number };
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private enabled: () => boolean,
+    private dressing: () => boolean,
+    private pause: () => void,
+    private freeLook: () => boolean,
+    private sensitivity: () => number = () => 1,
+    private levelHorizon: () => boolean = () => false,
+  ) {
+    const joystick = document.getElementById("joystick")!;
+    window.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (this.dressing() && e.code === "KeyC") {
+        this.angle = nearestTurn(this.angle);
+        this.zoom = 1;
+        this.attention = undefined;
+      }
+      if (!this.enabled()) return;
+      if (e.code === "Escape" || e.code === "KeyP") {
+        if (!e.repeat) this.pause();
+        return;
+      }
+      if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
+      this.held.add(e.code);
+      if (!e.repeat) this.pressed.add(e.code);
+    });
+    window.addEventListener("keyup", (e) => this.held.delete(e.code));
+    document.addEventListener("pointerlockchange", () => {
+      const wasLocked = this.locked;
+      this.locked = document.pointerLockElement === canvas;
+      this.pending = false;
+      this.edgeX = this.edgeY = 0;
+      if (this.locked) {
+        this.look = undefined;
+        this.rotating = false;
+        if (!this.wantsLock) document.exitPointerLock();
+      } else if (wasLocked && this.wantsLock && this.enabled()) this.pause();
+    });
+    document.addEventListener("pointerlockerror", () => {
+      this.pending = false;
+    });
+    canvas.addEventListener("mousemove", (e) => {
+      if (!this.enabled() || this.look) return;
+      if (!this.locked && (!this.freeLook() || e.target !== canvas)) return;
+      if (!this.locked) this.edges(e);
+      this.rotate(e.movementX, e.movementY);
+    });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("pointermove", (e) => {
+      if (this.dressing() && !e.buttons && e.pointerType === "mouse")
+        this.attention = {
+          x: e.clientX / innerWidth,
+          y: e.clientY / innerHeight,
+          time: performance.now(),
+        };
+    });
+    canvas.addEventListener("pointerleave", (e) => {
+      this.attention = undefined;
+      // In a window the cursor can cross the viewport in a single event.
+      // Keep turning there until it re-enters, but stop over HUD buttons.
+      if (
+        e.pointerType === "mouse" &&
+        !e.relatedTarget &&
+        !this.locked &&
+        this.enabled() &&
+        this.freeLook()
+      )
+        this.edges(e);
+      else this.edgeX = this.edgeY = 0;
+    });
+    canvas.addEventListener("pointerenter", () => {
+      this.edgeX = this.edgeY = 0;
+    });
+    canvas.addEventListener("wheel", (e) => {
+      if (this.dressing()) {
+        e.preventDefault();
+        const dy =
+          e.deltaY *
+          (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+        this.zoom = Math.max(0.48, Math.min(1, this.zoom + dy * 0.0012));
+        return;
+      }
+      if (!this.enabled()) return;
+      e.preventDefault();
+      this.zoom = Math.min(
+        1.85,
+        Math.max(0.55, this.zoom + e.deltaY * 0.00092),
+      );
+    });
+    window.addEventListener("pointerdown", (e) => {
+      const target = e.target as HTMLElement;
+      const action = target.closest<HTMLElement>("[data-key]")?.dataset.key;
+      if (!this.enabled() && !this.dressing()) return;
+      if (this.enabled() && joystick.contains(target)) {
+        const box = joystick.getBoundingClientRect();
+        this.stick = {
+          id: e.pointerId,
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+        };
+        this.dragStick(e, joystick);
+      } else if (
+        this.enabled() &&
+        (action ||
+          (target === canvas && e.pointerType === "mouse" && e.button === 0))
+      ) {
+        if (!action) this.capture();
+        const code = action || "Mouse0";
+        this.pointers.set(e.pointerId, code);
+        this.held.add(code);
+        this.pressed.add(code);
+      } else if (target === canvas && !this.locked) {
+        this.attention = undefined;
+        canvas.setPointerCapture(e.pointerId);
+        this.rotating = true;
+        this.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (e.pointerId === this.look?.id) {
+        this.rotate(e.clientX - this.look.x, e.clientY - this.look.y, 0.005);
+        if (e.pointerType === "mouse" && this.enabled()) this.edges(e);
+        this.look.x = e.clientX;
+        this.look.y = e.clientY;
+      }
+      if (e.pointerId === this.stick?.id) this.dragStick(e, joystick);
+    });
+    const release = (e: PointerEvent) => {
+      const code = this.pointers.get(e.pointerId);
+      if (code) this.held.delete(code);
+      this.pointers.delete(e.pointerId);
+      if (this.look?.id === e.pointerId) {
+        this.look = undefined;
+        this.rotating = false;
+        this.edgeX = this.edgeY = 0;
+      }
+      if (this.stick?.id === e.pointerId) this.resetStick(joystick);
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+  }
+  // Call synchronously from Play, Resume or a canvas click. Waiting for the
+  // match to load can lose the browser's transient user activation.
+  capture() {
+    if (
+      !this.freeLook() ||
+      this.locked ||
+      this.pending ||
+      !this.canvas.requestPointerLock ||
+      window.matchMedia?.("(pointer: coarse)").matches
+    )
+      return;
+    this.wantsLock = this.pending = true;
+    try {
+      this.canvas.focus?.({ preventScroll: true });
+      this.canvas.requestPointerLock()?.catch(() => {
+        this.pending = false;
+      });
+    } catch {
+      this.pending = false;
+    }
+  }
+  // If capture was denied, a cursor held at the edge still turns the view.
+  private edges(e: MouseEvent) {
+    const edge = (v: number, size: number) => {
+      if (v < 12) return Math.max(-1, v / 12 - 1);
+      return Math.max(0, Math.min(1, (v - size + 12) / 12));
+    };
+    this.edgeX = edge(e.clientX, innerWidth);
+    this.edgeY = edge(e.clientY, innerHeight);
+  }
+  private rotate(dx: number, dy: number, sensitivity = 0.0032) {
+    const rate = this.dressing()
+      ? sensitivity
+      : sensitivity * this.sensitivity();
+    this.angle -= dx * rate;
+    if (!this.dressing()) {
+      const pitch = this.pitch + dy * rate * 0.82;
+      this.pitch = this.levelHorizon() ? this.level(pitch) : pitch;
+    }
+  }
+  private level(pitch: number) {
+    const base = nearestTurn(this.pitch + restingPitch) - restingPitch;
+    return Math.max(base - 1.53, Math.min(base + 1.53, pitch));
+  }
+  private dragStick(e: PointerEvent, joystick: HTMLElement) {
+    const x = e.clientX - this.stick!.x,
+      z = e.clientY - this.stick!.y;
+    const scale = Math.max(joystick.clientWidth * 0.35, Math.hypot(x, z));
+    this.axis = { x: x / scale, z: z / scale };
+    joystick.style.setProperty("--dx", 35 * this.axis.x + "%");
+    joystick.style.setProperty("--dy", 35 * this.axis.z + "%");
+  }
+  private resetStick(joystick: HTMLElement) {
+    this.stick = undefined;
+    this.axis = { x: 0, z: 0 };
+    joystick.removeAttribute("style");
+  }
+  clear(resetCamera = false) {
+    this.wantsLock = false;
+    this.edgeX = this.edgeY = 0;
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.held.clear();
+    this.pressed.clear();
+    this.pointers.clear();
+    this.look = undefined;
+    this.attention = undefined;
+    this.rotating = false;
+    this.resetStick(document.getElementById("joystick")!);
+    if (resetCamera) {
+      this.angle = 0;
+      this.pitch = 0;
+      this.zoom = 1;
+    }
+  }
+  read(glide = false): Command {
+    const down = (...keys: string[]) =>
+      keys.some((k) => this.held.has(k) || this.pressed.has(k));
+    const both = (...keys: string[]) => Number(down(...keys));
+    const x =
+      both("KeyD", "ArrowRight") - both("KeyA", "ArrowLeft") + this.axis.x;
+    let z = both("KeyS", "ArrowDown") - both("KeyW", "ArrowUp") + this.axis.z;
+    if (!this.locked && (this.edgeX || this.edgeY))
+      this.rotate(this.edgeX * 14, this.edgeY * 14);
+    if (down("KeyZ")) this.angle += 0.046;
+    if (down("KeyX")) this.angle -= 0.046;
+    if (down("KeyC")) {
+      this.angle = nearestTurn(this.angle);
+      this.pitch = nearestTurn(this.pitch);
+      this.zoom = 1;
+      this.edgeX = this.edgeY = 0;
+    }
+    if (this.levelHorizon()) this.pitch = this.level(this.pitch);
+    if (Math.cos(this.pitch + restingPitch) < 0) z *= -1;
+    const c = Math.cos(this.angle),
+      s = Math.sin(this.angle);
+    const result = {
+      x: c * x + s * z,
+      z: c * z - s * x,
+      bite: down("KeyF") || (!glide && down("Mouse0")),
+      dash: glide
+        ? down("ShiftLeft", "ShiftRight")
+        : this.pressed.has("ShiftLeft") || this.pressed.has("ShiftRight"),
+      jump: this.pressed.has("Space") || (glide && this.pressed.has("Mouse0")),
+      dance: this.pressed.has("KeyE"),
+      rage: this.pressed.has("KeyQ"),
+    };
+    this.pressed.clear();
+    return result;
+  }
+}

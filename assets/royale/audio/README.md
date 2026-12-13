@@ -1,0 +1,37 @@
+# Corgi Rush audio
+
+[Music and recording credits](../../../public/royale/audio/credits.txt)
+
+Sound starts after the first interaction. Open **Settings** to adjust music, effects, barks and the announcer separately. Release a slider for barks, effects or speech to preview the level. The game serves all eight audio files locally from `public/royale/audio/`. The preview stays outside the web build.
+
+## Music
+
+The game uses excerpts from five [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) tracks. [score.py](../../../scripts/royale/audio/score.py) copies the original stereo MP3 frames at 44.1 kHz and 320 kbps. [Score](../../../src/royale/audio/score.ts) adjusts the level, tempo and fades after decoding.
+
+| Scene | Recording | Artist |
+| --- | --- | --- |
+| Menu | [Echoes of Home](https://www.scottbuckley.com.au/library/echoes-of-home/) | Scott Buckley |
+| Flight and descent | [Clear Skies](https://www.scottbuckley.com.au/library/clear-skies/) | Scott Buckley |
+| Exploration and motion reel | [Rites of Passage](https://www.scottbuckley.com.au/library/rites-of-passage/) | Scott Buckley |
+| Final chase | [Simulacra](https://www.scottbuckley.com.au/library/simulacra/) | Scott Buckley |
+| Dance and dance reel | [Dance the Night Away](https://freemusicarchive.org/music/beat-mekanik/single/dance-the-night-away/) | Johnathon M. Horner (JMHBM / Beat Mekanik) |
+
+The chase begins when six dogs remain or the ring reaches 69% of its starting radius. A dance temporarily takes over the music. The 118 BPM track plays at 120 BPM to match the animation, with four eight-second sections in rotation. After a dance the interrupted music resumes where it left off.
+
+## Voices and effects
+
+- [Dogs](dogs.md) covers 15 recorded calls, including playful barks, alerts, snarls and growls. The game keeps their natural pitch and shuffles each group.
+- [Announcer](announcer.md) covers 27 English cues for ten events. During a match, the [director](../../../src/royale/audio/direction.ts) tracks the lines already played, skips repeated reactions, spaces out calls and queues important announcements. The music drops under the voice and fades back up.
+- [Effects](effects.md) covers 35 cues, including the snow, water, footsteps and wind layers. The [mixer](../../../src/royale/audio.ts) pans nearby activity relative to the camera. Walls muffle distant action. Entering a building introduces short reflections and reduces wind and music levels.
+
+## Rebuilding
+
+The assets are included. To regenerate them, install Python 3.12 with NumPy, SciPy and SoundFile, plus curl, FFmpeg and bsdtar. Run the following from the project root. Each builder verifies its source downloads by SHA-256 and accepts an optional cache directory as its first argument.
+
+```sh
+python3 scripts/royale/audio/score.py
+python3 scripts/royale/audio/announcer.py
+python3 scripts/royale/audio/dogs.py
+python3 scripts/royale/audio/clips.py
+npm test -- tests/royale-audio.test.ts
+```

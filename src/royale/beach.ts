@@ -1,0 +1,44 @@
+import { landscapeLight } from "./valley/terrain";
+import * as THREE from "three";
+import { makeResort } from "./beach/resort";
+import { makeCoast } from "./beach/coast";
+
+export function makeBeach(
+  scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
+  radius: number,
+) {
+  let seed = 74257;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.03;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  scene.fog = new THREE.FogExp2(0xb6d5e0, 0.0049);
+  const sunlight = new THREE.DirectionalLight(0xffedcf, 4.65);
+  sunlight.position.set(21, 33, 57);
+  sunlight.castShadow = true;
+  sunlight.shadow.mapSize.set(2048, 2048);
+  const follow = landscapeLight(sunlight, radius, scene.fog);
+  const fill = new THREE.DirectionalLight(0xc0e2ff, 0.71);
+  fill.position.set(-2, 1.6, -3);
+  scene.add(
+    sunlight,
+    sunlight.target,
+    fill,
+    new THREE.HemisphereLight(0xb1deff, 0xf6c999, 1.22),
+  );
+  const boats = Array.from({ length: 4 }, () => new THREE.Vector3());
+  const sea = makeCoast(scene, radius, boats, sunlight.position);
+  const resort = makeResort(scene, radius, random, boats);
+  return {
+    update(time: number, _dt: number, focus: THREE.Vector3) {
+      follow(focus);
+      sea.value = time;
+      resort(time);
+    },
+  };
+}

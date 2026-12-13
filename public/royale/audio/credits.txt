@@ -1,0 +1,52 @@
+CORGI RUSH  •  BATTLE ROYALE
+Music and sound credits
+
+Music by Scott Buckley – released under CC-BY 4.0
+www.scottbuckley.com.au
+https://creativecommons.org/licenses/by/4.0/
+
+Echoes Of Home · menu
+https://www.scottbuckley.com.au/library/echoes-of-home/
+
+Clear Skies · airlift
+https://www.scottbuckley.com.au/library/clear-skies/
+
+Rites of Passage · exploration and motion reel
+https://www.scottbuckley.com.au/library/rites-of-passage/
+
+Simulacra · final chase
+https://www.scottbuckley.com.au/library/simulacra/
+
+Dance the Night Away · dance and dance reel
+© 2024 Johnathon M. Horner (JMHBM / Beat Mekanik) · CC BY 4.0
+https://freemusicarchive.org/music/beat-mekanik/single/dance-the-night-away/
+https://creativecommons.org/licenses/by/4.0/
+
+The game excerpts these tracks, fades between scenes and adjusts levels.
+The dance edit moves from 118 to 120 BPM. The game mix preview also
+features these five excerpts under the licenses above.
+
+Voice recordings
+Tim Rockk · Game Voice · CC0
+https://opengameart.org/content/game-voice
+
+Canine recordings
+Joseph Sardin / BigSoundBank · CC0
+https://bigsoundbank.com/small-dogs-bark-growl-s1060.html
+https://bigsoundbank.com/barking-dog-s0916.html
+https://bigsoundbank.com/barking-dog-2-s2954.html
+
+DogBARKING.wav by ahill86 and Barking Dog by Suprasummun
+https://freesound.org/people/ahill86/sounds/207124/
+https://freesound.org/people/Suprasummun/sounds/180977/
+Via ESC-10 by Karol J. Piczak · CC BY 3.0
+https://github.com/karolpiczak/ESC-50
+https://creativecommons.org/licenses/by/3.0/
+The game isolates individual calls, mixes to mono, filters, resamples
+and normalizes levels.
+
+Water and snow
+ezwa and Iwan “qubodup” Gabovitch · CC0
+https://opengameart.org/content/6-short-water-splashes
+https://opengameart.org/content/4-dry-snow-steps
+https://creativecommons.org/publicdomain/zero/1.0/

@@ -1,0 +1,60 @@
+import type { Gift } from "./loot";
+
+export const regions = [
+  {
+    name: "Pinepeak Park",
+    size: 192,
+    feature: "Alpine valley · 384 m · 32 hideouts",
+  },
+  { name: "Biscuit Bay", size: 56, feature: "Tidal pools & mooring buoys" },
+  {
+    name: "Frostbite Falls",
+    size: 64,
+    feature: "Slippery ice & snowman bumpers",
+  },
+  { name: "Redrock Rodeo", size: 76, feature: "Wild canyons & faster dashes" },
+  { name: "Sakura Sound", size: 68, feature: "Sunset lake & cherry blossoms" },
+  { name: "Lunar Landing", size: 88, feature: "Low gravity & high jumps" },
+];
+export const events = [
+  { name: "Moon paws", hint: "Low gravity" },
+  { name: "Disco fever", hint: "Double dance power" },
+  { name: "Ball blizzard", hint: "Look out above!" },
+  { name: "Bone bonanza", hint: "Extra healing" },
+];
+
+export interface Patch {
+  x: number;
+  z: number;
+  r: number;
+}
+export const inside = (at: { x: number; z: number }, s: Patch) =>
+  (s.x - at.x) ** 2 + (s.z - at.z) ** 2 < s.r * s.r;
+
+export function layout(region: number, random: () => number) {
+  const size = regions[region].size;
+  const phase = random() * Math.PI * 2;
+  const point = (angle: number, dist: number, r: number) => ({
+    x: Math.sin(angle) * dist,
+    z: Math.cos(angle) * dist,
+    r,
+  });
+  const posts = Array.from({ length: 5 }, (_, i) =>
+    point(phase + (2 * Math.PI * i) / 5, (i % 2 ? 0.54 : 0.24) * size, 0.72),
+  );
+  const pads = Array.from({ length: 4 }, (_, i) =>
+    point(phase + 0.75 + (i * Math.PI) / 2, (i % 2 ? 0.43 : 0.61) * size, 1.27),
+  );
+  const gifts: Gift[] = [];
+  const pools =
+    region === 1 || region === 2
+      ? Array.from({ length: 6 }, (_, i) =>
+          point(
+            phase + 0.37 + (Math.PI * i) / 3,
+            (i % 2 ? 0.62 : 0.35) * size,
+            2.4 + random() * 1.7,
+          ),
+        )
+      : [];
+  return { posts, pads, gifts, pools };
+}

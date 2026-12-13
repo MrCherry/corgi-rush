@@ -1,0 +1,912 @@
+import { teeth, biteContact, type Jaw, type Contact } from "./fangs";
+import { decide } from "./brain";
+import { Airlift } from "./drop";
+import { groves } from "./groves";
+import { covers, obstructed, shelters } from "./shelters";
+import {
+  canReachBone,
+  collect,
+  distribute,
+  giftHeight,
+  prizes,
+  type Gift,
+  type Snack,
+} from "./loot";
+import type R from "@dimforge/rapier3d-compat";
+import { below, local, fromLocal } from "./ground";
+import { regions, layout, inside } from "./regions";
+import {
+  bumper,
+  tennisBall,
+  createWorld,
+  runner,
+  step,
+  Tumble,
+  yaw,
+} from "./physics";
+
+export const names = [
+  "You",
+  "Pancake",
+  "Waffles",
+  "Cheddar",
+  "Pogo",
+  "Beans",
+  "Churro",
+  "Pickle",
+  "Loaf",
+  "Tater Tot",
+  "Biscuit",
+  "Sir Borks",
+  "Noodle",
+  "Crouton",
+  "Mochi",
+  "Chonk",
+];
+export const scarves = [
+  0xe31d33, 0x1d7aff, 0xf5ba00, 0x17c795, 0xbf49ff, 0xff51a8, 0x0c2348,
+  0xff7125,
+];
+export const packSize = names.length;
+export const rageDuration = 7;
+export const dashCooldown = 2.4;
+export const ringStart = 22;
+export const ringDelay = 12;
+export const ring = (seconds: number, size = ringStart) =>
+  Math.max(0, size - Math.max(0, seconds - ringDelay) * (size / 66));
+// The storm pauses between contractions to allow time for looting.
+// Time begins on first touchdown.
+export const dropDelay = 26;
+export const stormPhases = [
+  { start: dropDelay, end: 57, from: 1, to: 0.66 },
+  { start: 69, end: 98, from: 0.66, to: 0.32 },
+  { start: 108, end: 136, from: 0.32, to: 0 },
+];
+const valleyStorm = [
+  { start: 62, end: 105, from: 1, to: 0.69 },
+  { start: 125, end: 162, from: 0.69, to: 0.39 },
+  { start: 180, end: 216, from: 0.39, to: 0.17 },
+  { start: 227, end: 257, from: 0.17, to: 0 },
+];
+export const stormPhase = (time: number, region?: number) =>
+  (region === 0 ? valleyStorm : stormPhases).find((p) => time < p.end);
+export function stormRadius(time: number, size: number, region?: number) {
+  const phase = stormPhase(time, region);
+  if (!phase) return 0;
+  const { start, end, from, to } = phase;
+  const t = Math.max(0, (time - start) / (end - start));
+  return size * (from + (to - from) * t);
+}
+const clamp = (x: number, max: number) => Math.max(-max, Math.min(x, max));
+const distance = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+  Math.hypot(a.x - b.x, a.z - b.z);
+export interface Command {
+  x: number;
+  z: number;
+  bite?: boolean;
+  jump?: boolean;
+  dash?: boolean;
+  dance?: boolean;
+  rage?: boolean;
+}
+export const still = { x: 0, z: 0 };
+export type Signal =
+  | "jump"
+  | "bite"
+  | "dash"
+  | "rage"
+  | "dance"
+  | "pulse"
+  | "ready"
+  | "snack"
+  | "hit"
+  | "bonk"
+  | "out"
+  | "storm"
+  | "final"
+  | "kick"
+  | "bonus"
+  | "spring"
+  | "bump"
+  | "event";
+export interface Notice {
+  kind: Signal;
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  source?: number;
+  value?: number;
+  fuel?: number;
+  golden?: boolean;
+  contact?: Contact;
+}
+export class Pup {
+  hp = 100;
+  charge = 0;
+  fury = 0;
+  cooldown = 0;
+  dashTimer = 0;
+  jumpTimer = 0;
+  invulnerable = 0;
+  dancing = 0;
+  zoom = 0;
+  bubble = 0;
+  magnet = 0;
+  power = 0;
+  bounce = 0;
+  broth = 0;
+  spring = 0;
+  bump = 0;
+  spin = 0;
+  lockedHeading = 0;
+  bite = 0;
+  connected = false;
+  jaw?: Jaw;
+  combo = 0;
+  lastHit = -10;
+  lastAttacker = -1;
+  lastHurt = -10;
+  kos = 0;
+  place = 0;
+  death = 0;
+  brain = 0;
+  input: Command = still;
+  descending = false;
+  tumble?: Tumble;
+  constructor(
+    readonly id: number,
+    readonly body: R.RigidBody,
+    public facing: number,
+    readonly region: number,
+  ) {}
+  get pos() {
+    return (this.tumble?.links[0] ?? this.body).translation();
+  }
+  get velocity() {
+    return (this.tumble?.links[0] ?? this.body).linvel();
+  }
+  get floor() {
+    const a = this.pos;
+    return below(this.region, a.x, a.z, a.y - 0.16);
+  }
+  get inAir() {
+    return this.pos.y > this.floor + 0.635 || this.velocity.y > 4.9;
+  }
+  get alive() {
+    return !this.place;
+  }
+}
+
+// Deterministic random stream keeps the challenge repeatable in tests.
+function sequence(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+export class Match {
+  readonly world: R.World;
+  readonly pups: Pup[] = [];
+  readonly balls: ReturnType<typeof tennisBall>[] = [];
+  readonly snacks: Snack[] = [];
+  private readonly restocking: (Gift | Snack)[] = [];
+  readonly events: Notice[] = [];
+  readonly random: () => number;
+  readonly terrain: ReturnType<typeof layout>;
+  readonly size: number;
+  private nextEvent = 8;
+  event = -1;
+  eventLeft = 0;
+  private bag: number[] = [];
+  time = 0;
+  alive = packSize;
+  done = false;
+  storm = false;
+  final = false;
+  flight?: Airlift;
+  flyIn() {
+    if (this.time || this.flight) return;
+    this.flight = new Airlift(this);
+    for (const p of this.pups) p.descending = true;
+    this.nextEvent = this.region === 0 ? 38 : 18;
+  }
+  get delay() {
+    return this.flight
+      ? this.region === 0
+        ? valleyStorm[0].start
+        : dropDelay
+      : ringDelay;
+  }
+  get radius() {
+    return this.flight
+      ? stormRadius(this.time, this.size, this.region)
+      : ring(this.time, this.size);
+  }
+  get player() {
+    return this.pups[0];
+  }
+  constructor(
+    seed = Math.random() * 4294967296,
+    readonly region = 0,
+  ) {
+    this.world = createWorld(region);
+    this.random = sequence(seed);
+    this.size = regions[this.region].size;
+    this.terrain = layout(region, this.random);
+    const placed: { x: number; z: number; r: number }[] = [];
+    for (const item of [
+      ...this.terrain.posts,
+      ...this.terrain.pads,
+      ...this.terrain.pools,
+    ]) {
+      const reserve = 3 + 0.9 * item.r;
+      const start = Math.atan2(item.x, item.z);
+      const dist = Math.max(reserve, Math.hypot(item.x, item.z));
+      let best = -Infinity;
+      for (let i = 0; i < 48; i++) {
+        const a = start + i * 0.397;
+        const at = local(region, dist * Math.sin(a), dist * Math.cos(a));
+        if (Math.abs(at.x) < 14.6 && Math.abs(at.z) < reserve)
+          at.z = reserve * Math.sign(at.z || 1);
+        const candidate = fromLocal(region, at.x, at.z);
+        if (
+          groves(region).some(
+            (t) => distance(t, candidate) < item.r + t.r + 1.6,
+          ) ||
+          shelters(region).some((h) => covers(h, candidate, item.r + 0.64))
+        )
+          continue;
+        const gap = Math.min(
+          ...placed.map((p) => distance(candidate, p) - item.r - p.r),
+        );
+        if (gap > best) {
+          Object.assign(item, candidate);
+          best = gap;
+        }
+        if (gap > 0.76) break;
+      }
+      placed.push(item);
+    }
+    for (const post of this.terrain.posts) bumper(this.world, region, post);
+    const scale = this.size / ringStart;
+    for (let i = 0; i < packSize; i++) {
+      const a = i < 10 ? (i * Math.PI) / 5 : ((i - 10 + 0.25) * Math.PI) / 3;
+      let r =
+        (i === 0
+          ? 15
+          : i < 10
+            ? 16 + this.random() * 2
+            : 7 + this.random() * 2) * scale;
+      for (let j = 0; j < 9; j++) {
+        if (
+          !groves(region).some(
+            (t) =>
+              distance(t, { x: r * Math.sin(a), z: r * Math.cos(a) }) <
+              t.r + 1.16,
+          ) &&
+          !shelters(region).some((h) =>
+            covers(h, { x: r * Math.sin(a), z: r * Math.cos(a) }, 1.12),
+          ) &&
+          ![...this.terrain.posts, ...this.terrain.pads].some(
+            (post) =>
+              Math.hypot(r * Math.sin(a) - post.x, r * Math.cos(a) - post.z) <
+              post.r + 1.1,
+          )
+        )
+          break;
+        r = Math.min(this.size - 1, r + 0.91);
+      }
+      const pup = new Pup(
+        i,
+        runner(
+          this.world,
+          r * Math.sin(a),
+          r * Math.cos(a),
+          a + Math.PI,
+          region,
+        ),
+        a + Math.PI,
+        region,
+      );
+      pup.brain = i === 0 ? 0 : this.random() * 0.55;
+      this.pups.push(pup);
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = ((i + 0.35) * Math.PI * 2) / 7,
+        r = (i % 2 ? 12 : 5.4) * scale;
+      const spot = this.freeSpot(a, r, 0.69);
+      this.balls.push(tennisBall(this.world, spot.x, spot.z, region));
+    }
+    distribute(this, sequence(seed ^ 0x7d261e8d));
+  }
+
+  private freeSpot(a: number, r: number, padding: number) {
+    const avoid = [...this.terrain.posts, ...this.terrain.pads];
+    const point = { x: 0, z: 0 };
+    for (let i = 0; i < 32; i++) {
+      point.x = r * Math.sin(a);
+      point.z = r * Math.cos(a);
+      if (
+        !groves(this.region).some(
+          (t) => distance(t, point) < padding + t.r + 1,
+        ) &&
+        !shelters(this.region).some((h) => covers(h, point, padding + 0.12)) &&
+        !avoid.some((p) => distance(p, point) < p.r + padding) &&
+        !this.pups.some((p) => distance(p.pos, point) < 1 + padding)
+      )
+        break;
+      a += 0.423;
+    }
+    return point;
+  }
+
+  private surprises() {
+    this.eventLeft = Math.max(0, this.eventLeft - step);
+    if (this.time >= this.nextEvent) {
+      if (!this.bag.length) this.bag = [0, 1, 2, 3];
+      this.event = this.bag.splice(
+        Math.floor(this.random() * this.bag.length),
+        1,
+      )[0];
+      this.nextEvent =
+        this.time + (this.flight && !this.region ? 24 : 13) + this.random() * 3;
+      this.eventLeft = 8;
+      this.notify("event", this.player, undefined, this.event);
+      if (this.event === 2) {
+        for (const [i, ball] of this.balls.entries()) {
+          const a = (i / this.balls.length) * Math.PI * 2;
+          const r = this.radius * (0.22 + this.random() * 0.55);
+          ball.body.setTranslation(
+            { x: r * Math.sin(a), z: r * Math.cos(a), y: 6 + i * 1.6 },
+            true,
+          );
+          ball.body.setLinvel(
+            { x: 2 * Math.cos(a), y: -3, z: -2 * Math.sin(a) },
+            true,
+          );
+          ball.flight = 2.4;
+          ball.kicker = -1;
+        }
+      }
+      if (this.event === 3)
+        for (const snack of this.restocking)
+          if (!("kind" in snack)) snack.wait = Math.min(1, snack.wait);
+    }
+    if (this.eventLeft === 0) this.event = -1;
+    this.world.gravity = {
+      x: 0,
+      y: this.event === 0 ? -10.5 : this.region === 5 ? -12.5 : -19,
+      z: 0,
+    };
+    // A site retains its original spacing and floor after a refill. Never
+    // spawn a pickup under a camper or feed the final fight indefinitely.
+    const radius = this.radius;
+    for (let i = this.restocking.length - 1; i >= 0; i--) {
+      const site = this.restocking[i];
+      site.wait -= step;
+      if (site.wait > 0) continue;
+      if (radius < 22 || Math.hypot(site.x, site.z) > radius - 1.6) {
+        site.wait = Infinity;
+      } else if (
+        this.pups.some(
+          (p) => p.alive && !p.descending && distance(p.pos, site) < 6,
+        )
+      ) {
+        site.wait = 3;
+        continue;
+      } else site.wait = 0;
+      this.restocking.splice(i, 1);
+    }
+  }
+
+  private gather(p: Pup) {
+    const at = p.pos;
+    for (const gift of this.terrain.gifts) {
+      if (
+        gift.wait ||
+        !inside(at, gift) ||
+        Math.abs(at.y - giftHeight(this.region, gift) - 0.55) > 1.05
+      )
+        continue;
+      const prize = prizes[gift.kind];
+      if (prize.key === "aid" && p.hp >= 100) continue;
+      gift.wait = prize.key === "aid" ? 68 : 48;
+      this.restocking.push(gift);
+      collect(p, prize);
+      this.notify("bonus", p, undefined, gift.kind);
+    }
+    if (p.hp >= 100 && (p.charge >= 100 || p.fury)) return;
+    const hp = p.hp,
+      charge = p.charge;
+    let golden = false;
+    for (const snack of this.snacks) {
+      if (!canReachBone(this.region, at, p.magnet > 0, snack)) continue;
+      snack.pulled = p.magnet ? { by: p.id, time: this.time } : undefined;
+      if (snack.golden) golden = true;
+      const portions = snack.golden ? 2 : 1;
+      snack.wait = snack.golden ? 40 : 26;
+      this.restocking.push(snack);
+      p.hp = Math.min(100, p.hp + portions * (this.event === 3 ? 24 : 12));
+      this.fuel(p, 11 * portions);
+      if (p.hp >= 100 && (p.charge >= 100 || p.fury)) break;
+    }
+    // A magnet can collect several treats on the same tick. One combined
+    // gain keeps the label legible and avoids stacking identical sounds.
+    if (hp !== p.hp || charge !== p.charge) {
+      const notice = this.notify(
+        "snack",
+        p,
+        undefined,
+        Math.ceil(p.hp) - Math.ceil(hp),
+      );
+      notice.fuel = p.charge - charge;
+      notice.golden = golden;
+    }
+  }
+
+  private notify(
+    kind: Signal,
+    pup: Pup,
+    source?: number,
+    value?: number,
+    contact?: Contact,
+  ) {
+    const { x, y, z } = pup.pos;
+    const event: Notice = { kind, id: pup.id, x, y, z, source, value, contact };
+    this.events.push(event);
+    return event;
+  }
+  private fuel(p: Pup, n: number) {
+    if (p.fury > 0 || p.charge >= 100) return;
+    p.charge = Math.min(100, p.charge + n);
+    if (p.charge === 100) this.notify("ready", p);
+  }
+  private move(p: Pup, input: Command) {
+    const v = p.velocity,
+      at = p.pos;
+    const moving = Math.hypot(input.x, input.z) > 0.1;
+    const grounded = !p.inAir;
+    if (input.dance && grounded && !p.dancing && !p.bite) {
+      p.dancing = step;
+      this.notify("dance", p);
+    } else if (
+      input.dance ||
+      moving ||
+      input.bite ||
+      input.jump ||
+      input.dash ||
+      input.rage
+    )
+      p.dancing = 0;
+    if (input.rage && p.charge >= 100) {
+      p.fury = rageDuration;
+      p.charge = 0;
+      this.notify("rage", p);
+    }
+    if (p.dancing) {
+      const beat = Math.floor(p.dancing / 2);
+      p.dancing += step;
+      if (beat !== Math.floor(p.dancing / 2)) {
+        this.notify("pulse", p);
+        this.fuel(p, this.event === 1 ? 72 : 36);
+        for (const dog of this.pups) {
+          if (
+            dog !== p &&
+            dog.alive &&
+            !dog.descending &&
+            !obstructed(this.region, at, dog.pos) &&
+            !dog.tumble &&
+            distance(at, dog.pos) < 3.15 &&
+            Math.abs(at.y - dog.pos.y) < 1.25
+          )
+            this.hit(p, dog, 8, 4);
+          if (this.done) return;
+        }
+      }
+    }
+    const attack = input.bite && p.cooldown <= 0;
+    let direction = moving ? Math.atan2(input.x, input.z) : p.facing;
+    if (attack) {
+      // Soft lock: moving favors the forward cone, stationary snaps to the closest threat.
+      let nearest = 2.95;
+      for (const other of this.pups) {
+        if (!other.alive || other === p || other.tumble || other.descending)
+          continue;
+        const b = other.pos,
+          d = distance(at, b);
+        if (
+          d > nearest ||
+          other.bubble > 0 ||
+          Math.abs(b.y - at.y) > 0.9 ||
+          obstructed(this.region, at, b)
+        )
+          continue;
+        const angle = Math.atan2(b.x - at.x, b.z - at.z);
+        if (moving && Math.cos(angle - direction) < -0.1) continue;
+        direction = angle;
+        nearest = d;
+      }
+      p.lockedHeading = direction;
+      p.bite = 0.34;
+      p.connected = false;
+      p.jaw = undefined;
+      p.cooldown =
+        (p.id ? 0.89 + this.random() * 0.53 : 0.54) * (p.fury > 0 ? 0.69 : 1);
+      this.notify("bite", p);
+    }
+    const dashing = input.dash && p.dashTimer <= 0;
+    if (dashing && p.bite <= 0.16) p.lockedHeading = direction;
+    const lunge = p.bite > 0.16 || p.dashTimer > dashCooldown - 0.17 || dashing;
+    const delta = (lunge ? p.lockedHeading : direction) - p.facing;
+    const turn = clamp(
+      Math.atan2(Math.sin(delta), Math.cos(delta)),
+      step * (lunge ? 19 : 11),
+    );
+    // Plant the paws during a turnaround. The bite window opens after the pivot.
+    const pivot = p.bite > 0.29 && Math.cos(delta) < 0.6;
+    if (pivot) p.bite = 0.34;
+    p.facing += turn;
+    p.spin = clamp(turn / step, 12);
+    p.body.setRotation(yaw(p.facing), true);
+    let vy = v.y;
+    if (input.jump && grounded && p.jumpTimer <= 0) {
+      p.jumpTimer = 0.67;
+      vy = p.bounce ? 8.6 : 6.7;
+      this.notify("jump", p);
+    }
+    if (dashing) {
+      p.dashTimer = dashCooldown;
+      this.notify("dash", p);
+    }
+    const dash = p.dashTimer > dashCooldown - 0.19;
+    const wet =
+      grounded &&
+      (this.region === 4
+        ? p.floor < 0.085
+        : this.terrain.pools.some((pool) => inside(at, pool)));
+    const speed = dash
+      ? 15
+      : pivot
+        ? 0
+        : p.bite > 0.22
+          ? 8.6
+          : Math.min(1, Math.hypot(input.x, input.z)) *
+            (p.zoom ? 10 : p.fury > 0 ? 8.7 : 6.7) *
+            (wet ? (this.region === 2 ? 1.18 : 0.78) : 1);
+    const k = dash
+      ? 0.7
+      : pivot
+        ? 0.5
+        : p.bump > 0.25
+          ? 0.016
+          : !grounded
+            ? 0.096
+            : wet && this.region === 2
+              ? 0.049
+              : 0.26;
+    const heading = dash ? p.lockedHeading : p.facing;
+    let vx = v.x + (Math.sin(heading) * speed - v.x) * k,
+      vz = v.z + (Math.cos(heading) * speed - v.z) * k;
+    if (
+      grounded &&
+      !p.spring &&
+      this.terrain.pads.some((pad) => inside(at, pad))
+    ) {
+      vy = 9.6;
+      p.spring = 2.35;
+      this.notify("spring", p);
+    }
+    if (at.y < p.floor + 1.6 && !p.bump) {
+      for (const post of this.terrain.posts) {
+        const d = distance(at, post);
+        if (
+          d > post.r + 0.83 ||
+          vx * (at.x - post.x) + vz * (at.z - post.z) > -0.2
+        )
+          continue;
+        vx = ((at.x - post.x) / (d || 1)) * 8;
+        vz = ((at.z - post.z) / (d || 1)) * 8;
+        vy = 3.55;
+        p.bump = 0.48;
+        p.dancing = 0;
+        this.notify("bump", p);
+        break;
+      }
+    }
+    // Slow the outward component before a sprint can escape the heightfield.
+    const radius = Math.hypot(at.x, at.z);
+    if (radius > this.size + 0.55) {
+      const inward = Math.min(6, (radius - this.size - 0.55) * 3.1);
+      const correction = Math.max(0, (at.x * vx + at.z * vz) / radius + inward);
+      vx -= (at.x * correction) / radius;
+      vz -= (at.z * correction) / radius;
+    }
+    if (grounded && vy < 4.9 && !p.jumpTimer) {
+      const base = p.floor;
+      const next = below(
+        this.region,
+        at.x + vx * 0.048,
+        at.z + vz * 0.048,
+        at.y,
+      );
+      if (Math.abs(next - base) < 0.42) vy = (next - base) / 0.048;
+    }
+    p.body.setLinvel({ x: vx, y: vy, z: vz }, true);
+  }
+
+  private strike(p: Pup) {
+    const a = p.pos,
+      fx = Math.sin(p.facing),
+      fz = Math.cos(p.facing);
+    const now = teeth(a, p.facing, p.bite / 0.34);
+    const previous = p.jaw ?? now;
+    p.jaw = now;
+    const dashing = p.dashTimer > dashCooldown - 0.39;
+    for (const dog of this.pups) {
+      if (
+        dog === p ||
+        !dog.alive ||
+        dog.descending ||
+        dog.tumble ||
+        dog.invulnerable > 0
+      )
+        continue;
+      const b = dog.pos,
+        dx = b.x - a.x,
+        dz = b.z - a.z;
+      if (
+        dog.bubble ||
+        Math.abs(b.y - a.y) > 0.92 ||
+        dx * dx + dz * dz > 6.25 ||
+        fx * dx + fz * dz < 0.17 ||
+        obstructed(this.region, a, b)
+      )
+        continue;
+      const contact = biteContact(previous, now, b, dog.facing, p.fury > 0);
+      if (!contact) continue;
+      p.connected = true;
+      p.combo = this.time - p.lastHit < 3 ? p.combo + 1 : 1;
+      p.lastHit = this.time;
+      const heavy = dashing || p.combo % 3 === 0 || p.fury > 0;
+      const base = p.id ? (dog.id ? 17 : 15) : 25;
+      this.hit(
+        p,
+        dog,
+        Math.round(
+          (base + (heavy ? (p.id ? 6 : 12) : 0)) * (p.power ? 1.35 : 1),
+        ),
+        heavy ? 10 : 4.7,
+        contact,
+      );
+      this.fuel(p, 23);
+      if (this.done || !p.fury) break;
+    }
+    for (const ball of this.balls) {
+      const b = ball.body.translation();
+      if (
+        Math.abs(b.y - a.y) > 1.3 ||
+        Math.hypot(b.x - a.x - fx, b.z - a.z - fz) > 1.03 ||
+        obstructed(this.region, a, b)
+      )
+        continue;
+      ball.kicker = p.id;
+      ball.flight = 1.25;
+      ball.body.setLinvel({ x: fx * 18, y: 3.3, z: fz * 18 }, true);
+      ball.body.setAngvel({ x: fz * 12, y: 4, z: -fx * 12 }, true);
+      this.notify("kick", p);
+      p.connected = true;
+    }
+  }
+  private hit(
+    source: Pup,
+    p: Pup,
+    value: number,
+    power: number,
+    contact?: Contact,
+  ) {
+    if (p.invulnerable > 0 || p.bubble > 0) return;
+    const a = source.pos,
+      b = p.pos,
+      d = distance(a, b) || 1;
+    const damage = p.fury > 0 ? Math.round(value * 0.6) : value;
+    p.hp = Math.max(0, p.hp - damage);
+    p.lastAttacker = source.id;
+    p.lastHurt = this.time;
+    this.fuel(p, 12);
+    p.dancing = p.bite = p.spin = 0;
+    p.dashTimer = Math.min(p.dashTimer, dashCooldown - 0.39);
+    const strength = p.hp === 0 ? 11 : p.fury > 0 ? power * 0.6 : power;
+    p.tumble = new Tumble(
+      this.world,
+      p.body,
+      p.facing,
+      (b.x - a.x) / d,
+      (b.z - a.z) / d,
+      strength,
+      p.hp === 0 ? 2.2 : strength > 6 ? 1.05 : 0.7,
+      this.region,
+      contact,
+    );
+    this.notify(power > 6 ? "bonk" : "hit", p, source.id, damage, contact);
+    if (p.hp === 0) this.eliminate(p);
+  }
+
+  private eliminate(p: Pup) {
+    p.place = this.alive--;
+    p.death = this.time;
+    p.hp = 0;
+    const source = this.time - p.lastHurt < 4 ? p.lastAttacker : -1;
+    if (source >= 0) {
+      const killer = this.pups[source];
+      killer.kos++;
+      if (killer.alive) {
+        killer.hp = Math.min(100, killer.hp + 12);
+        this.fuel(killer, 18);
+      }
+    }
+    if (p.tumble) p.tumble.extend(1.8);
+    else
+      p.tumble = new Tumble(
+        this.world,
+        p.body,
+        p.facing,
+        0,
+        1,
+        5,
+        1.8,
+        this.region,
+      );
+    this.notify("out", p, source);
+    if (this.alive === 2 && !this.final) {
+      this.final = true;
+      this.notify("final", this.player);
+    }
+    if (this.alive === 1) this.done = true;
+  }
+
+  private tickPup(p: Pup) {
+    p.zoom = Math.max(0, p.zoom - step);
+    p.bubble = Math.max(0, p.bubble - step);
+    p.magnet = Math.max(0, p.magnet - step);
+    p.power = Math.max(0, p.power - step);
+    p.bounce = Math.max(0, p.bounce - step);
+    if (p.broth > 0) {
+      if (
+        p.alive &&
+        this.time - p.lastHurt >= 2 &&
+        this.time - p.lastHit >= 2 &&
+        Math.hypot(p.pos.x, p.pos.z) < this.radius
+      )
+        p.hp = Math.min(100, p.hp + 3 * step);
+      p.broth = Math.max(0, p.broth - step);
+    }
+    p.bump = Math.max(0, p.bump - step);
+    p.spring = Math.max(0, p.spring - step);
+    p.bite = Math.max(0, p.bite - step);
+    p.cooldown = Math.max(0, p.cooldown - step);
+    p.invulnerable = Math.max(0, p.invulnerable - step);
+    p.dashTimer = Math.max(
+      0,
+      p.dashTimer -
+        step *
+          (p.dashTimer >= 2
+            ? 1
+            : (this.region === 3 ? 2 : 1) * (p.bounce ? 2 : 1)),
+    );
+    p.jumpTimer = Math.max(0, p.jumpTimer - step);
+    p.fury = Math.max(0, p.fury - step);
+    if (p.tumble) {
+      if (p.tumble.update()) {
+        p.tumble = undefined;
+        p.invulnerable = p.id ? 0.48 : 0.76;
+        if (!p.alive) p.body.setEnabled(false);
+      }
+    }
+  }
+  // With no input, all 16 seats use the same AI (useful for simulation tests).
+  advance(input?: Command) {
+    if (this.done) return;
+    if (this.flight?.active) {
+      this.flight.update(this, input);
+      if (!this.flight.grounded) return;
+    }
+    this.time += step;
+    this.surprises();
+    if (!this.storm && this.time >= this.delay) {
+      this.storm = true;
+      this.notify("storm", this.player);
+    }
+    for (const p of this.pups) {
+      this.tickPup(p);
+      if (!p.alive || p.descending) continue;
+      if (Math.hypot(p.pos.x, p.pos.z) > this.radius || this.radius === 0) {
+        p.hp -= step * (this.radius > 6 ? 9 : this.radius > 0 ? 17 : 60);
+        if (p.hp <= 0) {
+          this.eliminate(p);
+          if (this.done) break;
+          continue;
+        }
+      }
+      if (p.tumble) continue;
+      if (p.id === 0 && input) p.input = input;
+      else if ((p.brain -= step) <= 0) {
+        p.input = decide(this, p);
+        p.brain = 0.115 + this.random() * 0.095;
+      } else if (p.input.dance) p.input = still;
+      this.move(p, p.input);
+      if (this.done) break;
+      if (p.bite > 0.08 && p.bite <= 0.24 && !p.connected) this.strike(p);
+      if (this.done) break;
+      this.gather(p);
+    }
+    for (const ball of this.balls) {
+      const b = ball.body.translation(),
+        v = ball.body.linvel();
+      if (Math.hypot(b.x, b.z) > this.size + 2)
+        ball.body.setLinvel({ x: -b.x * 0.35, y: 3, z: -b.z * 0.35 }, true);
+      if (ball.flight <= 0 || this.done) continue;
+      ball.flight -= step;
+      for (const p of this.pups) {
+        if (
+          p.tumble ||
+          !p.alive ||
+          p.descending ||
+          p.id === ball.kicker ||
+          p.invulnerable > 0 ||
+          obstructed(this.region, b, p.pos)
+        )
+          continue;
+        if (ball.kicker === -1) {
+          if (
+            distance(p.pos, b) < 1.12 &&
+            Math.abs(p.pos.y - b.y) < 1.4 &&
+            v.y < -4 &&
+            !p.bubble
+          ) {
+            p.tumble = new Tumble(
+              this.world,
+              p.body,
+              p.facing,
+              Math.sin(p.facing),
+              Math.cos(p.facing),
+              3.7,
+              0.74,
+              this.region,
+            );
+            p.bite = p.dancing = 0;
+            this.notify("bump", p);
+            ball.flight = 0;
+            break;
+          }
+          continue;
+        }
+        if (
+          distance(p.pos, b) < 1.165 &&
+          Math.abs(p.pos.y - b.y) < 0.98 &&
+          Math.hypot(v.x, v.z) > 6
+        ) {
+          this.hit(this.pups[ball.kicker], p, 16, 7);
+          ball.flight = 0;
+          break;
+        }
+      }
+    }
+    this.world.step();
+  }
+  settle() {
+    for (const p of this.pups) {
+      this.tickPup(p);
+      if (!p.alive || p.tumble) continue;
+      const v = p.velocity;
+      p.spin *= 0.8;
+      if (p.dancing) p.dancing += step;
+      p.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true);
+    }
+    this.world.step();
+  }
+  dispose() {
+    this.world.free();
+  }
+}

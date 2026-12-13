@@ -1,4 +1,5 @@
 import * as T from "three";
+import { panoramaGLSL } from "./panorama";
 import { elevationGLSL } from "./ground";
 import type { Patch } from "./regions";
 
@@ -47,6 +48,7 @@ const common = `
 `;
 
 const tide = `
+  ${panoramaGLSL}
   uniform sampler2D sky;
   vec3 water(vec2 p,vec3 eye,vec3 up,float shore,float shadow){
     vec2 wave=vec2(.045*sin(14.*p.x+time*2.),.045*cos(7.*p.y-time*3.));
@@ -59,7 +61,7 @@ const tide = `
     float fresnel=.022+.63*pow(1.-ndv,4.);
     vec3 reflected=reflect(-eye,normal);
     vec2 cloudUv=vec2(.712+atan(reflected.x,-reflected.z)*.15915494,.04+.91*max(reflected.y,0.));
-    vec3 clouds=texture2D(sky,cloudUv).rgb;
+    vec3 clouds=samplePanorama(sky,cloudUv,0.);
     vec3 skyLight=mix(vec3(.29,.69,.95),clouds*vec3(.83,1.19,1.5),smoothstep(.0,.33,reflected.y));
 
     float depth=(.39+.34*noiseAt(.59*p))*smoothstep(.018,.73,shore);

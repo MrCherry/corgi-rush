@@ -1,4 +1,5 @@
 import { paintPaths } from "./valley/paths";
+import { panoramaGLSL } from "./panorama";
 import * as T from "three";
 import { elevationAt, elevationGLSL } from "./ground";
 import {
@@ -35,6 +36,7 @@ function sunset(scene: T.Scene, loader: T.TextureLoader) {
       }
     `,
       fragmentShader: `
+      ${panoramaGLSL}
       varying vec3 ray;
       uniform sampler2D sky;
       uniform float clock;
@@ -43,7 +45,7 @@ function sunset(scene: T.Scene, loader: T.TextureLoader) {
         float az=atan(d.x,-d.z);
         float h=asin(clamp(d.y,-1.,1.));
         vec2 st=vec2(.644+.15915494*az+.003*sin(clock*.018),max(.01,atan(1.81*d.y,length(d.xz))*.63661977));
-        vec3 clouds=texture2D(sky,st).rgb;
+        vec3 clouds=samplePanorama(sky,st,0.);
         float falloff=1.-smoothstep(-.012,.35,h);
         vec3 color=clouds*mix(vec3(.76,.91,1.31),vec3(1.36,.71,.72),falloff);
         color+=vec3(.27,.076,.044)*falloff;

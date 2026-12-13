@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { panoramaGLSL } from "../panorama";
 
 // Tile a spectrum of short, wind-aligned waves. Integer frequencies keep the
 // phase and its derivatives continuous at the borders. Red and green hold
@@ -52,14 +53,15 @@ function ripples() {
 }
 
 const air = `
+  ${panoramaGLSL}
   uniform sampler2D beachSky, cumulus;
   uniform vec3 sun;
   uniform float time;
   vec3 horizon(vec3 d, float blur){
     float angle=atan(d.x,-d.z)*.15915494;
     float altitude=atan(max(0.,d.y),length(d.xz))*.63661977;
-    vec3 coast=texture2D(beachSky,vec2(angle+.153,clamp(.015+altitude*.985,.012,.999)),blur).rgb;
-    vec3 clouds=texture2D(cumulus,vec2(angle+.153+sin(.009*time)*.016,clamp(.032+altitude*1.14,.015,.999)),blur).rgb;
+    vec3 coast=samplePanorama(beachSky,vec2(angle+.153,clamp(.015+altitude*.985,.012,.999)),blur);
+    vec3 clouds=samplePanorama(cumulus,vec2(angle+.153+sin(.009*time)*.016,clamp(.032+altitude*1.14,.015,.999)),blur);
     float sunlight=max(0.,dot(d,sun));
     float white=smoothstep(.15,.55,clouds.r);
     clouds=mix(clouds*vec3(.34,1.08,1.47),clouds*vec3(1.09,1.065,1.05),white);

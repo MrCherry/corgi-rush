@@ -1,4 +1,5 @@
 import * as T from "three";
+import { panoramaGLSL } from "../panorama";
 
 // Two broken ridgelines beyond the village frame the northern lights. The
 // steeper faces expose bare stone, with thinner snow on the vertical flutes.
@@ -121,6 +122,7 @@ export function winterSky(
       }
     `,
       fragmentShader: `
+      ${panoramaGLSL}
       varying vec3 ray;
       uniform sampler2D stars;
       uniform float time;
@@ -136,7 +138,7 @@ export function winterSky(
         vec3 d=normalize(ray);
         float az=atan(d.x,-d.z);
         float el=asin(clamp(d.y,-1.,1.));
-        vec3 photo=texture2D(stars, vec2(.725+az*.15915494,.767+el*.143)).rgb;
+        vec3 photo=samplePanorama(stars,vec2(.725+az*.15915494,.767+el*.143),0.);
         float glimmer=smoothstep(.34,.85,photo.r);
         vec3 color=mix(vec3(.073,.135,.32),vec3(.004,.009,.057),smoothstep(.0,.23,el));
         color+=photo*vec3(.025,.055,.12)+glimmer*vec3(.83,.94,1.);

@@ -1,4 +1,5 @@
 import { paintPaths } from "./valley/paths";
+import { panoramaGLSL } from "./panorama";
 import * as T from "three";
 import { elevationAt } from "./ground";
 import { Batch, point, TAU } from "./valley/geometry";
@@ -32,13 +33,14 @@ function sunset(scene: T.Scene, loader: T.TextureLoader, radius: number) {
       gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*ray,1.)).xyww;
     }`,
       fragmentShader: `
+    ${panoramaGLSL}
     varying vec3 ray;
     uniform sampler2D sky;
     void main(){
       vec3 d=normalize(ray);
       float a=atan(d.x,-d.z);
       vec2 uv=vec2(.5+(a+.72*sin(a))*.15915494,.465+atan(d.y*2.7,length(d.xz))*.31830989);
-      vec3 rgb=texture2D(sky,uv).rgb;
+      vec3 rgb=samplePanorama(sky,uv,0.);
       float hot=smoothstep(.71,.99,rgb.r);
       rgb*=1.17+hot*.8;
       rgb+=vec3(3.,1.7,.58)*exp(-length((uv-vec2(.145,.535))*vec2(2.,1.))*52.);

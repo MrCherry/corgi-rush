@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { panoramaGLSL } from "../panorama";
 
 export function makeSky(scene: THREE.Scene, loader: THREE.TextureLoader) {
   const read = (name: string, srgb = false) => {
@@ -28,6 +29,7 @@ export function makeSky(scene: THREE.Scene, loader: THREE.TextureLoader) {
         gl_Position=clip.xyww;
       }`,
       fragmentShader: `
+      ${panoramaGLSL}
       varying vec3 ray;
       uniform sampler2D space,day,night,clouds;
       uniform float time;
@@ -48,7 +50,7 @@ export function makeSky(scene: THREE.Scene, loader: THREE.TextureLoader) {
       void main(){
         vec3 d=normalize(ray);
         vec2 uv=vec2(atan(d.x,-d.z)*.15915494,asin(d.y)*.31830989);
-        vec3 dust=texture2D(space,vec2(uv.x+.48,.53+uv.y)).rgb;
+        vec3 dust=samplePanorama(space,vec2(uv.x+.48,.53+uv.y),0.);
         vec3 col=vec3(.004,.006,.026)+dust*vec3(.56,.62,1.12)+stars(uv*vec2(783.,391.));
         col+=vec3(.04,.012,.14)*exp(-12.*abs(d.y-.04-.14*sin(d.x*3.)));
         // Shade an orthographic sphere in sky space so walking around the base

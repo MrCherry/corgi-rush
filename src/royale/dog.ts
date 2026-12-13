@@ -1,7 +1,7 @@
 import { markings } from "./coats.ts";
 import { tailMotion } from "./tail.ts";
 import { expression } from "./expression.ts";
-import { teeth } from "./fangs.ts";
+import { teeth, biteDuration, biteRecovery } from "./fangs.ts";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -847,7 +847,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
     const idle = (1 - run) * (1 - groove) * alive;
     // Load the hindquarters before the shoulders drive forward. A long
     // pivot holds bite at one, so the launch cannot play during the turn.
-    const biteTime = (1 - bite) * 0.34;
+    const biteTime = (1 - bite) * biteDuration;
     const windup =
       smoothstep(biteTime, 0, 0.043) * (1 - smoothstep(biteTime, 0.043, 0.1));
     const drive =
@@ -855,18 +855,33 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       (1 - smoothstep(biteTime, 0.215, 0.335));
     const sweepDown =
       smoothstep(biteTime, 0.108, 0.238) *
-      (1 - smoothstep(biteTime, 0.242, 0.34));
+      (1 - smoothstep(biteTime, 0.242, biteDuration));
     const snap =
       smoothstep(biteTime, 0, 0.076) *
-      (1 - smoothstep(biteTime, 0.246, 0.34)) *
+      (1 - smoothstep(biteTime, 0.246, biteDuration)) *
       alive;
     const aim =
-      smoothstep(biteTime, 0.035, 0.1) * (1 - smoothstep(biteTime, 0.26, 0.34));
+      smoothstep(biteTime, 0.035, 0.1) *
+      (1 - smoothstep(biteTime, biteDuration - biteRecovery, biteDuration));
+    // On a miss the teeth still meet at the end of the contact window.
+    // Keep a short squeeze before releasing the shoulders and jaw.
     const contactAge = state.biteContact ?? Infinity;
     const clampDown =
-      smoothstep(contactAge, 0, 0.047) *
-      (1 - smoothstep(contactAge, 0.051, 0.157)) *
-      snap;
+      max(
+        smoothstep(biteTime, 0.202, 0.256),
+        smoothstep(contactAge, 0, 0.047) *
+          (1 - smoothstep(contactAge, 0.051, 0.157)),
+      ) *
+      (1 - smoothstep(biteTime, 0.277, 0.33)) *
+      alive;
+    const bound = drive * (1 - flying) * (1 - groove) * alive;
+    // Follow through on the dog's leading side. Keep the muzzle centred
+    // while the upper canines can still register a glancing contact.
+    const pull =
+      smoothstep(biteTime, 0.25, 0.294) *
+      (1 - smoothstep(biteTime, 0.294, biteDuration)) *
+      alive;
+    const twistBite = lead * pull;
     const hurtAge = state.hit?.age ?? Infinity;
     const flinch =
       smoothstep(hurtAge, 0, 0.026) * (1 - smoothstep(hurtAge, 0.034, 0.14));
@@ -953,15 +968,18 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       bounce +
       0.139 * hop -
       0.043 * dip -
-      0.057 * windup -
-      0.036 * sweepDown +
+      0.133 * windup +
+      0.017 * bound -
+      0.078 * sweepDown +
+      0.043 * pull +
       0.022 * flinch;
     body.position.set(
       (0.023 * walk + 0.009) * gait * run * swayScale +
         balance +
         sway +
         0.031 * bank +
-        0.024 * lead * windup +
+        0.048 * lead * windup +
+        0.039 * twistBite +
         0.048 * sideHit,
       lift,
       -0.475 * (1 - cos(stand)) -
@@ -969,9 +987,10 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.018 * listen +
         0.009 * fast * run * sin(gallop) -
         0.027 * acceleration +
-        0.091 * drive +
+        0.124 * drive +
         0.032 * sweepDown -
-        0.06 * windup +
+        0.101 * windup -
+        0.084 * pull +
         0.046 * forwardHit +
         0.028 * bow -
         0.052 * coil,
@@ -985,8 +1004,10 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         chestPitch +
         0.026 * listen -
         0.032 * posture +
-        0.129 * sweepDown -
-        0.049 * windup +
+        0.171 * sweepDown -
+        0.019 * bound +
+        0.041 * windup -
+        0.043 * pull +
         0.071 * forwardHit,
       0.03 * run * gait * swayScale +
         0.77 * balance +
@@ -995,14 +1016,17 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.093 * wave -
         0.115 * shimmy -
         0.071 * twist +
-        0.098 * sideHit,
+        0.098 * sideHit +
+        0.117 * twistBite,
       -0.123 * bank +
         0.021 * run * gait * swayScale -
         0.93 * balance +
         0.118 * prance +
         0.062 * wave -
         0.088 * shimmy -
-        0.042 * lead * windup -
+        0.105 * lead * windup +
+        0.067 * lead * bound -
+        0.107 * twistBite -
         0.15 * sideHit,
     );
     hip.rotation.set(
@@ -1012,21 +1036,24 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.081 * upright +
         0.083 * launch -
         0.048 * catchFront +
-        0.128 * windup -
-        0.081 * drive,
+        0.183 * windup -
+        0.132 * drive,
       -0.059 * run * gait * swayScale -
         1.14 * balance -
         0.116 * bank +
         0.245 * shimmy -
         0.11 * prance -
-        0.076 * wave,
+        0.076 * wave -
+        0.112 * lead * bound -
+        0.167 * twistBite,
       -0.067 * shimmy + 0.069 * prance + 0.49 * balance,
     );
     const peek = idle * (1 - snarl) * smoothstep(sin(t * 1.44), 0.18, 0.87);
     head.position.copy(rest.head);
     head.position.z +=
       0.071 * drive -
-      0.046 * windup +
+      0.08 * windup -
+      0.04 * pull +
       0.047 * forwardHit +
       0.019 * (snarl - snap) +
       0.026 * upright +
@@ -1039,7 +1066,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       0.015 * posture -
       0.009 * bobbing +
       0.017 * support -
-      0.035 * snarl +
+      0.035 * snarl -
+      0.04 * windup +
       0.024 * upright -
       0.061 * run -
       0.076 * bow +
@@ -1051,10 +1079,11 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.06 * land -
         0.038 * nod +
         0.085 * snarl -
-        0.158 * windup -
-        0.217 * drive +
+        0.112 * windup -
+        0.221 * drive +
         0.324 * sweepDown +
-        0.049 * clampDown -
+        0.087 * clampDown -
+        0.061 * pull -
         0.153 * flinch -
         0.023 * idle +
         0.028 * run -
@@ -1080,7 +1109,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.22 * tip +
         0.173 * shimmy -
         0.017 * run * gait * (1 + 0.68 * spring) +
-        lead * (0.083 * windup - 0.066 * drive + 0.121 * clampDown) -
+        lead * (0.138 * windup - 0.132 * drive + 0.094 * clampDown) -
+        0.117 * twistBite -
         0.143 * sideHit,
     );
     // Load the back legs, lift the forequarters and unfold from the hip.
@@ -1132,7 +1162,11 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // Place the midpoint of the GLB's two upper canine tips on their arc.
       // Solve through the chest so a gallop or bank cannot lower the bite.
       const [tooth] = teeth(jawOrigin, 0, bite);
-      head.rotation.y *= 1 - 0.88 * aim;
+      // Lead with one corner of the mouth, then square up as the teeth meet.
+      head.rotation.y =
+        head.rotation.y * (1 - 0.88 * aim) -
+        lead * 0.17 * drive * (1 - clampDown) * idle +
+        0.21 * twistBite;
       inv.copy(body.quaternion).invert();
       p.set(0, tooth.y, tooth.z).sub(body.position).applyQuaternion(inv);
       reach.set(0, -0.1422, 0.2161).applyQuaternion(head.quaternion);
@@ -1214,11 +1248,30 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       let y = 0.094 + swingLift * knee + (0.16 + 0.017 * f) * hop;
       z += 0.05 * f * hop;
       x += s * (0.016 * knee + 0.019 * flying);
+      // Take one bounding stride even when biting from a standstill.
+      // Fold the wrist first, reach ahead and catch the chest on the
+      // leading paw a fraction before its partner. The hips stay loaded.
+      const stepTime = biteTime + (leading ? 0.008 : -0.008);
+      const pawLift =
+        f === 1
+          ? smoothstep(stepTime, 0.048, 0.117) *
+            (1 - smoothstep(stepTime, 0.134, 0.235)) *
+            (1 - flying) *
+            (1 - groove) *
+            alive
+          : 0;
       if (f === 1) {
-        // A swinging forepaw reaches for the landing. Planted feet stay
-        // constrained and the shoulders glide above them during the snap.
-        z += (0.084 * drive - 0.043 * windup) * knee;
-        y += 0.055 * drive * knee;
+        const reachAhead = smoothstep(stepTime, 0.087, 0.165);
+        x += s * 0.046 * pawLift;
+        z = lerp(z, footZ - 0.036 + 0.476 * reachAhead, pawLift);
+        y = lerp(y, 0.295 - 0.039 * reachAhead, pawLift);
+        // A running dog lands below its shifted shoulders. Avoid sending a
+        // wrist all the way back to the trailing end of the interrupted gait.
+        const catchStep =
+          smoothstep(stepTime, 0.146, 0.193) *
+          (1 - smoothstep(stepTime, 0.246, 0.319)) *
+          run;
+        z += max(0, footZ - 0.091 - z) * catchStep;
         z += flying * (0.045 + 0.15 * descent - 0.043 * launch);
         y += flying * (0.15 - 0.123 * descent + 0.028 * launch);
         if (s === 1) {
@@ -1296,7 +1349,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // Keep the contact fixed in world coordinates throughout stance.
       // Let the foot return to its regular stride after toe-off.
       const anchor = leg.anchor;
-      const lock = run > 0.09 && jump < 0.16 && groove < 0.04;
+      const lock = run > 0.09 && jump < 0.16 && groove < 0.04 && pawLift < 0.01;
       if (leg.planted) {
         anchor.applyQuaternion(frameChange).sub(delta);
         leg.drift.copy(anchor).sub(p);
@@ -1393,7 +1446,11 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       local.multiply(q.setFromAxisAngle(yawAxis, leg.heading + pivotAngle));
       // Toe-off lags the intended swing while the planted foot releases.
       // Limit the roll by the actual clearance of the 0.162 long forefoot.
-      const roll = knee * (0.233 + 0.51 * direction);
+      const roll = lerp(
+        knee * (0.233 + 0.51 * direction),
+        0.56 - 0.78 * smoothstep(stepTime, 0.081, 0.164),
+        pawLift,
+      );
       const maxRoll = max(0, anchor.y - leg.elevation - 0.094) / 0.162;
       const padRoll =
         0.5 * (roll + maxRoll - Math.hypot(roll - maxRoll, 0.066 * knee));
@@ -1492,13 +1549,13 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       run,
       fast,
       gait,
-      bank,
+      bank: bank + lead * (0.96 * bound - 0.55 * windup - 0.89 * pull),
       groove,
       beat,
       shimmy,
       upright,
       flying,
-      launch: launch + thrust,
+      launch: launch + thrust + 0.86 * bound,
       landing: max(land, catchRear),
       snarl,
       limp,

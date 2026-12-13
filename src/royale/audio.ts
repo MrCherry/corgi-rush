@@ -1,3 +1,4 @@
+import { contactClose } from "./fangs";
 import type { Notice } from "./match";
 import {
   attackTakes,
@@ -18,6 +19,7 @@ type Cue =
   | "go"
   | "jump"
   | "bite"
+  | "snap"
   | "hit"
   | "bonk"
   | "dance"
@@ -39,7 +41,7 @@ type Cue =
   | "pulse";
 type Clip = keyof typeof clips;
 type Span = readonly [number, number];
-type Channel = "music" | "effects" | "voice" | "room" | "dogs";
+type Channel = "music" | "effects" | "voice" | "room" | "dogs" | "air";
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 const pick = (...options: Clip[]) =>
@@ -82,10 +84,14 @@ function setup() {
 
   const music = channel(ctx, master, 0);
   const soundtrack = channel(ctx, music, 1);
-  const mood = channel(ctx, soundtrack, 1);
+  // Separate gain stages leave the announcer duck, indoor mix and user
+  // sliders independent of the momentary dip under a close bite.
+  const biteBed = channel(ctx, soundtrack, 1);
+  const mood = channel(ctx, biteBed, 1);
   const score = new Score(ctx, mood);
   const voice = channel(ctx, master, 0);
   const effects = channel(ctx, master, 0);
+  const air = channel(ctx, effects, 1);
   const room = channel(ctx, master, 0);
   const dogs = channel(ctx, master, 0);
   // A pair of quiet, damped early reflections grounds nearby sounds inside
@@ -133,7 +139,9 @@ function setup() {
     walls,
     mood,
     soundtrack,
-    wind: channel(ctx, effects, 0),
+    biteBed,
+    air,
+    wind: channel(ctx, air, 0),
   };
 }
 
@@ -147,6 +155,8 @@ export class Soundtrack {
   private bites = new Rotation<keyof typeof dogs>();
   private reactions = new Rotation<(typeof hurtTakes)[number]>();
   private combat = new Set<AudioBufferSourceNode>();
+  private biteHold = 0;
+  private lastGrip = -1;
   private hiss?: AudioBuffer;
   private booth?: AudioBuffer;
   private voices = new Commentary();
@@ -255,6 +265,22 @@ export class Soundtrack {
     ease(soundtrack, 1, 0.1);
   }
 
+  private duckForBite(gain: number) {
+    if (!this.graph || gain < 0.46) return;
+    const { ctx, biteBed, air } = this.graph;
+    const now = ctx.currentTime;
+    const direct = gain >= 0.8;
+    // A quieter exchange cannot release the player's dip early.
+    if (!direct && now < this.biteHold) return;
+    this.biteHold = now + (direct ? 0.16 : 0.105);
+    for (const bus of [biteBed, air]) {
+      const level = bus.gain;
+      level.cancelScheduledValues(now);
+      level.setTargetAtTime(direct ? 0.58 : 0.81, now, 0.014);
+      level.setTargetAtTime(1, this.biteHold, 0.091);
+    }
+  }
+
   private silence(allowLastBite = false) {
     if (!this.graph) return;
     const now = this.graph.ctx.currentTime;
@@ -267,6 +293,12 @@ export class Soundtrack {
       source.stop(now + 0.04);
     }
     this.releaseMusic();
+    this.biteHold = 0;
+    this.lastGrip = -1;
+    for (const bus of [this.graph.biteBed, this.graph.air]) {
+      bus.gain.cancelScheduledValues(now);
+      ease(bus, 1, 0.05);
+    }
     this.barkAfter = 0;
     this.last.clear();
     this.wet = false;
@@ -362,7 +394,7 @@ export class Soundtrack {
     delay: number,
     bus: Channel,
     muffled = false,
-    combat?: BiteVoice,
+    combat?: BiteVoice | "jaw" | "rush" | "snap",
   ) {
     if (!this.graph || !buffer || level <= 0.003) return;
     const g = this.graph;
@@ -381,6 +413,11 @@ export class Soundtrack {
       );
     }
     const stage = channel(ctx, g[bus], level);
+    if (combat === "rush") stage.gain.setTargetAtTime(0, start + 0.032, 0.002);
+    if (combat === "snap") {
+      stage.gain.value = 0;
+      stage.gain.setTargetAtTime(level, start, 0.001);
+    }
     let last: AudioNode = source;
     if (muffled) {
       const filter = ctx.createBiquadFilter();
@@ -410,8 +447,19 @@ export class Soundtrack {
     delay = 0,
     bus: Channel = "effects",
     muffled = false,
+    jaw = false,
   ) {
-    this.emit(this.clips, clips[id], gain, pan, rate, delay, bus, muffled);
+    this.emit(
+      this.clips,
+      clips[id],
+      gain,
+      pan,
+      rate,
+      delay,
+      bus,
+      muffled,
+      jaw ? "jaw" : undefined,
+    );
   }
 
   private dog(
@@ -450,10 +498,10 @@ export class Soundtrack {
     this.emit(
       voice,
       span,
-      (hurt ? 0.48 : 0.59) * gain,
+      gain,
       pan,
       rate,
-      0,
+      hurt ? 0.044 : 0,
       "dogs",
       muffled,
       role,
@@ -518,18 +566,33 @@ export class Soundtrack {
     if (this.scene === "pause" && cue !== "click" && cue !== "hover") return;
     const now = this.graph.ctx.currentTime;
     const wound = (cue === "hit" || cue === "bonk") && !!event?.contact;
-    if (cue === "bite" || wound || cue === "catHit") {
+    const jaw = cue === "bite" || cue === "snap" || wound;
+    if (jaw || cue === "catHit") {
       // Cooldowns are already per dog in the match. Preserve simultaneous
       // attacks at their own stereo positions and trim only the crowd.
-      if (gain < 0.8)
-        gain *= Math.max(0.45, 1 / Math.sqrt(1 + this.combat.size));
-      this.biteVoice(
-        cue === "bite" ? "attack" : "hurt",
-        event?.id ?? 0,
-        clamp(gain),
-        pan,
-        muffled,
-      );
+      if (
+        jaw &&
+        !muffled &&
+        ((this.clips && this.levels.effects) ||
+          (cue !== "snap" && this.kennel && this.levels.dogs))
+      )
+        this.duckForBite(gain);
+      // A lunge starts two layers. Each additional bot recedes as other
+      // layers overlap, including when dog voices are disabled.
+      if (gain < 0.8) gain *= 0.94 / Math.sqrt(1 + this.combat.size * 0.72);
+      else if (wound && event?.id) {
+        // A rage bite can catch several victims on the same frame.
+        if (now - this.lastGrip < 0.075) gain *= 0.38;
+        this.lastGrip = now;
+      }
+      if (cue !== "snap")
+        this.biteVoice(
+          cue === "bite" ? "attack" : "hurt",
+          event?.id ?? 0,
+          clamp(gain) * (cue === "bite" ? 1.18 : wound ? 0.93 : 0.48),
+          pan,
+          muffled,
+        );
     } else {
       const previous = this.last.get(cue);
       const interval = (separation[cue] ?? 0.072) * (gain < 0.6 ? 1.9 : 1);
@@ -541,8 +604,19 @@ export class Soundtrack {
         return;
       this.last.set(cue, { time: now, level: gain });
     }
-    const fx = (id: Clip, level: number, rate = 1, delay = 0) =>
-      this.sample(id, level * clamp(gain), pan, rate, delay, "room", muffled);
+    const fx = (id: Clip, level: number, rate = 1, delay = 0) => {
+      if (this.levels.effects)
+        this.sample(
+          id,
+          level * clamp(gain),
+          pan,
+          rate,
+          delay,
+          "room",
+          muffled,
+          jaw,
+        );
+    };
     const close = gain >= 0.8;
     const vocal = (kind: keyof typeof barks, level: number, delay = 0) =>
       this.dog(kind, level * clamp(gain), pan, delay, muffled);
@@ -586,20 +660,64 @@ export class Soundtrack {
         fx("dash", 0.36, roll(0.9, 1.08));
         break;
       case "bite":
-        fx("bite", roll(0.235, 0.28), roll(0.94, 1.08));
+        // Split the gust from the jaw (51 ms into this take). Only the
+        // animation knows how long the dog will pivot before closing.
+        if (this.levels.effects)
+          this.emit(
+            this.clips,
+            [clips.bite[0], 0.049],
+            0.54 * gain,
+            pan,
+            1,
+            0,
+            "room",
+            muffled,
+            "rush",
+          );
+        break;
+      case "snap":
+        fx("tick", 0.3, roll(2.85, 3.35));
+        if (this.levels.effects)
+          this.emit(
+            this.clips,
+            [clips.bite[0] + 0.046, clips.bite[1] - 0.046],
+            roll(0.46, 0.525) * gain,
+            pan,
+            roll(0.94, 1.08),
+            0,
+            "room",
+            muffled,
+            "snap",
+          );
         break;
       case "bark":
         vocal("play", 0.46);
         break;
       case "hit":
       case "bonk":
-        fx(
-          cue === "hit" ? "impact" : "bonk",
-          wound ? roll(0.27, 0.34) : roll(0.39, 0.5),
-          roll(0.87, 1.14),
-        );
-        if (wound) fx(pick("chomp0", "chomp1"), 0.15, roll(0.97, 1.14), 0.025);
-        else if (Math.random() < 0.2) vocal("alert", 0.37, 0.07);
+        if (wound) {
+          // Contact arrests the lunge. The jaws finish closing 52 ms
+          // later, followed by the grip and a startled yelp.
+          fx(
+            cue === "hit" ? "impact" : "bonk",
+            roll(0.49, 0.59),
+            roll(0.9, 1.08),
+          );
+          fx("tick", 0.295, roll(2.85, 3.35), contactClose);
+          fx(
+            pick("chomp0", "chomp1"),
+            0.32,
+            roll(1.05, 1.23),
+            contactClose + 0.01,
+          );
+        } else {
+          fx(
+            cue === "hit" ? "impact" : "bonk",
+            roll(0.39, 0.5),
+            roll(0.87, 1.14),
+          );
+          if (Math.random() < 0.2) vocal("alert", 0.37, 0.07);
+        }
         if (close && Math.random() < (cue === "bonk" ? 0.22 : 0.085))
           this.say("hit", 0.31);
         break;
@@ -655,18 +773,19 @@ export class Soundtrack {
   private scenery() {
     const pan = roll(-0.84, 0.84);
     this.ambientTime = roll(4.5, 10);
+    const air = (id: Clip, gain: number, rate = 1, position = pan) =>
+      this.sample(id, gain, position, rate, 0, "air");
     if (this.region === 5) {
-      this.sample("orbit", 0.058, pan, Math.random() < 0.5 ? 1 : 1.5);
+      air("orbit", 0.058, Math.random() < 0.5 ? 1 : 1.5);
     } else if (this.region === 1) {
-      this.sample("surf", 0.132, pan * 0.59, roll(0.77, 1.02));
+      air("surf", 0.132, roll(0.77, 1.02), pan * 0.59);
       this.ambientTime = roll(3.3, 5.1);
     } else if (this.region === 4 && Math.random() < 0.66) {
-      this.sample("chime", 0.064, pan);
+      air("chime", 0.064);
     } else {
-      this.sample(
+      air(
         pick("bird0", "bird1", "bird2"),
         this.scene === "lobby" ? 0.048 : 0.022,
-        pan,
         this.region === 3 ? roll(0.78, 0.88) : roll(0.96, 1.04),
       );
     }

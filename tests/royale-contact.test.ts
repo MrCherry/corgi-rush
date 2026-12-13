@@ -16,6 +16,37 @@ beforeAll(async () => {
 });
 
 describe("canine contacts", () => {
+  it.each([0, Math.PI])(
+    "snaps only once at the end of a missed bite starting at %f radians",
+    (heading) => {
+      const match = new Match(77);
+      try {
+        for (const p of match.pups) p.brain = 100;
+        match.snacks.length = 0;
+        const self = match.player;
+        self.body.setTranslation({ x: 0, y: 0.52, z: 20 }, true);
+        self.facing = heading;
+        const snaps: number[] = [];
+        for (let i = 0; i < 35; i++) {
+          match.advance({ ...still, aim: 0, bite: i === 0 });
+          for (const e of match.events) {
+            if (e.kind !== "snap" || e.id !== self.id) continue;
+            snaps.push(i);
+            expect(e.contact).toBeUndefined();
+            expect(self.bite).toBeLessThanOrEqual(0.08);
+            expect(self.bite).toBeGreaterThan(0.08 - step);
+          }
+          match.events.length = 0;
+        }
+        expect(snaps).toHaveLength(1);
+        if (heading) expect(snaps[0]).toBeGreaterThan(16);
+        else expect(snaps[0]).toBe(16);
+        expect(self.connected).toBe(false);
+      } finally {
+        match.dispose();
+      }
+    },
+  );
   it.each([
     [Math.PI, 2.1],
     [Math.PI / 2, 1.49],
@@ -58,6 +89,9 @@ describe("canine contacts", () => {
       for (let i = 0; i < 20; i++) match.advance(still);
       expect(ahead.hp).toBeLessThan(100);
       expect(behind.hp).toBe(100);
+      expect(
+        match.events.some((e) => e.id === self.id && e.kind === "snap"),
+      ).toBe(false);
       expect(
         match.events.filter(
           (e) => e.contact && e.source === self.id && e.id === ahead.id,

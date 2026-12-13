@@ -16,7 +16,7 @@ import { obstructed } from "./shelters";
 import { Impact } from "./impact";
 import { Motion, steer } from "./motion";
 import { restingPitch, type Controls } from "./input";
-import { FollowCamera, interiorWeight } from "./camera";
+import { BiteCamera, FollowCamera, interiorWeight } from "./camera";
 
 const smooth = (a: number, b: number, dt: number, rate = 10) =>
   T.MathUtils.damp(a, b, rate, dt);
@@ -43,6 +43,7 @@ export class Stage {
   private hits = new Impact();
   private dogs: Dog[] = [];
   private cats = new CatView();
+  private biteCamera = new BiteCamera();
   private focus = new Int16Array(packSize);
   private groundHeight?: (x: number, z: number, y: number) => number;
   private contacts = pawShadow(1.37, 2.24, 0.094);
@@ -154,6 +155,7 @@ export class Stage {
     this.flight.group.visible = false;
     this.title.root.visible = false;
     this.rig.reset();
+    this.biteCamera.reset();
     this.camera.up.set(0, 1, 0);
     this.indoors = this.shoulder = 0;
     this.groundHeight = (x, z, y) => below(region, x, z, y);
@@ -272,6 +274,8 @@ export class Stage {
       if (e.kind === "rage" || e.kind === "catHit") this.shake = 0.1;
       if (e.kind === "crash") this.shake = 0.18;
     }
+    if (e.contact || e.kind === "snap")
+      this.hits.snap(e, this.motion.dogs[e.source ?? e.id].heading);
     if (e.contact && prefs.blood) this.hits.emit(e.contact);
     this.props.event(e);
   }
@@ -345,22 +349,37 @@ export class Stage {
           0.04,
           0.22,
         ));
-    const pitch = restingPitch + this.elevation + 0.2 * frame;
+    const combat = prefs.shake && !close && player.alive && !player.descending;
+    if (!combat) this.biteCamera.reset();
+    const overShoulder = combat
+      ? this.biteCamera.update(match, look, this.elevation, dt) * (1 - frame)
+      : 0;
+    const focus = Math.abs(overShoulder);
+    const pitch = restingPitch + this.elevation + 0.2 * frame - 0.125 * focus;
     const portrait = Math.max(0, 1.2 - this.camera.aspect);
     const outside = (5.05 + 0.9 * portrait - 1.3 * this.face) * this.zoom;
     const inside = (2.42 + 0.48 * portrait) * Math.min(1.24, this.zoom);
-    const distance = T.MathUtils.lerp(outside, inside, this.indoors);
+    const distance = T.MathUtils.lerp(
+      outside * (1 - 0.16 * focus),
+      inside,
+      this.indoors,
+    );
     const x = Math.sin(look),
       z = Math.cos(look);
     const rise = Math.sin(pitch),
       reach = Math.cos(pitch);
     this.aim.copy(this.center).y +=
-      0.74 - 0.28 * this.face - 0.12 * this.indoors - 0.22 * frame;
+      0.74 -
+      0.28 * this.face -
+      0.12 * this.indoors -
+      0.22 * frame -
+      0.24 * focus;
     // See both faces over the shoulder. This offset is local to the boom,
     // so it can't change steering or accumulate in the mouse orbit.
-    const sideView = frame * Math.min(1, this.camera.aspect);
-    const slide = 0.35 * sideView * Math.min(1, this.zoom);
-    const forward = 0.73 * frame * Math.min(1, this.zoom);
+    const width = Math.min(1, this.camera.aspect);
+    const sideView = (frame + 1.055 * overShoulder) * width;
+    const slide = 0.35 * frame * width * Math.min(1, this.zoom);
+    const forward = (0.73 * frame + 1.05 * focus) * Math.min(1, this.zoom);
     this.aim.x += slide * z - forward * x;
     this.aim.z -= slide * x + forward * z;
     const eyeX = Math.sin(look + 0.87 * sideView);
@@ -373,7 +392,11 @@ export class Stage {
     // The local up vector follows the orbit through both poles. A fixed world
     // up axis would snap the view by 180 degrees at the top of each turn.
     this.camera.up.set(-eyeX * rise, reach, -eyeZ * rise);
-    const fov = 55 + this.indoors * 15 + (speedUp ? 6 : player.fury ? 3 : 0);
+    const fov =
+      55 +
+      this.indoors * 15 +
+      (speedUp ? 6 : player.fury ? 3 : 0) -
+      5 * focus * (1 - this.indoors);
     this.camera.fov = smooth(this.camera.fov, fov, dt);
     this.flight.update(
       match,

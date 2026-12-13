@@ -1,6 +1,14 @@
 import R from "@dimforge/rapier3d-compat";
 import { MathUtils, Quaternion, Vector3 } from "three";
-import { houseLocal, insideShelter, shelters, type Shelter } from "./shelters";
+import {
+  houseLocal,
+  insideShelter,
+  obstructed,
+  shelters,
+  type Shelter,
+} from "./shelters";
+import type { Match } from "./match";
+import { firstTree } from "./groves";
 
 const identity = { x: 0, y: 0, z: 0, w: 1 };
 const lens = new R.Ball(0.215);
@@ -100,6 +108,77 @@ export function interiorWeight(region: number, pos: Vector3) {
       return MathUtils.smoothstep(depth, -2.1, 0);
   }
   return 0;
+}
+
+// Give the two muzzles separate silhouettes when the player is looking
+// straight down the line of a bite. The orbit itself belongs to the mouse.
+export class BiteCamera {
+  private side = 1;
+  private weight = 0;
+  private hold = 0;
+  private lastAngle?: number;
+  private manual = 0;
+
+  reset() {
+    this.weight = this.hold = this.manual = 0;
+    this.lastAngle = undefined;
+  }
+
+  update(match: Match, angle: number, tilt: number, dt: number) {
+    const p = match.player;
+    const turn = Math.abs(angle - (this.lastAngle ?? angle));
+    this.lastAngle = angle;
+    this.manual = Math.max(0, this.manual - dt);
+    if (turn > dt * 0.42) this.manual = 0.34;
+    const at = p.pos,
+      s = Math.sin(angle),
+      c = Math.cos(angle);
+    let approach = 0,
+      lateral = 0;
+    for (const rival of match.pups) {
+      if (rival === p || rival.descending || !rival.alive || rival.tumble)
+        continue;
+      const b = rival.pos,
+        dx = b.x - at.x,
+        dz = b.z - at.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= 5 || Math.abs(b.y - at.y) > 1 || d < 0.1) continue;
+      const alignment = -(s * dx + c * dz) / d;
+      const facing = MathUtils.smoothstep(alignment, 0.66, 0.97);
+      const near = 1 - MathUtils.smoothstep(d, 2.85, 5);
+      const strength = facing * near * (rival.bite ? 1 : 0.65);
+      if (
+        strength <= approach ||
+        obstructed(match.region, at, b) ||
+        firstTree(match.region, at, b, 0.2)
+      )
+        continue;
+      approach = strength;
+      lateral = dx * c - dz * s;
+    }
+    if (this.weight < 0.025) this.side = lateral < -0.05 ? -1 : 1;
+    const aligned = MathUtils.smoothstep(
+      -Math.cos(p.lockedHeading - angle),
+      0.57,
+      0.97,
+    );
+    const attack = p.bite ? aligned * (p.lockedTarget >= 0 ? 1 : 0.54) : 0;
+    // Let the follow-through finish even when the recipient is already
+    // tumbling away. Repeated bites keep the same shoulder.
+    this.hold = Math.max(attack, this.hold - dt * 2.7);
+    const level =
+      1 - MathUtils.smoothstep(Math.abs(Math.sin(tilt / 2)), 0.07, 0.32);
+    const goal = this.manual ? 0 : Math.max(approach, this.hold) * level;
+    // Limit the initial swing when a dog arrives at a sprint.
+    const blend = MathUtils.damp(
+      this.weight,
+      goal,
+      this.manual ? 11 : attack ? 12 : 5,
+      dt,
+    );
+    this.weight = Math.min(this.weight + 4.2 * dt, blend);
+    return this.side * this.weight;
+  }
 }
 
 // A swept ball protects the whole near plane, including oblique corners.

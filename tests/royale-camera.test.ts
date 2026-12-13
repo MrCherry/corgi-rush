@@ -11,10 +11,12 @@ import R from "@dimforge/rapier3d-compat";
 import { Vector3, Quaternion } from "three";
 import { Controls, restingPitch } from "../src/royale/input";
 import {
+  BiteCamera,
   CameraBounds,
   FollowCamera,
   interiorWeight,
 } from "../src/royale/camera";
+import { Match } from "../src/royale/match";
 import { createWorld } from "../src/royale/physics";
 import { groves } from "../src/royale/groves";
 import { below, elevationAt, fromLocal } from "../src/royale/ground";
@@ -223,6 +225,57 @@ describe("physical chase camera", () => {
     world = createWorld(0);
   });
   afterAll(() => world.free());
+  it("frames both muzzles, holds one shoulder through a hit and yields to mouse orbit", () => {
+    const m = new Match(77);
+    try {
+      const [self, other] = m.pups;
+      self.body.setTranslation({ x: 0, y: 0.52, z: 20 }, true);
+      other.body.setTranslation({ x: 0.13, y: 0.52, z: 22.45 }, true);
+      const shot = new BiteCamera();
+      const update = (angle = Math.PI, tilt = 0) =>
+        shot.update(m, angle, tilt, 1 / 60);
+      expect(update(Math.PI, Math.PI)).toBeCloseTo(0);
+      for (let i = 0; i < 35; i++) update();
+      const ready = update();
+      expect(ready).toBeLessThan(-0.55);
+      other.body.setTranslation({ x: -0.15, y: 0.52, z: 22.45 }, true);
+      self.bite = 0.2;
+      self.lockedHeading = 0;
+      self.lockedTarget = other.id;
+      for (let i = 0; i < 8; i++) update();
+      expect(update()).toBeLessThan(ready);
+      other.body.setTranslation({ x: 0, y: 0.52, z: 30 }, true);
+      self.bite = 0;
+      expect(update()).toBeLessThan(-0.8);
+      for (let i = 0; i < 25; i++) update(Math.PI + 0.03 * i);
+      expect(Math.abs(update(Math.PI))).toBeLessThan(0.02);
+      shot.reset();
+      expect(update()).toBe(0);
+    } finally {
+      m.dispose();
+    }
+  });
+  it("leaves the chase view alone for a rival behind a wall or upstairs", () => {
+    const m = new Match(77);
+    try {
+      const shot = new BiteCamera();
+      const [self, other] = m.pups;
+      const h = homes[0];
+      const pos = at(h, h.width / 2 - 1, 0);
+      self.body.setTranslation(pos, true);
+      for (const location of [
+        at(h, h.width / 2 + 1, 0),
+        at(h, h.width / 2 - 2, 0, 3.8),
+      ]) {
+        other.body.setTranslation(location, true);
+        const yaw = Math.atan2(pos.x - location.x, pos.z - location.z);
+        shot.reset();
+        expect(shot.update(m, yaw, 0, 1 / 60)).toBe(0);
+      }
+    } finally {
+      m.dispose();
+    }
+  });
   function resolve(p: Vector3, aim: Vector3, eye: Vector3, reset = true) {
     if (reset) rig.reset();
     rig.resolve(world, 0, [], p, aim, eye, 1 / 60);

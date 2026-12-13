@@ -1,6 +1,11 @@
 import { Vector3 } from "three";
 
 type Point = { x: number; y: number; z: number };
+// The simulation counts down. The animation and sound use elapsed seconds.
+export const biteDuration = 0.34;
+export const biteRecovery = 0.08;
+export const contactClose = 0.052;
+
 const halfWidth = 0.126;
 const reachAt = (pose: number) => 1.02 + 0.15 * Math.sin(Math.PI * pose);
 const heightAt = (pose: number) =>
@@ -44,7 +49,7 @@ export function biteStride(
     side = dx * c - dz * s;
   const along = Math.cos(yaw - heading),
     across = Math.sin(yaw - heading);
-  const pose = 0.22 / 0.34;
+  const pose = 0.22 / biteDuration;
   let stride = Infinity;
   for (const [z, y, r] of volumes) {
     const lateral = Math.abs(side + z * across) - halfWidth;

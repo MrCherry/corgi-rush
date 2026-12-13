@@ -1,5 +1,7 @@
 import {
   teeth,
+  biteDuration,
+  biteRecovery,
   biteContact,
   biteStride,
   type Jaw,
@@ -102,6 +104,7 @@ export const still = { x: 0, z: 0 };
 export type Signal =
   | "jump"
   | "bite"
+  | "snap"
   | "sprint"
   | "catHit"
   | "swipe"
@@ -608,7 +611,7 @@ export class Match {
         direction = Math.atan2(b.x - at.x, b.z - at.z);
       } else if (!moving && input.aim !== undefined) direction = input.aim;
       p.lockedHeading = direction;
-      p.bite = 0.34;
+      p.bite = biteDuration;
       p.sprintBite = p.sprinting && Math.hypot(v.x, v.z) > 8;
       p.connected = false;
       p.jaw = undefined;
@@ -624,7 +627,7 @@ export class Match {
     );
     // Plant the paws during a turnaround. The bite window opens after the pivot.
     const pivot = p.bite > 0.29 && Math.cos(delta) < 0.6;
-    if (pivot) p.bite = 0.34;
+    if (pivot) p.bite = biteDuration;
     p.facing += turn;
     p.spin = clamp(turn / step, 12);
     p.body.setRotation(yaw(p.facing), true);
@@ -722,7 +725,7 @@ export class Match {
     const a = p.pos,
       fx = Math.sin(p.facing),
       fz = Math.cos(p.facing);
-    const now = teeth(a, p.facing, p.bite / 0.34);
+    const now = teeth(a, p.facing, p.bite / biteDuration);
     const previous = p.jaw ?? now;
     p.jaw = now;
     for (const dog of this.pups) {
@@ -907,7 +910,18 @@ export class Match {
     }
     p.bump = Math.max(0, p.bump - step);
     p.spring = Math.max(0, p.spring - step);
-    p.bite = Math.max(0, p.bite - step);
+    // The animation holds its first frame during a pivot. Use the end of
+    // the actual contact window so turning cannot play the miss too early.
+    const bite = p.bite;
+    p.bite = Math.max(0, bite - step);
+    if (
+      bite > biteRecovery &&
+      p.bite <= biteRecovery &&
+      !p.connected &&
+      p.alive &&
+      !p.tumble
+    )
+      this.notify("snap", p);
     p.cooldown = Math.max(0, p.cooldown - step);
     p.invulnerable = Math.max(0, p.invulnerable - step);
     if (p.alive && !p.descending) p.recoverStamina();
@@ -953,7 +967,8 @@ export class Match {
       } else if (p.input.dance) p.input = still;
       this.move(p, p.input);
       if (this.done) break;
-      if (p.bite > 0.08 && p.bite <= 0.24 && !p.connected) this.strike(p);
+      if (p.bite > biteRecovery && p.bite <= 0.24 && !p.connected)
+        this.strike(p);
       if (this.done) break;
       this.gather(p);
     }

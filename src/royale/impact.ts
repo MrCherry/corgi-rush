@@ -1,19 +1,22 @@
 import * as T from "three";
 import { below, incline } from "./ground";
-import { teeth, type Contact, type Jaw } from "./fangs";
+import {
+  biteDuration,
+  biteRecovery,
+  contactClose,
+  teeth,
+  type Contact,
+} from "./fangs";
 import type { Motion } from "./motion";
-import type { Match } from "./match";
+import type { Match, Notice } from "./match";
 import { inside } from "./regions";
 
 const up = new T.Vector3(0, 1, 0);
-const maxDrops = 460,
-  segments = 8;
+const maxDrops = 460;
 const sphere = new T.SphereGeometry(1, 8, 5);
 const drop = new T.Object3D();
-type Sample = { jaw: Jaw; time: number };
+type Spray = "blood" | "water" | "saliva";
 
-// Short, tapered glints follow the two canine tips. Ribbon history is
-// measured in seconds to keep the length consistent across frame rates.
 export class Impact extends T.Group {
   private drops = new T.InstancedMesh(
     sphere,
@@ -27,42 +30,52 @@ export class Impact extends T.Group {
     life: 0,
     r: 0,
     rest: false,
-    water: false,
+    kind: "blood" as Spray,
+    delay: 0,
   }));
   private next = 0;
   private red = new T.Color(0x9a0412);
   private wine = new T.Color(0x650512);
   private waterTint = new T.Color(0xbddefb);
-  private previous: Sample[][] = [];
-  private line = new T.BufferGeometry();
-  private strip = new T.BufferAttribute(
-    new Float32Array(16 * segments * 2 * 6 * 3),
-    3,
-  );
+  private glintTint = new T.Color(1.34, 1.55, 1.68);
   private lastSplash = 0;
   constructor() {
     super();
-    this.line.setAttribute("position", this.strip);
-    const glint = new T.Mesh(
-      this.line,
-      new T.MeshBasicMaterial({
-        color: 0xfff0d7,
-        transparent: true,
-        opacity: 0.66,
-        side: T.DoubleSide,
-        depthWrite: false,
-        blending: T.AdditiveBlending,
-      }),
-    );
-    glint.frustumCulled = this.drops.frustumCulled = false;
-    this.add(glint, this.drops);
+    this.drops.frustumCulled = false;
+    this.add(this.drops);
     this.reset();
   }
   reset() {
-    this.previous = [];
-    this.line.setDrawRange(0, 0);
     this.drops.count = 0;
     this.spray.forEach((s) => (s.life = 0));
+  }
+  // The closing jaws throw two small fans of droplets sideways. They
+  // catch the light beyond the ears even with the chase camera locked.
+  snap(e: Notice, heading: number) {
+    const dx = Math.sin(heading),
+      dz = Math.cos(heading);
+    let at: Pick<Contact, "x" | "y" | "z"> | undefined = e.contact;
+    if (!at) {
+      const [left, right] = teeth(e, heading, biteRecovery / biteDuration);
+      at = left.lerp(right, 0.5);
+    }
+    for (let i = 0; i < (e.contact ? 16 : 10); i++) {
+      const s = this.spray[this.next++ % maxDrops];
+      const side = i % 2 ? 1 : -1;
+      const across = side * (1.7 + Math.random() * 2.9);
+      const along = Math.random() * 2.6 - 0.45;
+      s.p.set(at.x + side * dz * 0.095, at.y, at.z - side * dx * 0.095);
+      s.v.set(
+        dx * along + dz * across,
+        0.9 + Math.random() * (e.contact ? 3.5 : 2.7),
+        dz * along - dx * across,
+      );
+      s.kind = "saliva";
+      s.delay = Math.random() * 0.022 + (e.contact ? contactClose - 0.022 : 0);
+      s.life = 0.164 + Math.random() * 0.113;
+      s.r = 0.003 + Math.random() * 0.007;
+      s.rest = false;
+    }
   }
   emit(at: Contact, water = false) {
     for (let i = 0; i < (water ? 6 : 15); i++) {
@@ -77,7 +90,8 @@ export class Impact extends T.Group {
       );
       s.life = water ? 0.43 : 2 + Math.random() * 1.7;
       s.rest = false;
-      s.water = water;
+      s.delay = 0;
+      s.kind = water ? "water" : "blood";
       s.r = (water ? 0.007 : 0.009) + Math.random() * 0.018;
     }
   }
@@ -88,15 +102,11 @@ export class Impact extends T.Group {
     dt: number,
     blood: boolean,
   ) {
-    let vertex = 0,
-      visible = 0;
-    const toStrip = (p: T.Vector3, w: number) =>
-      this.strip.setXYZ(vertex++, p.x, p.y + w, p.z);
+    let visible = 0;
     const splash = time - this.lastSplash > 0.057;
     if (splash) this.lastSplash = time;
     for (const [id, dog] of motion.dogs.entries()) {
       const { at, heading, pose } = dog;
-      const samples = (this.previous[id] ??= []);
       if (
         splash &&
         match.pups[id].alive &&
@@ -121,37 +131,16 @@ export class Impact extends T.Group {
           true,
         );
       }
-      while (
-        samples.length &&
-        (time - samples[0].time > 0.091 || samples.length > segments)
-      )
-        samples.shift();
-      if (pose.bite > 0.16 && pose.bite < 0.85)
-        samples.push({ jaw: teeth(at, heading, pose.bite), time });
-      for (let j = 1; j < samples.length; j++) {
-        const a = samples[j - 1],
-          b = samples[j];
-        const aw = 0.016 * (1 - (time - a.time) / 0.092),
-          bw = 0.016 * (1 - (time - b.time) / 0.092);
-        for (let i = 0; i < 2; i++) {
-          const first = a.jaw[i],
-            next = b.jaw[i];
-          toStrip(first, -aw);
-          toStrip(next, bw);
-          toStrip(first, aw);
-          toStrip(first, -aw);
-          toStrip(next, -bw);
-          toStrip(next, bw);
-        }
-      }
     }
-    this.line.setDrawRange(0, vertex);
-    if (vertex) this.strip.needsUpdate = true;
     for (const s of this.spray) {
       if (s.life <= 0) continue;
-      if (!blood && !s.water) {
+      if (!blood && s.kind === "blood") {
         s.life = 0;
         continue;
+      }
+      if (s.delay > 0) {
+        s.delay -= dt;
+        if (s.delay > 0) continue;
       }
       s.life -= dt;
       const p = s.p;
@@ -163,7 +152,7 @@ export class Impact extends T.Group {
         if (p.y < height + 0.018 || (wet && p.y < 0.09)) {
           if (
             wet ||
-            s.water ||
+            s.kind !== "blood" ||
             (match.region === 1 &&
               match.terrain.pools.some((pool) => inside(p, pool)))
           ) {
@@ -185,12 +174,20 @@ export class Impact extends T.Group {
       } else {
         drop.quaternion.setFromUnitVectors(up, s.n.copy(s.v).normalize());
         drop.scale.set(0.74, 1 + s.v.length() * 0.57, 0.74).multiplyScalar(s.r);
+        if (s.kind === "saliva")
+          drop.scale.multiplyScalar(T.MathUtils.smoothstep(s.life, 0, 0.145));
       }
       drop.updateMatrix();
       this.drops.setMatrixAt(visible, drop.matrix);
       this.drops.setColorAt(
         visible++,
-        s.water ? this.waterTint : s.rest ? this.wine : this.red,
+        s.kind === "saliva"
+          ? this.glintTint
+          : s.kind === "water"
+            ? this.waterTint
+            : s.rest
+              ? this.wine
+              : this.red,
       );
     }
     this.drops.count = visible;

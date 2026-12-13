@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { biteDuration, biteRecovery, contactClose } from "./fangs.ts";
 import type { DogPose } from "./dog.ts";
 const { sin, cos, max } = Math;
 const { smoothstep, damp, clamp, lerp } = THREE.MathUtils;
@@ -137,18 +138,23 @@ export function expression(
     const lock =
       state.biteContact === undefined
         ? 0
-        : smoothstep(state.biteContact, 0, 0.052);
+        : smoothstep(state.biteContact, 0, contactClose);
+    // Let the open jaw hang briefly, then carry speed into the click.
+    // The tongue is already retracted before the lower teeth rise.
+    const closeTime = clamp(
+      (biteTime - 0.146) / (biteDuration - biteRecovery - 0.146),
+      0,
+      1,
+    );
+    const shutJaw = lerp(closeTime, smoothstep(closeTime, 0, 1), 0.18);
     const gape =
-      smoothstep(biteTime, 0, 0.14) *
-      (1 - smoothstep(biteTime, 0.14, 0.279)) *
-      (1 - lock) *
-      (1 - limp);
+      smoothstep(biteTime, 0, 0.14) * (1 - shutJaw) * (1 - lock) * (1 - limp);
     const yelp =
       smoothstep(hurtAge, 0, 0.044) * (1 - smoothstep(hurtAge, 0.077, 0.212));
     const opening = lerp(panting, warning, brace);
     // At impact the lower incisors briefly seat just behind the uppers.
     // Ease back to the growl gap before ordinary breathing resumes.
-    const mandible = lerp(opening, 0.514, gape) - 0.066 * clampDown;
+    const mandible = lerp(lerp(opening, -0.362, clampDown), 0.52, gape);
     jaw.rotation.x = clamp(lerp(mandible, 0.38, yelp), -0.362, 0.52);
     jaw.rotation.z = 0.012 * limp + 0.009 * run * gait * (1 - brace);
     const sealed = shut * (1 - snarl) * (1 - bark);
@@ -251,7 +257,8 @@ export function expression(
         (1 - snarl);
       ear.rotation.set(
         -0.41 * pin -
-          0.16 * snap -
+          0.39 * snap +
+          0.31 * clampDown -
           0.26 * yelp -
           0.23 * run +
           0.063 * run * sin(phase - 0.46 * s) +
@@ -261,11 +268,14 @@ export function expression(
           0.74 * limp,
         s *
           (0.2 * pin +
+            0.136 * snap +
             0.092 * (1 - pin) * sin(t * 6.2) +
             0.32 * flit -
             0.4 * swivel),
         s *
           (-0.17 * pin -
+            0.193 * snap +
+            0.111 * clampDown -
             0.055 * run * cos(phase * 2) +
             0.052 * idle * sin(t * 5 + s) -
             0.34 * limp -
@@ -278,7 +288,9 @@ export function expression(
         -0.58 * ear.rotation.x -
         0.37 * limp +
         0.116 * run * cos(phase * 2 - 0.45 * s) +
-        0.17 * land;
+        0.17 * land -
+        0.22 * snap +
+        0.243 * clampDown;
       const lateral =
         s * (0.08 * run * sin(phase - 0.48 * s) - 0.27 * flit - 0.16 * jump) +
         0.17 * shimmy;
@@ -295,7 +307,7 @@ export function expression(
         (1 - limp);
       lip.position.copy(rest[lip.name]);
       lip.position.y +=
-        (0.052 + 0.012 * snap) * curl + 0.002 * breath - 0.017 * sealed;
+        (0.052 + 0.018 * snap) * curl + 0.002 * breath - 0.017 * sealed;
       lip.position.z -= (0.017 + 0.007 * snap) * curl;
       lip.position.x += (0.003 * curl + 0.005 * sealed) * s;
       nostril.position.copy(rest[nostril.name]);

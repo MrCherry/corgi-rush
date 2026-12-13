@@ -656,6 +656,59 @@ describe("Pembroke face and coat", () => {
     },
   );
 
+  it.each([0, 2])(
+    "crouches, bounds on both forelegs and snaps shut on a miss with lead %i",
+    (id) => {
+      const { pose, position, joint, dt } = rig(120, id);
+      for (let i = 0; i < 120; i++) pose({});
+      const limbs = ["FL", "FR", "BL", "BR"].flatMap((s) =>
+        ["bend", "hock", "paw"].map((name) => joint(name + s)),
+      );
+      const lengths = limbs.map((l) => l.position.length());
+      const hip = position("hip");
+      const start = position("head");
+      const forefeet = ["pawFL", "pawFR"].map(position);
+      const ears = ["earL", "earR"].map(joint);
+      let stretch = 0,
+        deepest = 1,
+        open = -1,
+        shut = 1;
+      for (let i = 0; i <= 41; i++) {
+        const time = i * dt;
+        pose({ bite: Math.max(0, 1 - time / 0.34), angry: true });
+        const jaw = joint("jaw").rotation.x;
+        limbs.forEach(
+          (l, k) =>
+            (stretch = Math.max(
+              stretch,
+              Math.abs(l.position.length() - lengths[k]),
+            )),
+        );
+        if (time < 0.064) deepest = Math.min(deepest, position("hip").y);
+        if (time < 0.16) open = Math.max(open, jaw);
+        if (i === 18) {
+          expect(position("head").z - start.z).toBeGreaterThan(0.13);
+          for (const ear of ears) expect(ear.rotation.x).toBeLessThan(-0.55);
+          for (const [k, s] of ["L", "R"].entries()) {
+            expect(position("pawF" + s).z - forefeet[k].z).toBeGreaterThan(0.3);
+            expect(position("pawF" + s).y).toBeGreaterThan(0.19);
+            expect(position("pawB" + s).y).toBeCloseTo(0.094, 4);
+          }
+        }
+        if (time >= 0.26 && time < 0.287) shut = Math.min(shut, jaw);
+        if (i === 35) {
+          const lead = id === 0 ? 1 : -1;
+          expect(joint("head").rotation.y * lead).toBeGreaterThan(0.16);
+          expect(joint("body").rotation.z * lead).toBeLessThan(-0.06);
+          expect(jaw).toBeLessThan(-0.3);
+        }
+      }
+      expect(hip.y - deepest).toBeGreaterThan(0.1);
+      expect(open - shut).toBeGreaterThan(0.86);
+      expect(stretch).toBeLessThan(1e-6);
+    },
+  );
+
   it.each([0.1, 0.15, 0.2])(
     "clamps the jaws as soon as the bite connects at %f s",
     (contact) => {

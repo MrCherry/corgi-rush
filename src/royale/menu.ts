@@ -198,7 +198,7 @@ export function settings() {
    <label>Look speed<input type="range" min="30" max="200" step="5" data-option="sensitivity" value="${prefs.sensitivity}"><output>${prefs.sensitivity}%</output></label>
    <label>Keep horizon level<input type="checkbox" data-option="levelHorizon" ${prefs.levelHorizon ? "checked" : ""}></label>
    <label>Blood effects<input type="checkbox" data-option="blood" ${prefs.blood ? "checked" : ""}></label>
-   <label>Camera intro & shake<input type="checkbox" data-option="shake" ${prefs.shake ? "checked" : ""}></label>
+   <label>Combat camera & shake<input type="checkbox" data-option="shake" ${prefs.shake ? "checked" : ""}></label>
    <label>Performance stats<input type="checkbox" data-option="meter" ${prefs.meter ? "checked" : ""}></label></section>
    <p class="credits"><a href="/royale/audio/credits.txt" target="_blank" rel="noopener">Music &amp; sound credits</a> · Moon textures by <a href="/royale/moon/credits.md" target="_blank" rel="noopener">Solar System Scope · CC BY 4.0</a></p>
    ${button("close", "check", "Done", true)}`,

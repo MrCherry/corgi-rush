@@ -1,4 +1,5 @@
 import { Vector3, Quaternion, MathUtils } from "three";
+import { biteDuration } from "./fangs";
 import { step } from "./physics";
 import type { Match, Pup } from "./match";
 import type { Tumble } from "./physics";
@@ -42,7 +43,7 @@ class Snapshot {
     this.speed =
       Math.min(12, Math.hypot(v.x, v.z)) *
       (1 - MathUtils.smoothstep(this.limp, 0, 1));
-    this.bite = p.bite / 0.34;
+    this.bite = p.bite / biteDuration;
     this.turn = p.spin;
     this.dance = p.dancing;
     this.parts = p.tumble?.pose();
@@ -110,13 +111,13 @@ class DogMotion {
     pose.turn = lerp(a.turn, b.turn, t);
     // The top of the bite counter is the resting pose, never lerp through a full bite on its first tick.
     pose.bite =
-      b.bite > a.bite || (!b.bite && a.bite > step / 0.34)
+      b.bite > a.bite || (!b.bite && a.bite > step / biteDuration)
         ? b.bite
         : lerp(a.bite, b.bite, t);
     pose.biteContact =
       this.contact === undefined
         ? undefined
-        : Math.max(0, (this.contact - pose.bite) * 0.34);
+        : Math.max(0, (this.contact - pose.bite) * biteDuration);
     const age = (this.hurtTicks - 1 + t) * step;
     this.impulse.age = age;
     pose.hit = age >= 0 && age < 0.32 ? this.impulse : undefined;

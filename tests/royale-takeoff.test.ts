@@ -3,7 +3,12 @@ import R from "@dimforge/rapier3d-compat";
 import { Match, still } from "../src/royale/match";
 import { Motion } from "../src/royale/motion";
 import { step } from "../src/royale/physics";
-import { readyLine, rampDepth, rampWidth } from "../src/royale/air/layout";
+import {
+  readyLine,
+  rampDepth,
+  rampWidth,
+  transportScale,
+} from "../src/royale/air/layout";
 import { doorsOpen } from "../src/royale/drop";
 import { FlightView } from "../src/royale/flight-view";
 import { PerspectiveCamera, Vector3 } from "three";
@@ -17,6 +22,69 @@ function start() {
   m = new Match(92, 0);
   for (const p of m.pups) p.brain = 1000;
 }
+
+it.each([16 / 9, 9 / 16])(
+  "cuts from the high rear quarter to the wing, then holds the ramp before the green light at aspect %f",
+  (aspect) => {
+    start();
+    m.flyIn();
+    const flight = m.flight!;
+    const motion = new Motion();
+    const view = new FlightView();
+    const camera = new PerspectiveCamera(55, aspect);
+    const aim = new Vector3();
+    motion.capture(m, true);
+    function shot(t: number, cinematic = true) {
+      while (flight.time + 1e-8 < t) {
+        m.advance({ ...still, jump: true, deploy: true });
+        motion.capture(m);
+      }
+      const alpha = 1 - (flight.time - t) / step;
+      motion.sample(m, alpha);
+      const origin = new Vector3(
+        0,
+        flight.altitude,
+        flight.z + flight.speed * (flight.time - t),
+      );
+      camera.up.set(1, 0, 0);
+      view.update(m, motion, alpha, camera, aim, -3, 5, 1.8, cinematic);
+      return {
+        eye: camera.position.clone().sub(origin),
+        target: aim.clone().sub(origin),
+        up: camera.up.clone(),
+        fov: camera.fov,
+      };
+    }
+
+    const staticView = shot(0, false);
+    const startView = shot(0);
+    const tail = shot(1.949);
+    expect(startView.eye.z).toBeGreaterThan(60);
+    expect(startView.target.z).toBeCloseTo(-7.11 * transportScale);
+    expect(startView.fov).toBeCloseTo(aspect > 1 ? 44.5 : 50.42, 1);
+    expect(tail.eye.x).toBeGreaterThan(startView.eye.x);
+    expect(tail.eye.y).toBeLessThan(startView.eye.y);
+    expect(tail.eye.z).toBeGreaterThan(0);
+    const wing = shot(1.951);
+    const pass = shot(3.059);
+    expect(wing.eye.z).toBeCloseTo(-9.37 * transportScale);
+    expect(wing.target.z).toBeCloseTo(-14.08 * transportScale);
+    expect(wing.fov).toBeGreaterThan(tail.fov);
+    expect(pass.eye.x).toBeLessThan(wing.eye.x);
+    expect(pass.eye.y).toBeLessThan(wing.eye.y);
+    expect(pass.up.toArray()).toEqual([0, 1, 0]);
+
+    for (const t of [3.061, doorsOpen - 0.06]) {
+      const deck = shot(t);
+      expect(deck.eye.distanceTo(staticView.eye)).toBeLessThan(1e-6);
+      expect(deck.target.distanceTo(staticView.target)).toBeLessThan(1e-6);
+      expect(deck.fov).toBe(staticView.fov);
+      expect(flight.player.aboard).toBe(true);
+      expect(flight.player.deployed).toBe(-1);
+    }
+  },
+);
+
 it.each([16 / 9, 4 / 3, 9 / 16])(
   "locks the entire ramp in frame through approach, waiting and push-off at aspect %f",
   (aspect) => {
@@ -50,7 +118,7 @@ it.each([16 / 9, 4 / 3, 9 / 16])(
         t * 7,
         t,
         1 + 0.4 * Math.sin(t),
-        t < 8,
+        t >= 4 && t < 8,
       );
       origin.set(
         0,

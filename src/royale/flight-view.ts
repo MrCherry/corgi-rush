@@ -1,5 +1,5 @@
 import * as T from "three";
-import { readyLine } from "./air/layout";
+import { readyLine, transportScale as scale } from "./air/layout";
 import { makeAircraft, makeChute } from "./aircraft";
 import { scarves, packSize, type Match } from "./match";
 import { restingPitch } from "./input";
@@ -11,6 +11,47 @@ import type { Dog } from "./dog";
 
 const { sin, cos, max, min } = Math;
 const { lerp } = T.MathUtils;
+const wingCut = 1.95;
+const rampCut = 3.06;
+
+// Two exterior tracking shots in aircraft space. Cut from the high rear
+// quarter to just under the wing, with the propeller in the foreground.
+function flyby(
+  t: number,
+  high: number,
+  z: number,
+  camera: T.PerspectiveCamera,
+  aim: T.Vector3,
+) {
+  const portrait = unfold((1.28 - camera.aspect) / 0.77);
+  camera.up.set(0, 1, 0);
+  if (t < wingCut) {
+    const u = t / wingCut;
+    const wide = Math.sqrt(max(1, 1.34 / camera.aspect));
+    const bearing = lerp(0.42, 1.145, u);
+    const distance = scale * lerp(33.4, 23.5, u) * wide ** 1.53;
+    aim.set(0, high + scale * lerp(2.28, 1.76, u), z - scale * 7.11);
+    camera.position.set(
+      distance * sin(bearing),
+      high + scale * lerp(11.53, 7.58, u) * wide,
+      aim.z + distance * cos(bearing),
+    );
+    camera.fov = lerp(44.5, 48.5, u) + portrait * 6;
+  } else {
+    const u = (t - wingCut) / (rampCut - wingCut);
+    camera.position.set(
+      scale * lerp(10.21, 8.48, u),
+      high + scale * lerp(1.94, 1.23, u),
+      z - scale * 9.37,
+    );
+    aim.set(
+      scale * lerp(3.35, 4.27, u),
+      high + scale * lerp(0.37, 0.84, u),
+      z - scale * 14.08,
+    );
+    camera.fov = lerp(60, 55, u) + portrait * 18;
+  }
+}
 
 function clearEdge(
   distance: number,
@@ -68,10 +109,14 @@ export class FlightView {
     const plane = this.aircraft.root;
     plane.position.set(0, high, z);
     plane.visible = z > -match.size * 1.95;
-    // Start with the pack in view. The ramp settles its last five degrees
-    // onto the stops just before the dogs run down the centre aisle.
-    if (plane.visible)
-      this.aircraft.update(t, 0.92 + 0.08 * unfold(t / 2.75), t >= doorsOpen);
+    // The ramp finishes opening on the cut. In the static-camera mode
+    // start with the dogs visible and only settle the last five degrees.
+    if (plane.visible) {
+      const ramp = cinematic
+        ? unfold((t - 1.48) / (rampCut - 1.48))
+        : 0.92 + 0.08 * unfold(t / 2.75);
+      this.aircraft.update(t, ramp, t >= doorsOpen);
+    }
     this.vapor.trail.visible = match.region !== 5;
     this.vapor.time.value = t;
     const player = flight.player;
@@ -89,6 +134,10 @@ export class FlightView {
     patch.visible = plane.visible && patch.count > 0;
     patch.instanceMatrix.needsUpdate = patch.visible;
     if (!player.flying) return;
+    if (cinematic && player.aboard && t < rampCut) {
+      flyby(t, high, z, camera, aim);
+      return;
+    }
 
     // A fixed three-quarter view off the starboard side. The entire sill,
     // the centre aisle and the first part of each leap share the frame.

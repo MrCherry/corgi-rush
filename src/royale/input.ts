@@ -275,12 +275,18 @@ export class Controls {
     if (inverted) z *= -1;
     const c = Math.cos(this.angle),
       s = Math.sin(this.angle);
+    const sprint = down("ShiftLeft", "ShiftRight");
+    // Match a light touch on the stick, including diagonal movement.
+    const scale =
+      !glide && !onDeck && !sprint && down("KeyV")
+        ? 0.23 / Math.max(1, Math.hypot(x, z))
+        : 1;
     const result = {
-      x: c * x + s * z,
-      z: c * z - s * x,
+      x: (c * x + s * z) * scale,
+      z: (c * z - s * x) * scale,
       aim: this.angle + (inverted ? 0 : Math.PI),
       bite: !glide && down("Mouse0", "KeyF"),
-      sprint: down("ShiftLeft", "ShiftRight"),
+      sprint,
       jump: onDeck
         ? this.pressed.has("Mouse0") || this.pressed.has("Space")
         : !glide && this.pressed.has("Space"),

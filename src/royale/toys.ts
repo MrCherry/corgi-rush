@@ -1,5 +1,6 @@
 import * as T from "three";
-import { elevationAt, elevationGLSL, incline } from "./ground";
+import { elevationAt, incline } from "./ground";
+import { elevationGLSL, groundMap } from "./height-map";
 import { shelters, type Shelter } from "./shelters";
 import { streetChests, roofChests, giftHeight, type Gift } from "./loot";
 import { markers } from "./prize-icons";
@@ -877,6 +878,7 @@ function spotlights(parent: T.Object3D, region: number, height: number) {
       transparent: true,
       blending: T.AdditiveBlending,
       depthWrite: false,
+      uniforms: { terrainHeights: { value: groundMap(region) } },
       vertexShader: decalShader(region),
       fragmentShader: `
       varying vec3 tint;
@@ -940,6 +942,7 @@ export function makeToys(scene: T.Scene, region: number) {
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      uniforms: { terrainHeights: { value: groundMap(region) } },
       vertexShader: decalShader(region),
       fragmentShader: `
       varying vec2 coord;
@@ -967,6 +970,7 @@ export function makeToys(scene: T.Scene, region: number) {
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
+      uniforms: { terrainHeights: { value: groundMap(region) } },
       vertexShader: decalShader(region),
       fragmentShader: `
       varying vec2 coord;

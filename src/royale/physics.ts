@@ -2,10 +2,10 @@ import { Quaternion, Vector3, MathUtils } from "three";
 import type { Contact } from "./fangs";
 import R from "@dimforge/rapier3d-compat";
 import { groves, rockHull } from "./groves";
-import { regions } from "./regions";
 import { shelters, ceiling, roofFinish } from "./shelters";
 import {
   elevationAt,
+  heightField,
   incline,
   below,
   axes,
@@ -39,17 +39,7 @@ export function createWorld(region: number) {
   const world = new R.World({ x: 0, y: -19, z: 0 });
   world.timestep = step;
   world.numSolverIterations = 6;
-  const resolution = region === 0 ? 1 : region === 5 ? 3 : 2;
-  const span = 2 * (regions[region].size + 12);
-  const count = span * resolution;
-  const heights = new Float32Array((count + 1) ** 2);
-  for (let i = 0; i <= count; i++)
-    for (let j = 0; j <= count; j++)
-      heights[i * (count + 1) + j] = elevationAt(
-        region,
-        (i - count / 2) / resolution,
-        (j - count / 2) / resolution,
-      );
+  const { count, heights, span } = heightField(region);
   world.createCollider(
     R.ColliderDesc.heightfield(
       count,

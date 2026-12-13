@@ -4,7 +4,8 @@ import { coats } from "./coats";
 import * as T from "three";
 import { loadDogs, type Dog } from "./dog";
 import { makeArena } from "./arena";
-import { below, incline } from "./ground";
+import { below } from "./ground";
+import { stanceSlope } from "./locomotion";
 import { Lighting } from "./rays";
 import { Props, pawShadow, shadow } from "./props";
 import { packSize, scarves, type Match, type Notice } from "./match";
@@ -443,12 +444,6 @@ export class Stage {
       if (!s.visible) continue;
       const land = below(match.region, point.x, point.z, point.y - 0.16);
       const dy = point.y - 0.52 - land;
-      const { dx, dz } = incline(
-        match.region,
-        point.x,
-        point.z,
-        point.y - 0.16,
-      );
       const contact =
         (1 - T.MathUtils.smoothstep(dy, 0.03, 0.35)) * (1 - view.pose.limp);
       const height = land + Math.max(-0.25, dy) * (dy < 0 ? view.pose.limp : 1);
@@ -462,18 +457,20 @@ export class Stage {
       else dog.root.rotation.y = view.heading;
       const c = Math.cos(dog.root.rotation.y),
         sn = Math.sin(dog.root.rotation.y);
+      const { dx, dz, pitch, roll } = stanceSlope(
+        match.region,
+        point,
+        land,
+        sn,
+        c,
+      );
       dog.root.rotation.x = smooth(
         dog.root.rotation.x,
-        -Math.atan(dx * sn + dz * c) * contact,
+        pitch * contact,
         dt,
-        22,
+        29,
       );
-      dog.root.rotation.z = smooth(
-        dog.root.rotation.z,
-        Math.atan(dx * c - dz * sn) * contact,
-        dt,
-        22,
-      );
+      dog.root.rotation.z = smooth(dog.root.rotation.z, roll * contact, dt, 22);
       const visibility = 1 - T.MathUtils.smoothstep(age, 1.18, 1.6);
       // Shorten the transition from a shoulder view to first person next
       // to walls. Looking up from ground level needs extra room for the tail.

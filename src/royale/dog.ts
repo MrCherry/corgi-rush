@@ -653,8 +653,12 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
     bend: bone["bend" + key],
     lower: bone["hock" + key],
     planted: false,
+    rested: false,
+    releasing: false,
+    phaseOffset: undefined as number | undefined,
     anchor: new THREE.Vector3(),
     drift: new THREE.Vector3(),
+    orientation: new THREE.Quaternion(),
     heading: 0,
     elevation: 0,
     settle: 0,
@@ -719,6 +723,10 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
     forwardVelocity = 0,
     lateralVelocity = 0,
     angularVelocity = 0,
+    neckTurn = 0,
+    chestTurn = 0,
+    hipTurn = 0,
+    pivot = 0,
     danceWeight = 0,
     choreography = 0,
     spin = 0;
@@ -809,6 +817,18 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
     angularVelocity = damp(angularVelocity, steering, 20, dt);
     forwardVelocity = damp(forwardVelocity, forward, 23, dt);
     lateralVelocity = damp(lateralVelocity, lateral, 23, dt);
+    // Look into the bend first. The ribs follow the neck and the shorter
+    // hindquarters finish the turn after the front feet change direction.
+    neckTurn = damp(neckTurn, Math.tanh(steering * 0.245), 23, dt);
+    chestTurn = damp(chestTurn, neckTurn, 14, dt);
+    hipTurn = damp(hipTurn, chestTurn, 10, dt);
+    const yawSpeed = Math.abs(angularVelocity);
+    pivot = damp(
+      pivot,
+      smoothstep(yawSpeed, 0.42, 1.95) * (1 - smoothstep(travel, 0.52, 2.8)),
+      18,
+      dt,
+    );
     const effectiveSpeed = Math.hypot(travel, angularVelocity * 0.47);
     pace = damp(pace, min(16, effectiveSpeed), 18, dt);
     lean = damp(lean, clamp(steering * (0.055 + 0.021 * speed), -1, 1), 11, dt);
@@ -910,10 +930,20 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       1 +
       quickness * (0.117 - 0.046 * fast) +
       0.024 * spring * sin(t * 1.65 + 0.62 * cos(t * 0.77));
-    const frequency = gaitFrequency(pace) * cadence;
+    // At low forward speed step around the centre of the rib cage in
+    // four short beats. Keep walking even when the paws move quickly.
+    const steppingTurn = pivot * (1 - groove) * (1 - flying) * alive;
+    const frequency =
+      lerp(
+        gaitFrequency(pace),
+        min(5.35, 1.24 + 0.39 * yawSpeed),
+        steppingTurn,
+      ) * cadence;
+    const walking = max(walk, steppingTurn);
+    const galloping = fast * (1 - steppingTurn);
     const strideLength = pace / frequency;
     const commonStance = min(
-      0.49 + 0.137 * walk - 0.022 * spring,
+      0.49 + 0.137 * walking - 0.022 * spring,
       (0.456 + 0.059 * fast - 0.038 * quickness) / max(0.001, strideLength),
     );
     const advance = phase + tau * dt * frequency;
@@ -1131,6 +1161,32 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.117 * twistBite -
         0.143 * sideHit,
     );
+    // The ribs roll over the supporting foreleg while the pelvis swings
+    // over the supporting hind leg a quarter of a walking stride later.
+    // Keep the head steadier than the trunk, especially on tight curves.
+    const mobile =
+      alive * (1 - flying) * (1 - groove) * (1 - max(aim, snap, flinch));
+    const stroll = mobile * walking * strideWeight;
+    const frontLoad = -lead * cos(phase + 0.17);
+    const rearLoad = lead * sin(phase + 0.11);
+    const carry = (0.61 * frontLoad + 0.39 * rearLoad) * swayScale;
+    body.position.x += stroll * (0.062 * carry - 0.029 * gait * swayScale);
+    body.position.y += stroll * 0.013 * cos(2 * phase - 0.31);
+    body.rotation.x += stroll * 0.027 * cos(2 * phase + 0.35);
+    body.rotation.y +=
+      mobile * (0.108 * chestTurn - 0.027 * lean) - 0.079 * stroll * gait;
+    body.rotation.z -= 0.069 * stroll * frontLoad * swayScale;
+    hip.rotation.y +=
+      stroll * (0.096 * gait - 0.058 * frontLoad) -
+      mobile * (0.083 * chestTurn + 0.126 * hipTurn);
+    hip.rotation.z += 0.057 * stroll * (frontLoad - rearLoad);
+    head.rotation.x -= 0.022 * stroll * cos(2 * phase + 0.08);
+    head.rotation.y +=
+      mobile * (0.346 * neckTurn - 0.07 * chestTurn - 0.058 * lean) +
+      0.039 * stroll * gait;
+    head.rotation.z +=
+      (0.047 + 0.016 * spring) * stroll * frontLoad +
+      0.053 * mobile * chestTurn;
     // A hard fall compresses both shoulders first. Then lean towards the
     // sound leg, lift the other wrist and glance down before testing it.
     // At speed the same wrist folds only on its normal swing.
@@ -1268,6 +1324,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       flight === undefined &&
       !state.suspension &&
       landTime > 0.12;
+    const turnStart =
+      continuous && Math.abs(steering) > 0.1 && Math.abs(dyaw) > 0.0001;
     for (const leg of legs) {
       const { front: f, side: s, upper, bend, lower, foot } = leg;
       // Four beats at a walk (BR, FR, BL, FL), diagonal pairs at a trot,
@@ -1276,12 +1334,19 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // diagonal pair meets together at a trot, independent of cadence.
       const leading = s === lead;
       const trot = f === 1 ? (leading ? 0 : 0.5) : leading ? 0.5 : 0;
-      const offset = trot - (f === -1 ? (0.25 + 0.036 * carriage) * walk : 0);
+      const offset =
+        trot - (f === -1 ? (0.25 + 0.036 * carriage) * walking : 0);
       const gallop =
         (f === 1 ? (leading ? 0 : 0.89) : leading ? 0.39 : -0.5) +
         0.019 * s * spring;
-      const gaitOffset = lerp(offset, gallop, fast);
-      const cycle = phase / tau + gaitOffset;
+      // Re-group from diagonal pairs to four separate turning steps over
+      // part of a stride. Never rewind a foot in the middle of its swing.
+      const desiredOffset = lerp(offset, gallop, galloping);
+      const previousOffset = leg.phaseOffset ?? desiredOffset;
+      const change = 0.48 * dt * frequency;
+      leg.phaseOffset =
+        previousOffset + clamp(desiredOffset - previousOffset, -change, change);
+      const cycle = phase / tau + leg.phaseOffset;
       const u = cycle - Math.round(cycle);
       const footSpeed = Math.hypot(
         forwardVelocity - 0.216 * s * angularVelocity,
@@ -1290,11 +1355,12 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       const stance = min(
         commonStance,
         (0.517 * frequency) / max(footSpeed, 0.01),
+        (0.69 * frequency) / max(yawSpeed, 0.01),
       );
       const progress = 0.5 + u / (1 - stance);
       // Once the sole is within contact tolerance, commit to the landing.
       const swing =
-        progress < contactTolerance
+        (turnStart && run <= 0.09) || progress < contactTolerance
           ? 0
           : progress > 1 - contactTolerance
             ? 1
@@ -1315,18 +1381,29 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       const strideTime = (step * run) / frequency;
       const turnAhead = clamp(angularVelocity * strideTime, -0.41, 0.41);
       const footX =
-        (0.235 - 0.026 * run + breadth * (0.026 * waiting + 0.011 * run)) * s;
+        (0.235 -
+          0.026 * run +
+          0.038 * steppingTurn +
+          breadth * (0.026 * waiting + 0.011 * run)) *
+        s;
       const footZ =
         0.463 * f +
         waiting * (0.051 * s * f * preference + 0.023 * f * carriage);
+      // Integrate the curving path of the trunk to the middle of stance.
+      // The inner wrist takes a shorter arc, the outer one reaches round it.
+      const sine = sin(turnAhead),
+        cosine = cos(turnAhead);
+      const alongArc = Math.abs(turnAhead) > 0.0001 ? sine / turnAhead : 1;
+      const acrossArc =
+        Math.abs(turnAhead) > 0.0001 ? (1 - cosine) / turnAhead : 0;
       let x =
-        footX * cos(turnAhead) +
-        footZ * sin(turnAhead) +
-        lateralVelocity * strideTime;
+        footX * cosine +
+        footZ * sine +
+        (lateralVelocity * alongArc + forwardVelocity * acrossArc) * strideTime;
       let z =
-        footZ * cos(turnAhead) -
-        footX * sin(turnAhead) +
-        forwardVelocity * strideTime;
+        footZ * cosine -
+        footX * sine +
+        (forwardVelocity * alongArc - lateralVelocity * acrossArc) * strideTime;
       // The leading front wrist folds soon after lift-off. Hind paws pass
       // low under the belly, then reach forward just before touchdown.
       const swingLift =
@@ -1336,6 +1413,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       let y = 0.094 + swingLift * knee + (0.16 + 0.017 * f) * hop;
       z += 0.05 * f * hop;
       x += s * (0.016 * knee + 0.019 * flying);
+      x += s * 0.043 * knee * steppingTurn;
+      y += knee * (0.021 * steppingTurn + 0.011 * stroll * direction);
       // Take one bounding stride even when biting from a standstill.
       // Fold the wrist first, reach ahead and catch the chest on the
       // leading paw a fraction before its partner. The hips stay loaded.
@@ -1442,11 +1521,24 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       // Let the foot return to its regular stride after toe-off.
       const anchor = leg.anchor;
       const lock =
-        run > 0.09 &&
+        (run > 0.09 || turnStart) &&
         jump < 0.16 &&
         groove < 0.04 &&
         pawLift < 0.01 &&
         !(f === 1 && leading && raised > 0.01);
+      // The first step of a turn must lift away from where the paw
+      // actually rested. Otherwise it spins with the root until run fades in.
+      if (turnStart && lock && leg.rested) leg.planted = true;
+      leg.rested =
+        !lock &&
+        run <= 0.09 &&
+        !offGround &&
+        !limp &&
+        !dance &&
+        !bite &&
+        !raised;
+      if (leg.rested) leg.orientation.copy(frame);
+      if (!planted || !lock) leg.releasing = false;
       // Number each touchdown at the end of swing, even when a frame
       // skips the entire stance. A change of pace can move the boundary
       // backwards briefly, but a paw only sounds once per stride.
@@ -1467,23 +1559,46 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         anchor.applyQuaternion(frameChange).sub(delta);
         leg.drift.copy(anchor).sub(p);
         leg.heading -= dyaw;
-      } else if (lock && planted) {
+        // A sudden change of direction can leave a pad underneath the
+        // opposite shoulder. Pick it up early instead of dragging it.
+        if (
+          planted &&
+          lock &&
+          (anchor.x * s < 0.064 ||
+            anchor.x * s > 0.435 ||
+            Math.abs(anchor.z - footZ) > 0.333 ||
+            Math.abs(leg.heading) > 0.56)
+        ) {
+          leg.releasing = true;
+          leg.settle = 0.077;
+          leg.settleTime = 0;
+        }
+      } else if (lock && planted && !leg.releasing) {
+        // Do not carry the lifted foot's delayed vertical motion into
+        // a new contact. Its target already includes the sampled ground.
+        leg.drift.y = 0;
+        leg.settle = 0;
         leg.heading = turnAhead;
+        leg.orientation
+          .copy(frame)
+          .multiply(q.setFromAxisAngle(yawAxis, turnAhead));
       }
       // Pick up a braking paw for its last short placement. Dragging it
       // back to the neutral pose would make the dog slide after a stop.
-      if (leg.planted && (!lock || !planted) && speed < 0.68) {
+      if (leg.planted && !lock && speed < 0.68 && yawSpeed < 0.55) {
         leg.settle = min(0.056, leg.drift.length() * 0.54);
         leg.settleTime = 0;
       }
-      leg.planted = lock && planted;
+      leg.planted = lock && planted && !leg.releasing;
       if (!leg.planted) {
-        const rate = lock ? 8 + 43 * smoothstep(swing, 0, 0.44) : 26;
+        const rate =
+          lock && !leg.releasing ? 8 + 43 * smoothstep(swing, 0, 0.44) : 26;
         leg.drift.multiplyScalar(Math.exp(-dt * rate));
         leg.heading = damp(leg.heading, turnAhead, rate, dt);
+        leg.drift.clampLength(0, 0.32);
       }
       leg.drift.y = clamp(leg.drift.y, -0.052, 0.071);
-      leg.drift.clampLength(0, speed < 0.68 ? 0.32 : 0.165);
+      if (lock && !planted) leg.drift.y = max(leg.drift.y, -0.75 * (y - 0.094));
       if (leg.settle > 0) {
         leg.settleTime += dt;
         p.y +=
@@ -1495,6 +1610,10 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       }
       leg.heading = clamp(leg.heading, -0.49, 0.49);
       p.add(leg.drift);
+      if (lock && !leg.planted) {
+        p.x = s * clamp(s * p.x, 0.093, 0.427);
+        p.z = footZ + clamp(p.z - footZ, -0.338, 0.338);
+      }
       anchor.copy(p);
 
       // Solve through the parent frame. The distal segment rolls during
@@ -1556,7 +1675,13 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
       lower.quaternion.copy(shin).invert().multiply(ankle);
       upper.quaternion.copy(q);
       local.copy(ankle).invert().multiply(inv);
-      local.multiply(q.setFromAxisAngle(yawAxis, leg.heading + pivotAngle));
+      if (leg.planted) {
+        // A banked turn changes all three axes of the root. Preserve the
+        // landing orientation relative to the floor until the toes lift.
+        local.multiply(q.copy(frame).invert().multiply(leg.orientation));
+      } else {
+        local.multiply(q.setFromAxisAngle(yawAxis, leg.heading + pivotAngle));
+      }
       // Toe-off lags the intended swing while the planted foot releases.
       // Limit the roll by the actual clearance of the 0.162 long forefoot.
       const roll = lerp(

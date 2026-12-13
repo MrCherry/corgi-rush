@@ -62,6 +62,7 @@ Treats return after 26 seconds, golden biscuits after 40, chests after 48 and fi
 | Glide and dive | WASD or left stick to steer, hold Shift or Dive for a faster descent |
 | Expand or collapse the map | M or tap the radar |
 | Move relative to the camera | WASD or arrow keys |
+| Walk slowly | Hold V while moving, or nudge the touch stick. Shift takes priority. |
 | Look around | Play and Resume request mouse capture. Move the mouse to orbit in either direction, including full vertical turns. If the cursor stays visible, hold it at an edge to continue rotating. With Mouse look off, drag with the middle mouse button. |
 | Zoom and recenter | Wheel to zoom, C to reset, Z and X to rotate without a mouse |
 | Snap at a nearby rival or hit a tennis ball | Click or hold the left mouse button, or press F |

@@ -1,7 +1,8 @@
 import { skyGLSL } from "./sky";
 import { footpaths } from "./paths";
 import * as THREE from "three";
-import { elevationAt, elevationGLSL } from "../ground";
+import { elevationAt } from "../ground";
+import { elevationGLSL, groundMap } from "../height-map";
 import { regions } from "../regions";
 import { terrainGrid, tiledFloor } from "./terrain";
 import { woodland } from "./woodland";
@@ -276,6 +277,7 @@ export function grass(
     shader.uniforms.breeze = breeze;
     shader.uniforms.player = player;
     if (heights) shader.uniforms.heightField = { value: heights };
+    else shader.uniforms.terrainHeights = { value: groundMap(region) };
     const trails = footpaths(region);
     shader.uniforms.trails = { value: trails.map };
     shader.vertexShader =
@@ -681,7 +683,7 @@ function drift(scene: THREE.Scene, random: Random) {
   seeds.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   const clock = { value: 0 };
   const material = new THREE.ShaderMaterial({
-    uniforms: { clock },
+    uniforms: { clock, terrainHeights: { value: groundMap(0) } },
     transparent: true,
     depthWrite: false,
     vertexShader: `

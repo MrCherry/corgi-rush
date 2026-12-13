@@ -131,8 +131,10 @@ class DogMotion {
     pose.angry = p.fury > 0 || p.bite > 0;
     pose.limp = lerp(a.limp, b.limp, t);
     // Keep the landing cue on the same interpolated tick as the feet.
+    // Climbing a steep ramp can be as fast vertically as taking off.
     pose.airborne =
-      pose.limp < 0.5 && (pose.clearance > 0.115 || pose.verticalSpeed > 4.9);
+      pose.limp < 0.5 &&
+      (pose.clearance > 0.115 || p.launching || p.descending);
     pose.rampDistance =
       deckSpeed === undefined ? undefined : lerp(a.row, b.row, t);
     if (deckSpeed !== undefined) {

@@ -73,6 +73,25 @@ function pointer(horizon = false) {
     );
   return { controls, lock, move, canvas, doc, pause, key, mouse };
 }
+it("keeps a steady walking pace on diagonals and leaves diving and sprinting free", () => {
+  const { controls, key } = pointer();
+  controls.angle = 0.72;
+  const pace = (glide = false) => {
+    const { x, z } = controls.read(glide);
+    return Math.hypot(x, z);
+  };
+  key("KeyW");
+  key("KeyV");
+  const walk = pace();
+  expect(walk).toBeGreaterThan(0.1);
+  expect(walk).toBeLessThan(0.3);
+  expect(pace(true)).toBeCloseTo(1);
+  key("KeyA");
+  expect(pace()).toBeCloseTo(walk);
+  key("ShiftLeft");
+  expect(pace()).toBeGreaterThanOrEqual(1);
+  expect(controls.read().sprint).toBe(true);
+});
 describe("mouse actions", () => {
   it("allows Rage during a held bite and only consumes Rage once", () => {
     const { controls, mouse, key } = pointer();

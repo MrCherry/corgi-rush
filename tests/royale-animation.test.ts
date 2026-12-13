@@ -312,6 +312,105 @@ describe("Pembroke animation", () => {
   });
 
   it.each([30, 60, 120])(
+    "steps through a tight pivot with the head leading the chest and hips at %i Hz",
+    (hz) => {
+      const { pose, dt, root, joint, position } = rig(hz);
+      root.rotation.order = "YXZ";
+      const feet = ["pawFL", "pawFR", "pawBL", "pawBR"].map(joint);
+      for (let i = 0; i < hz; i++) pose({});
+      const prev = feet.map((foot) => foot.getWorldPosition(new Vector3()));
+      const rotations = feet.map((foot) =>
+        foot.getWorldQuaternion(new Quaternion()),
+      );
+      const steps = [0, 0, 0, 0];
+      let slip = 0,
+        twist = 0,
+        supported = 0,
+        chest = 0,
+        head = 0,
+        hips = 0,
+        closest = Infinity;
+      for (let i = 0; i < 2 * hz; i++) {
+        const turn = Math.min(7, 80 * (i + 1) * dt);
+        root.rotation.y += turn * dt;
+        pose({ speed: 0, turn });
+        let contact = false;
+        feet.forEach((foot, index) => {
+          const point = foot.getWorldPosition(new Vector3());
+          const q = foot.getWorldQuaternion(new Quaternion());
+          if (point.y <= 0.09400001) {
+            contact = true;
+            if (prev[index].y <= 0.09400001) {
+              slip = Math.max(slip, point.distanceTo(prev[index]));
+              twist = Math.max(twist, q.angleTo(rotations[index]));
+            } else steps[index]++;
+          }
+          prev[index].copy(point);
+          rotations[index].copy(q);
+        });
+        closest = Math.min(
+          closest,
+          prev[0].distanceTo(prev[1]),
+          prev[2].distanceTo(prev[3]),
+        );
+        if (i >= hz) {
+          if (contact) supported++;
+          const yaw = joint("body").rotation.y;
+          chest += yaw * dt;
+          hips += (yaw + joint("hip").rotation.y) * dt;
+          head += (yaw + joint("head").rotation.y) * dt;
+        }
+      }
+      expect(supported).toBe(hz);
+      expect(Math.min(...steps)).toBeGreaterThan(5);
+      expect(closest).toBeGreaterThan(0.16);
+      expect(slip).toBeLessThan(0.0001);
+      expect(twist).toBeLessThan(0.0001);
+      expect(chest).toBeGreaterThan(0.07);
+      expect(head).toBeGreaterThan(chest + 0.18);
+      expect(hips).toBeLessThan(-0.07);
+      for (let i = 0; i < hz; i++) pose({});
+      for (const foot of feet)
+        expect(position(foot.name).y).toBeCloseTo(0.094, 4);
+    },
+  );
+
+  it.each([-2, 2])(
+    "lengthens the outer steps on a %i radian per second curve",
+    (turn) => {
+      const { pose, root, dog, dt, position } = rig(60);
+      const lengths = [0, 0, 0, 0],
+        counts = [0, 0, 0, 0];
+      const previous: (Vector3 | undefined)[] = [];
+      for (let i = 0; i < 240; i++) {
+        root.rotation.y += turn * dt;
+        root.position.x += Math.sin(root.rotation.y) * dt;
+        root.position.z += Math.cos(root.rotation.y) * dt;
+        pose({ speed: 1, turn });
+        if (i < 60) continue;
+        dog.paws.forEach((paw, k) => {
+          if (!(dog.pawStrikes & (1 << k))) return;
+          const point = position(paw.name);
+          const last = previous[k];
+          if (last) {
+            lengths[k] += point.distanceTo(last);
+            counts[k]++;
+          }
+          previous[k] = point;
+        });
+      }
+      expect(Math.min(...counts)).toBeGreaterThan(3);
+      for (const pair of [0, 2]) {
+        const outer = pair + (turn > 0 ? 1 : 0),
+          inner = pair + (turn > 0 ? 0 : 1);
+        expect(lengths[outer] / counts[outer]).toBeGreaterThan(
+          (lengths[inner] / counts[inner]) * 1.3,
+        );
+      }
+    },
+  );
+
+  it.each([30, 60, 120])(
     "holds the contact point and orientation through a curved run at %i Hz",
     (hz) => {
       const { pose, position, joint, dt, root } = rig(hz);

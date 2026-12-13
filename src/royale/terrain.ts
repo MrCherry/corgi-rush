@@ -15,7 +15,7 @@ export function fromLocal(region: number, x: number, z: number) {
 }
 
 // Hills have broad, level crowns and a clear corridor beneath the flyover.
-// The same radial profile drives the visual mesh, grass shader and colliders.
+// Ground grading blends these hills into level foundations and doorways.
 const hills = [
   // local center, radius, elevation. Scatter smaller mounds to break up the skylines.
   [
@@ -105,23 +105,3 @@ export function elevationAt(region: number, x: number, z: number) {
     (1 - smooth(size - 3, size + 1, Math.hypot(x, z)))
   );
 }
-const num = (n: number) => n.toFixed(7);
-export const elevationGLSL = `
-float elevationAt(int region,vec2 xz){
-  float size=float[6](${regions.map((r) => num(r.size)).join(",")})[region];
-  float a=float[6](${axes.map(num).join(",")})[region];
-  vec2 p=mat2(cos(a),sin(a),-sin(a),cos(a))*xz;
-  float h=0.;
-  vec2 q=(p+vec2(.87*sin(p.y*.41)+.4*cos(p.x*.62),.75*sin(p.x*.57)))/size;
-  ${hills
-    .map(
-      (list, i) => `if(region==${i}){
-    ${list.map(([x, z, r, h]) => `h+=${num(h)}*(1.-smoothstep(${num(0.21 * r)},${num(r)},distance(q,vec2(${num(x)},${num(z)}))));`).join("\n")}
-  }`,
-    )
-    .join("\n")}
-  if(region==0) return (h*4.35+1.7+1.05*cos(.081*xz.x+.025*xz.y)+.64*sin(.126*xz.y-.051*xz.x))*smoothstep(23.,54.,length(xz))*(1.-smoothstep(size-23.,size,length(xz)));
-  if(region==3)h*=1.6;
-  if(region==5)h=h*1.35+.46*(1.+cos(.54*p.x)*cos(.4*p.y));
-  return h*smoothstep(2.8,5.9,abs(p.y))*(1.-smoothstep(size-3.,size+1.,length(xz)));
-}`;

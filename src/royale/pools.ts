@@ -1,6 +1,6 @@
 import * as T from "three";
 import { panoramaGLSL } from "./panorama";
-import { elevationGLSL } from "./ground";
+import { elevationGLSL, groundMap } from "./height-map";
 import type { Patch } from "./regions";
 
 // Both layers use world-space coordinates, so moving the camera changes
@@ -153,6 +153,7 @@ export function makePools(scene: T.Scene, region: number) {
     lights: true,
     uniforms: {
       ...T.UniformsUtils.clone(T.UniformsLib.lights),
+      terrainHeights: { value: groundMap(region) },
       time,
       substrate: { value: tiled(ice ? "snow.webp" : "sand.webp") },
       grain: { value: tiled(ice ? "snow-n.webp" : "grain.webp", false) },

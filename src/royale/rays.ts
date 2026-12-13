@@ -1,5 +1,5 @@
 import * as T from "three";
-import { elevationGLSL } from "./ground";
+import { elevationGLSL, groundMap } from "./height-map";
 
 // Raster primary visibility preserves skinned fur and grass. Trace secondary
 // rays against the camera's depth field, including the moving characters.
@@ -201,6 +201,7 @@ export class Lighting {
     disco: { value: 0 },
     time: { value: 0 },
     surface: { value: 0 },
+    terrainHeights: { value: groundMap(0) },
     pools: {
       value: Array.from({ length: 6 }, () => new T.Vector3(500, 500, 1)),
     },
@@ -222,6 +223,7 @@ export class Lighting {
   }
   terrain(surface: number, pools: { x: number; z: number; r: number }[]) {
     this.density = [0.086, 0.072, 0.036, 0.124, 0.12, 0][surface];
+    this.uniforms.terrainHeights.value = groundMap(surface);
     this.uniforms.surface.value = surface === 3 || surface === 5 ? 0 : surface;
     this.uniforms.night.value = Number(surface === 2 || surface === 5);
     pools.forEach((p, i) => this.uniforms.pools.value[i].set(p.x, p.z, p.r));

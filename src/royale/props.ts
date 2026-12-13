@@ -2,7 +2,8 @@ import * as T from "three";
 import { Biscuits, FeatherTrail, pearl } from "./collectibles";
 import type { Dog } from "./dog";
 import { prizes } from "./loot";
-import { below, elevationGLSL } from "./ground";
+import { below } from "./ground";
+import { elevationGLSL, groundMap } from "./height-map";
 import type { Motion } from "./motion";
 import type { Match, Notice } from "./match";
 
@@ -138,6 +139,7 @@ function storm() {
         time: { value: 0 },
         radius: { value: 22 },
         region: { value: 0 },
+        terrainHeights: { value: groundMap(0) },
       },
       depthWrite: false,
       transparent: true,
@@ -290,6 +292,7 @@ export class Props extends T.Group {
     this.wall.scale.set(r, 1, r);
     this.wall.material.uniforms.time.value = time;
     this.wall.material.uniforms.region.value = match.region;
+    this.wall.material.uniforms.terrainHeights.value = groundMap(match.region);
     this.wall.material.uniforms.radius.value = r;
     for (const p of match.pups) {
       const bubble = this.bubbles[p.id];

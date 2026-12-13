@@ -107,7 +107,7 @@ export function mount() {
             `<button data-key="${key}" aria-label="${name}">${icon(image)}<span>${name}</span>${key === "KeyF" ? mouseKey("LMB", caption) : key === "KeyQ" ? mouseKey("RMB", caption) : `<kbd>${caption}</kbd>`}</button>`,
         )
         .join("")}</div>
-      <div id="move-hint"><kbd>WASD</kbd> Move <span id="look-help"></span></div>
+      <div id="move-hint"><kbd>WASD</kbd> Move <kbd>V</kbd> Walk <span id="look-help"></span></div>
     </div>
     <div id="establishing" hidden><span>Drop zone</span><strong id="landmark"></strong></div>
     <button id="leave-plane" data-key="Space" hidden>${mouseKey("LMB", "Space")}<b>Jump from plane</b></button>
@@ -178,6 +178,7 @@ export function help() {
       <div>${mouseKey("LMB", "F")} <strong>Bite</strong></div><div>${mouseKey("RMB", "Q")} <strong>Rage</strong></div>
       <div><kbd>WASD</kbd> Move</div><div><kbd>Space</kbd> Jump</div>
       <div><kbd>Shift</kbd> Hold to sprint</div><div><kbd>E</kbd> Dance</div>
+      <div><kbd>V</kbd> Hold to walk</div><div><kbd>M</kbd> Map</div>
       <div><kbd>Wheel</kbd> Zoom</div><div><kbd>Esc</kbd> Pause</div>
     </div>
     <p>${prefs.mouse ? "Play captures the mouse for continuous turns and vertical orbits. If your cursor stays visible, hold it at an edge to keep turning. Esc releases the mouse and pauses. Enable Keep horizon level in Settings to avoid flipping over." : "Drag with the middle mouse button to look around."} Press C to reset the camera.</p>

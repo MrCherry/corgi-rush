@@ -8,6 +8,7 @@ import {
   type Contact,
 } from "./fangs";
 import { decide, recoilFromCat } from "./brain";
+import { steeringStep } from "./locomotion";
 import { Cats } from "./cats";
 import { Airlift, safeImpactSpeed } from "./drop";
 import { firstTree, groves } from "./groves";
@@ -156,6 +157,7 @@ export class Pup {
   private lightTime = 0;
 
   jumpTimer = 0;
+  launching = false;
   invulnerable = 0;
   dancing = 0;
   zoom = 0;
@@ -245,7 +247,7 @@ export class Pup {
     return below(this.region, a.x, a.z, a.y - 0.16);
   }
   get inAir() {
-    return this.pos.y > this.floor + 0.635 || this.velocity.y > 4.9;
+    return this.descending || this.launching || this.pos.y > this.floor + 0.635;
   }
   get alive() {
     return !this.place;
@@ -585,8 +587,13 @@ export class Match {
   private move(p: Pup, input: Command) {
     const v = p.velocity,
       at = p.pos;
-    const moving = Math.hypot(input.x, input.z) > 0.1;
-    const grounded = !p.inAir;
+    const strength = Math.min(1, Math.hypot(input.x, input.z));
+    const moving = strength > 0.1;
+    const floor = p.floor;
+    // A takeoff on rising ground can need several ticks to clear the
+    // contact margin. Only a jump or spring may start this state.
+    p.launching &&= v.y > 0 && at.y <= floor + 0.635;
+    const grounded = !p.launching && at.y <= floor + 0.635;
     if (input.dance && grounded && !p.dancing && !p.bite) {
       p.dancing = step;
       this.notify("dance", p);
@@ -638,18 +645,22 @@ export class Match {
     }
     const lunge = p.bite > 0.16;
     const delta = (lunge ? p.lockedHeading : direction) - p.facing;
-    const turn = clamp(
-      Math.atan2(Math.sin(delta), Math.cos(delta)),
-      step * (lunge ? 19 : 11),
-    );
+    const arc = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const turn =
+      lunge || p.bump
+        ? clamp(arc, (lunge ? 19 : 12) * step)
+        : steeringStep(arc, p.spin, step, strength);
     // Plant the paws during a turnaround. The bite window opens after the pivot.
     const pivot = p.bite > 0.29 && Math.cos(delta) < 0.6;
     if (pivot) p.bite = biteDuration;
     p.facing += turn;
     p.spin = clamp(turn / step, 12);
     p.body.setRotation(yaw(p.facing), true);
+    const fx = Math.sin(p.facing),
+      fz = Math.cos(p.facing);
     let vy = v.y;
     if (input.jump && grounded && p.jumpTimer <= 0) {
+      p.launching = true;
       p.jumpTimer = 0.67;
       vy = p.bounce ? 8.6 : 6.7;
       this.notify("jump", p);
@@ -660,24 +671,52 @@ export class Match {
     const wet =
       grounded &&
       (this.region === 4
-        ? p.floor < 0.085
+        ? floor < 0.085
         : this.terrain.pools.some((pool) => inside(at, pool)));
     const run =
-      Math.min(1, Math.hypot(input.x, input.z)) *
+      (moving ? strength : 0) *
       ((p.zoom ? 10 : p.fury > 0 ? 8.7 : 6.7) + (p.sprinting ? 4 : 0)) *
       (wet ? (this.region === 2 ? 1.18 : 0.78) : 1);
-    const speed = pivot ? 0 : p.bite > 0.22 ? Math.max(8.6, run) : run;
-    const k = pivot
-      ? 0.5
-      : p.bump > 0.25
-        ? 0.016
-        : !grounded
-          ? 0.096
-          : wet && this.region === 2
-            ? 0.049
-            : 0.26;
-    let vx = v.x + (Math.sin(p.facing) * speed - v.x) * k,
-      vz = v.z + (Math.cos(p.facing) * speed - v.z) * k;
+    let speed = pivot ? 0 : p.bite > 0.22 ? Math.max(8.6, run) : run;
+    const footing = grounded && !p.launching && p.bump <= 0.25;
+    const plant = footing && !p.bump && !lunge && !(wet && this.region === 2);
+    // Shed forward momentum before a reversal. At ordinary steering
+    // angles the stride stays full length.
+    const alignment = Math.cos(arc - turn);
+    if (plant) speed *= Math.max(0, Math.min(1, (alignment + 0.45) / 1.33));
+    let grade = 0;
+    if (footing && speed) {
+      // Pace is measured along the path. On a slope, reserve part of
+      // the stride for lifting the body instead of adding it on top.
+      const rise =
+        below(this.region, at.x + fx * 0.36, at.z + fz * 0.36, at.y) - floor;
+      if (Math.abs(rise) < 0.34) {
+        grade = rise / 0.36;
+        speed /= Math.hypot(1, grade);
+      }
+    }
+    let k = 0.26;
+    if (pivot) k = 0.5;
+    else if (p.bump > 0.25) k = 0.016;
+    else if (!grounded) k = 0.096;
+    else if (wet && this.region === 2) k = 0.049;
+    else if (plant) {
+      // Short first step from rest, firmer push uphill against gravity.
+      const pace = Math.hypot(v.x, v.z);
+      if (alignment < 0) k = 0.35;
+      else if (speed > pace) {
+        // A small stick movement must still overcome static friction.
+        const push = Math.min(0.26, 0.125 + pace * 0.031);
+        k = Math.max(push, 0.44 - strength * 0.54) + Math.max(0, grade) * 0.29;
+      }
+    }
+    let vx = v.x + (fx * speed - v.x) * k,
+      vz = v.z + (fz * speed - v.z) * k;
+    if (plant && moving) {
+      const skid = (vx * fz - vz * fx) * 0.29;
+      vx -= skid * fz;
+      vz += skid * fx;
+    }
     if (!pivot && p.bite > 0.22 && p.lockedTarget >= 0) {
       const target = this.pups[p.lockedTarget];
       if (target.alive && !target.tumble) {
@@ -696,10 +735,11 @@ export class Match {
       this.terrain.pads.some((pad) => inside(at, pad))
     ) {
       vy = 9.6;
+      p.launching = true;
       p.spring = 2.35;
       this.notify("spring", p);
     }
-    if (at.y < p.floor + 1.6 && !p.bump) {
+    if (at.y < floor + 1.6 && !p.bump) {
       for (const post of this.terrain.posts) {
         const d = distance(at, post);
         if (
@@ -725,15 +765,18 @@ export class Match {
       vx -= (at.x * correction) / radius;
       vz -= (at.z * correction) / radius;
     }
-    if (grounded && vy < 4.9 && !p.jumpTimer) {
-      const base = p.floor;
+    if (footing && !p.launching && p.bump <= 0.25) {
       const next = below(
         this.region,
         at.x + vx * 0.048,
         at.z + vz * 0.048,
         at.y,
       );
-      if (Math.abs(next - base) < 0.42) vy = (next - base) / 0.048;
+      // Pull back onto the trail as it crests. Leave actual ledges to gravity.
+      const rise = next - floor;
+      if (Math.abs(rise) < 0.42)
+        vy = rise / 0.048 - Math.max(0, at.y - floor - 0.545) * 9;
+      else if (rise < 0) vy = Math.min(0, vy);
     }
     p.body.setLinvel({ x: vx, y: vy, z: vz }, true);
     // The contact solver removes the downward velocity on impact.
@@ -970,6 +1013,7 @@ export class Match {
     p.jumpTimer = Math.max(0, p.jumpTimer - step);
     p.fury = Math.max(0, p.fury - step);
     if (p.tumble) {
+      p.launching = false;
       if (p.tumble.update()) {
         p.tumble = undefined;
         p.invulnerable = p.id ? 0.48 : 0.76;

@@ -175,6 +175,28 @@ function build(region: number) {
       homes.push(chosen);
     }
   }
+  // Leave enough land between the outer foundations and the shoreline
+  // for a gentle descent. Then share the cut and fill across short streets.
+  // Revisit pairs since levelling one street also moves its neighbours.
+  for (let pass = 0; pass < 4; pass++) {
+    for (const [i, a] of homes.entries()) {
+      const shore = size - Math.hypot(a.x, a.z) - a.reach;
+      a.y = Math.min(a.y, (shore - 0.5) * 0.16);
+      for (let j = 0; j < i; j++) {
+        const b = homes[j];
+        const gap = Math.hypot(a.x - b.x, a.z - b.z) - a.reach - b.reach;
+        // Two flat 1.5 m aprons, then a 6% street grade. Beyond the
+        // village keep the original hills between distant buildings.
+        const limit =
+          Math.max(0, gap - 3) * 0.06 + Math.max(0, gap - 15) * 0.27;
+        const delta = a.y - b.y;
+        if (Math.abs(delta) <= limit) continue;
+        const shift = (delta - Math.sign(delta) * limit) / 2;
+        a.y -= shift;
+        b.y += shift;
+      }
+    }
+  }
   return homes;
 }
 export function shelters(region: number): Shelter[] {

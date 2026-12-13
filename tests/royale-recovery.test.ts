@@ -27,6 +27,32 @@ beforeAll(async () => {
 });
 
 describe("impact, bracing and recovery", () => {
+  it("keeps paws on a steep climb until a real launch or a gap below the feet", () => {
+    const match = new Match(77);
+    try {
+      const motion = new Motion();
+      const p = match.player;
+      p.body.setTranslation({ x: 0, y: 0.52, z: 20 }, true);
+      p.body.setTranslation({ ...p.pos, y: p.floor + 0.52 }, true);
+      p.body.setLinvel({ x: 0, y: 6.4, z: 9 }, true);
+      motion.capture(match, true);
+      motion.sample(match, 1);
+      const { pose } = motion.dogs[p.id];
+      expect(pose.airborne).toBe(false);
+      p.launching = true;
+      motion.capture(match);
+      motion.sample(match, 0.5);
+      expect(pose.airborne).toBe(true);
+      p.launching = false;
+      p.body.setLinvel({ x: 0, y: -1, z: 0 }, true);
+      p.body.setTranslation({ ...p.pos, y: p.floor + 1 }, true);
+      motion.capture(match);
+      motion.sample(match, 1);
+      expect(pose.airborne).toBe(true);
+    } finally {
+      match.dispose();
+    }
+  });
   it("starts a sore paw once and leaves the next hit to its own reaction", () => {
     const match = new Match(77);
     try {

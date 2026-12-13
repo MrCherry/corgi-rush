@@ -1,7 +1,8 @@
 import { paintPaths } from "./valley/paths";
 import { panoramaGLSL } from "./panorama";
 import * as T from "three";
-import { elevationAt, elevationGLSL } from "./ground";
+import { elevationAt } from "./ground";
+import { elevationGLSL, groundMap } from "./height-map";
 import {
   tiledFloor,
   terrainGrid,
@@ -156,7 +157,11 @@ function dust(
   const sand = new T.Points(
     air,
     new T.ShaderMaterial({
-      uniforms: { radius: { value: radius }, clock },
+      uniforms: {
+        radius: { value: radius },
+        clock,
+        terrainHeights: { value: groundMap(3) },
+      },
       transparent: true,
       depthWrite: false,
       vertexShader: `

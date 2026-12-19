@@ -1,4 +1,6 @@
 import type { Shelter } from "../shelters";
+import { facadeFinish, roofCladding } from "./finishes";
+import { regionalTower } from "./towers";
 import { upperStorey } from "./alpine";
 import { hallSpire, hayDoors, vane, workshopRoof } from "./landmarks";
 import { ceiling, roofLayout, type Tower } from "../roof";
@@ -6,7 +8,6 @@ import {
   Structure,
   metal,
   paint,
-  slate,
   sheet,
   tile,
   plank,
@@ -209,7 +210,6 @@ function tower(
   b: Structure,
   { x, z, base, variant, hall, tall, radius, top, rise }: Tower,
   trim: number,
-  moon: boolean,
 ) {
   b.silhouette = true;
   b.face(x, z, 0);
@@ -221,8 +221,9 @@ function tower(
     top - base + 0.5,
     2 * radius,
     0xffe9cf,
-    moon ? sheet : brick,
+    brick,
   );
+
   for (const level of [top - 0.123, top - (hall ? 2.289 : 1.42)]) {
     b.box(
       0,
@@ -235,6 +236,7 @@ function tower(
       plaster,
     );
   }
+
   for (const sx of sides)
     for (const sz of sides) {
       b.box(
@@ -247,21 +249,23 @@ function tower(
         trim,
       );
     }
+
   for (let side = 0; side < 4; side++) {
     b.face(x, z, (side * PI) / 2);
     b.silhouette = false;
     if (hall) {
       b.silhouette = true;
       clock(b, top - 1.189, radius + 0.035, 1.687);
-    } else if (tall && !moon) clock(b, top - 0.796, radius + 0.029, 0.93);
+    } else if (tall) clock(b, top - 0.796, radius + 0.029, 0.93);
     else
       attic(b, 0, top - 0.771, radius + 0.019, 2 * radius - 0.226, 0.888, trim);
   }
   b.face(x, z, 0);
   b.silhouette = true;
   b.box(0, top, 0, 2 * radius + 0.42, 0.141, 2 * radius + 0.42, dark);
+
   if (hall) hallSpire(b, top, rise);
-  else if (!moon) {
+  else {
     const tip = top + rise;
     b.cone(
       0,
@@ -273,9 +277,6 @@ function tower(
     );
     b.drum(0, tip + 0.104, 0, 0.056, 0.622, copper);
     b.oval(0, tip - 0.016, 0, 0.171, 0.218, 0.171, copper);
-  } else {
-    b.drum(0, top + 0.513, 0, 0.073, 1.05, iron);
-    b.drum(0, top + 1.04, 0, 0.141, 0.184, 0xff3820, light);
   }
   b.silhouette = false;
 }
@@ -307,6 +308,37 @@ function stack(
   b.silhouette = false;
 }
 
+function alpineGable(
+  b: Structure,
+  D: number,
+  top: number,
+  rise: number,
+  kind: number,
+  timber: number,
+  barn: boolean,
+) {
+  if (barn) {
+    for (const j of sides) {
+      b.box(
+        j * D * 0.162,
+        top + rise * 0.296,
+        0.204,
+        Math.hypot(D * 0.303, rise * 0.523),
+        0.118,
+        0.094,
+        cream,
+        paint,
+        -j * atan2(rise * 0.523, D * 0.303),
+      );
+    }
+    attic(b, 0, top + rise * 0.477, 0.224, 1.146, 0.763, cream);
+  } else if (kind === 0) {
+    attic(b, 0, top + 0.767, 0.217, 1.185, 1.042, cream);
+    balcony(b, 0, top + 0.026, Math.min(3.41, D * 0.58), timber, false);
+  } else if (kind === 2)
+    clock(b, top + rise * 0.472, 0.231, Math.min(1.19, rise * 0.55));
+}
+
 export function skyline(
   b: Structure,
   h: Shelter,
@@ -316,41 +348,25 @@ export function skyline(
   accent: number,
 ) {
   const { width: W, depth: D, style: kind, height: H } = h;
+
   const layout = roofLayout(region, h, index);
   const { role, top, half, height, peak } = layout;
   if (role) upperStorey(b, h, role, accent);
+
   const snow = region === 2,
     moon = region === 5,
     flat = height(half) === height(-half) && peak === height(half);
   const over =
     role === "inn" ? 1.007 : kind === 0 ? 0.735 : flat ? 0.185 : 0.492;
-  const tiles = kind === 2 && region !== 4;
-  const cover = snow
-    ? paint
-    : moon || kind === 1
-      ? sheet
-      : tiles
-        ? tile
-        : slate;
-  const color =
-    role === "farm"
-      ? 0x9ca9a2
-      : role === "inn"
-        ? index % 2
-          ? 0x80969b
-          : 0x9a8b7b
-        : role === "villa"
-          ? index % 2
-            ? 0xc88267
-            : 0xf6c999
-          : snow
-            ? 0xf9fcff
-            : tiles
-              ? 0xedcebd
-              : kind === 0
-                ? 0xb5c3cb
-                : 0xb0bec7;
-  const timber = kind === 1 ? trim : region === 1 ? 0x776b5a : dark;
+  const { surface, wallTint } = facadeFinish(region, kind, index);
+  const { cover, color, timber } = roofCladding(
+    region,
+    kind,
+    index,
+    trim,
+    role,
+  );
+
   b.section = roof;
   b.silhouette = true;
   b.face(0, 0, 0);
@@ -363,6 +379,7 @@ export function skyline(
     D + 0.19,
     moon ? iron : timber,
   );
+
   if (flat) {
     b.box(
       0,
@@ -495,8 +512,9 @@ export function skyline(
           angle,
         );
       }
+
       b.silhouette = false;
-      if (role === "hall" || role === "workshop") {
+      if (cover === sheet) {
         // Standing seams follow the same plane on both leaves, including
         // the workshop's long single-pitch roof.
         const seams = Math.ceil(W / 0.742);
@@ -541,6 +559,7 @@ export function skyline(
           );
         b.detail = false;
       }
+
       for (let i = -5; i <= 5; i++) {
         b.box(
           i * W * 0.095,
@@ -556,6 +575,7 @@ export function skyline(
         );
       }
       b.silhouette = true;
+
       const eave = height(s * half) - (role ? 0.074 : 0);
       if (eave > top + 0.13)
         b.box(
@@ -565,8 +585,8 @@ export function skyline(
           W,
           eave - top + 0.06,
           0.106,
-          kind === 1 ? 0xffe8c9 : 0xcfa287,
-          kind === 1 ? brick : plank,
+          region ? wallTint : kind === 1 ? 0xffe8c9 : 0xcfa287,
+          region ? surface : kind === 1 ? brick : plank,
         );
     }
     b.box(
@@ -576,7 +596,7 @@ export function skyline(
       W + over * 2 + 0.28,
       0.069,
       0.154,
-      snow ? 0xffffff : tiles ? 0x954230 : iron,
+      snow ? 0xffffff : cover === tile ? 0x954230 : iron,
     );
     for (const s of sides) {
       b.face((s * W) / 2, 0, (s * PI) / 2);
@@ -589,13 +609,22 @@ export function skyline(
           edge < 0 ? eave : peak,
           edge < 0 ? peak : eave,
           0.061,
-          role === "farm" ? 0xbd6650 : kind === 0 ? 0xc68a5b : cream,
-          kind === 0 ? plank : plaster,
+          region
+            ? wallTint
+            : role === "farm"
+              ? 0xbd6650
+              : kind === 0
+                ? 0xc68a5b
+                : cream,
+          region ? surface : kind === 0 ? plank : plaster,
         );
       }
+
       b.box(0, top + 0.073, 0.078, D + 0.19, 0.208, 0.186, timber);
       b.silhouette = false;
-      if (peak > top + 1.41) {
+
+      const alpine = region === 0 || region === 2;
+      if (alpine && peak > top + 1.41) {
         const rise = peak - top;
         for (let i = -3; i <= 3; i++) {
           const length = rise * (1 - Math.abs(i) * 0.228);
@@ -609,30 +638,13 @@ export function skyline(
             timber,
           );
         }
-        if (role === "farm") {
-          for (const j of sides) {
-            b.box(
-              j * D * 0.162,
-              top + rise * 0.296,
-              0.204,
-              Math.hypot(D * 0.303, rise * 0.523),
-              0.118,
-              0.094,
-              cream,
-              paint,
-              -j * atan2(rise * 0.523, D * 0.303),
-            );
-          }
-          attic(b, 0, top + rise * 0.477, 0.224, 1.146, 0.763, cream);
-        } else if (kind === 0 && region !== 5) {
-          attic(b, 0, top + 0.767, 0.217, 1.185, 1.042, cream);
-          balcony(b, 0, top + 0.026, Math.min(3.41, D * 0.58), timber, false);
-        } else if (kind === 2)
-          clock(b, top + rise * 0.472, 0.231, Math.min(1.19, rise * 0.55));
+
+        alpineGable(b, D, top, rise, kind, timber, role === "farm");
       }
       b.silhouette = true;
     }
   }
+
   for (const { side, x, bottom, width } of layout.dormers) {
     b.face(0, side * half, side > 0 ? 0 : PI);
     dormer(b, x, bottom, width, timber, cover, color, role === "farm");
@@ -640,7 +652,10 @@ export function skyline(
   if (role === "farm")
     vane(b, index % 2 ? W * 0.351 : -W * 0.351, peak, accent);
   if (layout.workshop) workshopRoof(b, layout.workshop);
-  if (layout.tower) tower(b, layout.tower, accent, moon);
+  if (layout.tower) {
+    if (region === 0 || region === 2) tower(b, layout.tower, accent);
+    else regionalTower(b, layout.tower, region, accent);
+  }
   if (layout.stacks.length) {
     b.face(0, 0, 0);
     for (const { x, z, y, w } of layout.stacks) stack(b, x, z, y, w, kind);

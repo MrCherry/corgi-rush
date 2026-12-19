@@ -1,7 +1,14 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import * as T from "three";
+import { shelters } from "../src/royale/shelters";
 import { makeLodges } from "../src/royale/lodges";
-import { cedar, plank } from "../src/royale/lodges/structure";
+import {
+  brick,
+  cedar,
+  plank,
+  plaster,
+  sheet,
+} from "../src/royale/lodges/structure";
 import { lodgeEye } from "../src/royale/lodges/detail";
 
 const scene = new T.Scene();
@@ -106,3 +113,38 @@ it("keeps wooden chalet finishes off lunar stairs, walls and doors", () => {
   expect(finishes).not.toContain(plank);
   expect(finishes).not.toContain(cedar);
 });
+
+it.each([1, 2, 3, 4, 5])(
+  "varies the street-facing cladding throughout arena %i",
+  (region) => {
+    const town = new T.Scene();
+    makeLodges(town, region);
+
+    const walls = new Set<number>();
+    const tints = new Set<string>();
+    const homes = shelters(region);
+    let home = 0;
+
+    for (const building of town.children) {
+      if (!(building instanceof T.Mesh)) continue;
+      const facade = homes[home++].depth / 2;
+      const { position, normal, color, finish } = building.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        if (
+          Math.abs(position.getZ(i) - facade) > 0.001 ||
+          normal.getZ(i) < 0.99 ||
+          Math.abs(position.getY(i) - 0.65) > 0.001
+        )
+          continue;
+        walls.add(finish.getX(i));
+        tints.add([color.getX(i), color.getY(i), color.getZ(i)].join(","));
+        break;
+      }
+    }
+
+    expect(tints.size).toBeGreaterThanOrEqual(8);
+    if (region === 4 || region === 1) expect(walls.has(brick)).toBe(false);
+    if (region === 1) expect(walls.has(plaster)).toBe(true);
+    if (region === 5) expect(walls.has(sheet)).toBe(true);
+  },
+);

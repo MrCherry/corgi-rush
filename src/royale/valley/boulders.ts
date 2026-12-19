@@ -10,8 +10,9 @@ export function boulders(
   scene: THREE.Scene,
   loader: THREE.TextureLoader,
   random: () => number,
+  region = 0,
 ) {
-  const paths = footpaths(0);
+  const paths = footpaths(region);
   const map = loader.load("rock_boulder_cracked.webp");
   const relief = loader.load("rock_boulder_cracked-n.webp");
   const lichen = loader.load("lichen_rock.webp");
@@ -20,6 +21,7 @@ export function boulders(
     tex.anisotropy = 4;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   }
+
   const granite = new THREE.MeshStandardMaterial({
     map,
     vertexColors: true,
@@ -29,6 +31,7 @@ export function boulders(
     relief.dispose();
     lichen.dispose();
   });
+
   granite.onBeforeCompile = (shader) => {
     shader.uniforms.lichen = { value: lichen };
     shader.uniforms.relief = { value: relief };
@@ -43,6 +46,7 @@ export function boulders(
       rockNormal=normal;
     `,
       );
+
     // Blend in world space to preserve the grain across the rounded breaks
     // between ledges. Patches of lichen favour the upward-facing surfaces.
     shader.fragmentShader =
@@ -86,16 +90,18 @@ export function boulders(
     round = new V();
   const pebbles: THREE.Matrix4[] = [];
   const pebble = new THREE.Object3D();
-  for (const rock of groves(0)) {
+
+  for (const rock of groves(region)) {
     if (rock.kind !== "rock") continue;
     const { x, z, height, r } = rock;
-    const y = elevationAt(0, x, z);
+    const y = elevationAt(region, x, z);
     const points = rockHull(rock);
     const hull = new ConvexGeometry(
       Array.from({ length: points.length / 3 }, (_, j) =>
         new V().fromArray(points, 3 * j),
       ),
     );
+
     const tint = 0.71 + 0.58 * random();
     for (let i = 0; i < hull.attributes.position.count; i++) {
       v.fromBufferAttribute(hull.attributes.position, i);
@@ -108,6 +114,7 @@ export function boulders(
       colors.push(ao * tint, ao, ao * (1.17 - 0.23 * tint));
     }
     hull.dispose();
+
     // Loose scree is small enough to run over. The larger stones above
     // use exactly the same convex points as their colliders.
     const direction = random() * TAU;
@@ -119,7 +126,7 @@ export function boulders(
       p.x += x;
       p.z += z;
       if (paths.at(p.x, p.z) > 0.52) continue;
-      p.y = elevationAt(0, p.x, p.z);
+      p.y = elevationAt(region, p.x, p.z);
       pebble.position.copy(p);
       const size = 0.056 + 0.263 * random() ** 2;
       pebble.scale.set(size, size * (0.31 + 0.46 * random()), size * 0.74);
@@ -128,12 +135,14 @@ export function boulders(
       pebbles.push(pebble.matrix.clone());
     }
   }
+
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   const stone = new THREE.Mesh(g, granite);
   stone.castShadow = stone.receiveShadow = true;
+
   const scree = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(1),
     new THREE.MeshLambertMaterial({ map, color: 0x928fa0 }),
@@ -142,6 +151,7 @@ export function boulders(
   scree.frustumCulled = false;
   scree.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scree.receiveShadow = true;
+
   const viewer = { value: new V() };
   const fadeEnd = 68;
   scree.material.onBeforeCompile = (shader) => {
@@ -156,6 +166,7 @@ export function boulders(
       );
   };
   scene.add(stone, scree);
+
   // Keep the entire blend band resident between buffer updates, including
   // during a fast descent. The large collidable rocks never change size.
   const last = new V(Infinity, 0, 0);

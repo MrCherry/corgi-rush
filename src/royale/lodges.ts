@@ -5,6 +5,7 @@ import * as sakura from "./sakura/architecture";
 import * as moon from "./moon/architecture";
 import * as T from "three";
 import { lodgeDepth, lodgeEye, lodgeLevel } from "./lodges/detail";
+import { facadeFinish } from "./lodges/finishes";
 import { fittings, shopfront } from "./lodges/fittings";
 import { gallery, cutLoft, landingSection } from "./lodges/gallery";
 import { intersects } from "./lofts";
@@ -23,8 +24,8 @@ import {
   cedar,
   stone,
   plaster,
-  brick,
   sheet,
+  slate,
   light,
   metal,
 } from "./lodges/structure";
@@ -45,6 +46,69 @@ function lampHeight(h: Shelter) {
   return h.height - (h.loft ? 1.12 : 0.61);
 }
 
+function trimStorey(
+  b: Structure,
+  region: number,
+  span: number,
+  low: number,
+  high: number,
+  centers: number[],
+  width: number,
+  trim: number,
+  accent: number,
+) {
+  const y = (low + high) / 2;
+  b.silhouette = true;
+
+  if (region === 4) {
+    b.box(
+      0,
+      low + 0.389,
+      0.369,
+      span + 0.78,
+      0.094,
+      1.14,
+      0x384051,
+      slate,
+      0,
+      0.24,
+    );
+    b.box(0, low + 0.224, 0.919, span + 0.83, 0.136, 0.141, trim);
+    b.silhouette = false;
+
+    for (const x of centers) {
+      for (const side of [-1, 1])
+        b.box(
+          x + side * (width / 2 + 0.12),
+          y,
+          0.284,
+          0.146,
+          high - low,
+          0.163,
+          trim,
+        );
+      b.box(x, y - 0.46, 0.335, width + 0.18, 0.064, 0.094, trim);
+      b.detail = true;
+      for (let i = -4; i <= 4; i++)
+        b.box(x + i * width * 0.108, y, 0.301, 0.035, 1.296, 0.051, trim);
+      b.detail = false;
+    }
+  } else if (region === 5) {
+    b.box(0, low + 0.24, 0.124, span + 0.16, 0.34, 0.194, accent, metal);
+    b.box(0, high - 0.347, 0.114, span, 0.397, 0.24, 0x526576, metal);
+
+    for (let i = -2; i <= 2; i++) {
+      const x = (i * (span - 0.29)) / 4;
+      b.box(x, y, 0.172, 0.318, high - low, 0.286, 0xd2d8d6, metal);
+      b.silhouette = false;
+      b.box(x, y, 0.321, 0.159, high - low - 0.41, 0.039, 0x324657, metal);
+      b.box(x, y + 0.574, 0.354, 0.084, 0.57, 0.031, 0x83ddff, light);
+      b.silhouette = true;
+    }
+  }
+  b.silhouette = false;
+}
+
 function addUpperWalls(
   b: Structure,
   h: Shelter,
@@ -52,12 +116,13 @@ function addUpperWalls(
   surface: number,
   trim: number,
   accent: number,
-  moon: boolean,
+  region: number,
 ) {
   if (!h.loft) return;
   const low = h.loft.height;
   const y = (low + h.height) / 2;
   const width = h.style === 1 ? 1.76 : 1.26;
+
   for (const side of [-1, 1]) {
     for (const front of [true, false]) {
       const span = front ? h.width : h.depth;
@@ -68,6 +133,7 @@ function addUpperWalls(
       );
       b.section = front ? (side > 0 ? 3 : 4) : side > 0 ? 1 : 2;
       b.silhouette = true;
+
       const centers = [-1.5, -0.5, 0.5, 1.5].map((n) => (n * span) / 4);
       b.windows(
         span,
@@ -83,7 +149,8 @@ function addUpperWalls(
       );
       b.box(0, low + 0.09, 0.08, span + 0.27, 0.18, 0.21, trim);
       for (const x of centers)
-        windowFrame(b, h.style, x, y, width, trim, accent, moon);
+        windowFrame(b, h.style, x, y, width, trim, accent, region === 5);
+      trimStorey(b, region, span, low, h.height, centers, width, trim, accent);
     }
   }
 }
@@ -117,39 +184,13 @@ function lineHabitat(b: Structure, span: number, accent: number) {
 function build(h: Shelter, region: number, index: number) {
   const b = new Structure(h.width, h.depth, h.height, region === 5);
   const { height: H, depth: D, width: W, style: kind } = h;
-  const bay = region === 1,
-    mesa = region === 3,
-    japan = region === 4,
+  const japan = region === 4,
     moon = region === 5;
   const accent = accents[region][(index + kind) % 4];
-  const trim = moon
-    ? 0x9ba5ae
-    : japan
-      ? 0x532c20
-      : kind === 0 && !bay
-        ? 0x523021
-        : kind === 1
-          ? 0x444849
-          : 0xeee1c8;
-  const sunbleached = bay || mesa;
-  const walls = moon ? [sheet, plaster, sheet] : [plank, brick, plaster];
-  const colors = moon
-    ? [0xb3cad5, 0xd7dbe0, 0xeccaaa]
-    : [
-        sunbleached ? 0xffefcf : 0xdfb286,
-        mesa ? 0xffb18a : 0xf0c7b1,
-        japan ? 0xf8eadd : mesa ? 0xeabc9d : 0xfff0d7,
-      ];
-  const wallTint =
-    region === 0
-      ? [
-          [0xe8c59d, 0xf4d1aa, 0xbc8664, 0xe9a173],
-          [0xf8c9a9, 0xc79983, 0xf1d3b5, 0xf2bc9e],
-          [0xf8dfb5, 0xffedde, 0xe8e5cb, 0xffceac],
-        ][kind][index % 4]
-      : colors[kind];
+  const { surface, trim, wallTint } = facadeFinish(region, kind, index);
   const door =
     W - h.walls.filter((w) => w.z > 0).reduce((sum, w) => sum + w.w, 0);
+
   // The cutaway leaves the floor, threshold and baseboards in view.
   const finish = moon ? sheet : kind === 0 ? plank : cedar;
   b.silhouette = true;
@@ -164,6 +205,7 @@ function build(h: Shelter, region: number, index: number) {
     finish,
   );
   b.silhouette = false;
+
   const border = moon ? 0x4c5a62 : 0x624837;
   for (const sign of [-1, 1]) {
     b.box(
@@ -212,6 +254,7 @@ function build(h: Shelter, region: number, index: number) {
       );
     }
   }
+
   for (const w of h.walls) {
     const facade = w.w > w.d;
     const sign = Math.sign(facade ? w.z : w.x);
@@ -242,6 +285,7 @@ function build(h: Shelter, region: number, index: number) {
       moon ? accent : 0xbba48d,
       moon ? metal : plaster,
     );
+
     b.section = section;
     const lowCeiling = h.loft?.height ?? H;
     const high = kind === 1 ? 1.38 : 1.26;
@@ -250,6 +294,7 @@ function build(h: Shelter, region: number, index: number) {
       : Math.min(kind === 1 ? 1.84 : 1.66, len * 0.33 - 0.56);
     const sill = h.loft ? 1.9 : 1.86;
     const centres = facade ? [0] : [-len * 0.302, len * 0.302];
+
     b.windows(
       len,
       0.65,
@@ -259,11 +304,12 @@ function build(h: Shelter, region: number, index: number) {
       panes,
       high,
       wallTint,
-      walls[kind],
+      surface,
     );
     b.box(0, H - 0.104, 0.176, len, 0.208, 0.087, trim);
     b.silhouette = false;
     b.box(0, H - 0.239, 0.184, len, 0.055, 0.12, accent);
+
     for (const s of [-1, 1]) {
       const x = (half - 0.091) * s;
       b.box(x, (H + 0.65) * 0.5, 0.165, 0.167, H - 0.65, 0.107, trim);
@@ -284,16 +330,17 @@ function build(h: Shelter, region: number, index: number) {
         );
       }
     }
+
     for (const x of centres) {
       windowFrame(b, kind, x, sill, panes, trim, accent, moon);
-      if (!moon && !mesa && !japan)
-        bayDetails(b, kind, x, sill, panes, accent, moon);
-      if (japan && !moon) {
+      if (region <= 2) bayDetails(b, kind, x, sill, panes, accent, moon);
+      if (japan) {
         b.box(x, 2.865, 0.25, panes + 0.63, 0.122, 0.27, 0x413731);
         for (let k = -2; k <= 2; k++)
           b.box(x + k * panes * 0.19, 2.08, 0.29, 0.038, 1.34, 0.04, 0x593328);
       }
     }
+
     if (facade) {
       // Recessed lanterns mark the two usable passages from either direction.
       const hand = Math.sign(w.x) * sign;
@@ -310,6 +357,7 @@ function build(h: Shelter, region: number, index: number) {
         moon ? 0x5bdeff : 0xffc362,
         light,
       );
+
       b.detail = true;
       for (let j = 0; j < 3; j++)
         b.box(jamb, 0.82 + 0.158 * j, 0.286, 0.158, 0.066, 0.028, 0xe1bb63);
@@ -366,6 +414,7 @@ function build(h: Shelter, region: number, index: number) {
           );
       }
     }
+
     if (moon) {
       lineHabitat(b, len, accent);
       continue;
@@ -384,14 +433,17 @@ function build(h: Shelter, region: number, index: number) {
       region,
     );
   }
-  if (region) addUpperWalls(b, h, wallTint, walls[kind], trim, accent, moon);
-  if (h.loft) gallery(b, h.loft, accent, wallTint, walls[kind]);
+
+  if (region) addUpperWalls(b, h, wallTint, surface, trim, accent, region);
+  if (h.loft) gallery(b, h.loft, accent, wallTint, surface);
   fittings(b, h, region, index, accent, lampHeight(h));
   skyline(b, h, region, index, trim, accent);
+
   b.section = roof;
   for (const s of [-1, 1]) {
     b.face(0, s * D * 0.5, s > 0 ? 0 : Math.PI);
-    if (!moon && !mesa)
+    const beachCanopy = region === 1 && !h.loft && kind !== 0;
+    if (region === 0 || region === 2 || beachCanopy)
       porch(
         b,
         kind,
@@ -404,6 +456,7 @@ function build(h: Shelter, region: number, index: number) {
       );
     if (region === 0) shopfront(b, h, index, s);
   }
+
   architecture[region]?.decorateLodge(b, h, index, accent);
   return b.build();
 }

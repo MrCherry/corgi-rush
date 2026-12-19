@@ -1,6 +1,7 @@
 import type { Callbacks, Link, Profile, Round, Room } from "./protocol";
 
-const maxPacket = 65536,
+const finalSnapshot = 255,
+  maxPacket = 65536,
   maxQueue = 1024 * 1024;
 let tabId: string;
 function getId() {
@@ -21,17 +22,19 @@ function getId() {
 type EventMessage =
   | { type: "rooms"; rooms: Room[] }
   | { type: "room"; room: Room | null; slot: number }
-  | ({ type: "start" } & Round)
+  | ({ type: "start"; stunUrl?: string } & Round)
   | { type: "signal"; from: number; sdp: string }
   | { type: "departed"; slot: number }
   | { type: "error"; message: string };
 
 function createPeer(
   offer: boolean,
+  stunUrl: string | undefined,
   signal: (sdp: string) => void,
   receive: (data: ArrayBuffer) => void,
 ) {
-  const pc = new RTCPeerConnection({ iceServers: [] });
+  const iceServers = stunUrl ? [{ urls: stunUrl }] : [];
+  const pc = new RTCPeerConnection({ iceServers });
   const channel = pc.createDataChannel("game", {
     negotiated: true,
     id: 0,
@@ -108,7 +111,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
     peers.clear();
   }
 
-  function start(round: Round) {
+  function start(round: Round, stunUrl?: string) {
     clear();
     round.room.players.forEach((_, to) => {
       if ((round.slot === 0) === (to === 0)) return;
@@ -119,6 +122,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       try {
         const peer = createPeer(
           round.slot === 0,
+          stunUrl,
           (sdp) => control({ type: "signal", to, sdp }),
           (data) => callbacks.packet(to, data),
         );
@@ -137,7 +141,10 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       case "room":
         return callbacks.room(msg.room, msg.slot);
       case "start":
-        return start({ room: msg.room, slot: msg.slot, seed: msg.seed });
+        return start(
+          { room: msg.room, slot: msg.slot, seed: msg.seed },
+          msg.stunUrl,
+        );
       case "signal":
         return peers.get(msg.from)?.accept(msg.sdp);
       case "departed":
@@ -149,19 +156,19 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
     }
   }
 
-  function send(to: number, data: ArrayBuffer) {
-    if (!peers.has(to) || !data.byteLength || data.byteLength > maxPacket)
-      return;
-    if (peers.get(to)?.send(data)) return;
-    if (
-      socket.readyState !== WebSocket.OPEN ||
-      socket.bufferedAmount > maxQueue
-    )
-      return;
+  function relay(to: number, data: ArrayBuffer) {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    if (to !== finalSnapshot && socket.bufferedAmount > maxQueue) return;
     const frame = new Uint8Array(data.byteLength + 1);
     frame[0] = to;
     frame.set(new Uint8Array(data), 1);
     socket.send(frame);
+  }
+
+  function send(to: number, data: ArrayBuffer) {
+    if (!peers.has(to) || !data.byteLength || data.byteLength > maxPacket)
+      return;
+    if (!peers.get(to)?.send(data)) relay(to, data);
   }
 
   socket.onopen = () => {
@@ -192,7 +199,12 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       socket.close();
     },
     send,
-    broadcast(data) {
+    broadcast(data, reliable = false) {
+      if (reliable) {
+        if (!peers.size || !data.byteLength || data.byteLength > maxPacket)
+          return;
+        return relay(peers.has(0) ? 0 : finalSnapshot, data);
+      }
       for (const to of peers.keys()) send(to, data);
     },
   };

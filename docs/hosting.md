@@ -19,17 +19,27 @@ play.example.org {
 
 Serve the game at the origin root. Preserve the public Host including any nonstandard port, the browser Origin and the WebSocket upgrade. Allow idle connections for at least 60 seconds. HTTPS clients use WSS automatically. Run a single instance per lobby. Rooms live in memory and disappear at restart. Limit connection bursts at the proxy and disable access logs if you need to avoid retaining addresses and invite URLs.
 
+## Direct connections
+
+By default, the game tries direct WebRTC links without contacting any external service. To help players on different networks connect directly, set `STUN_URL` to a trusted STUN endpoint before starting the server. Replace the example hostname with your own.
+
+```sh
+STUN_URL=stun:stun.example.org:3478 npm start
+```
+
+The lobby shares this single public endpoint with both sides at match start. Omit credentials and paths. The STUN service sees players’ network addresses. Some networks block direct connectivity even with STUN. The game uses its existing WebSocket connection while negotiating and whenever a direct link is unavailable.
+
 ## Session and wire format
 
 The browser generates a random 128-bit tab ID, saved in session storage when available and otherwise held in memory. The server keeps it private for the connection. There are no accounts, analytics or persistent server records. Names and looks in waiting rooms are public. An invite URL such as `/?room=abc` selects a public room. Peers may learn network addresses through WebRTC.
 
 - Send JSON text `hello` with lowercase hex `id` and `profile` as defined in `src/royale/online/protocol.ts`. All control messages use a `type` field. Receive `rooms` on registration and changes while browsing. Use `list` to refresh, `create` with region 0–5 or −1 for random and boolean bots, `join` with id, or `leave`. Invalid controls produce `error` with a message.
 - `room` updates include the roster and local slot. The 15-second countdown starts with bots enabled or at two humans. It resets if the second human leaves without bots. `startsAt` uses Unix milliseconds or zero while waiting. At `start`, all participants get one seed and fixed slots. The creator runs the simulation in slot zero. Guests leaving trigger `departed`. Host departure returns waiting guests to the list or closes active connections.
-- Each host–guest pair starts on relay. The host offers a negotiated unordered WebRTC data channel with ID zero and no retransmission. Each side sends one `signal` with destination `to` and SDP after ICE gathering. The server replaces the destination with `from`. No external STUN or TURN service is used. Expect relay across many NATs. A failed, unavailable or congested direct channel automatically uses WebSocket. Keep the socket open even when direct.
-- Binary relay frames prefix 1–65536 game bytes with one destination byte. The server validates the host–guest direction and replaces that byte with the sender slot. Game code must tolerate loss and reordering and validate payloads from other players. The host controls outcomes. There is no host migration or anti-cheat service.
+- Each host–guest pair starts on relay. The host offers a negotiated unordered WebRTC data channel with ID zero and no retransmission. Each side sends one `signal` with destination `to` and SDP after ICE gathering. The server replaces the destination with `from`. The optional `stunUrl` field comes from the server’s `start` message. Keep the socket open even when direct.
+- Binary relay frames prefix 1–65536 game bytes with one destination byte. The server validates the host–guest direction and replaces that byte with the sender slot. Game code must tolerate loss and reordering and validate payloads from other players. The host calls `broadcast(data, true)` once for the final snapshot. This reserves destination byte 255 for a single WebSocket frame that the lobby forwards to each connected guest with sender slot zero, even when the ordinary relay queue is full. The lobby ignores duplicate results and guest attempts to use that destination. The host controls outcomes. There is no host migration or anti-cheat service.
 
 ## Operating limits and checks
 
-One process accepts up to 256 sockets and 16 participants per room. Every 15 seconds it checks registration and pongs. Per socket per second, allow up to 40 controls of at most 16 KiB each, 100 guest or 750 host binary frames, and 256 KiB total inbound for guests or 32 MiB for active hosts. Excess traffic disconnects the sender. Relay queues above 1 MiB drop game frames. Size bandwidth for a fully relayed room at 15 copies of each host snapshot, typically 20 snapshots per second.
+One process accepts up to 256 sockets and 16 participants per room. Every 15 seconds it checks registration and pongs. Per socket per second, allow up to 40 controls of at most 16 KiB each, 100 guest or 750 host binary frames, and 256 KiB total inbound for guests or 32 MiB for active hosts. Excess traffic disconnects the sender. Relay queues above 1 MiB drop ordinary game frames. Size bandwidth for a fully relayed room at 15 copies of each host snapshot, typically 20 snapshots per second.
 
-Run `npm test -- tests/transport.test.ts` for loopback integration checks. These use real WebSockets and a test peer for WebRTC state transitions. To check a browser deployment, join from two devices, confirm the same countdown and arena, and inspect the data channel in browser WebRTC diagnostics. Repeat with UDP blocked to verify relay. Disconnect the host to check guest recovery.
+Run `npm test -- tests/transport.test.ts` for loopback integration checks. These use 16 real WebSocket connections for the burst test and a test peer for WebRTC state transitions. To check a browser deployment, join from two devices, confirm the same countdown and arena, and inspect the data channel in browser WebRTC diagnostics. Repeat with UDP blocked to verify relay. Disconnect the host to check guest recovery.

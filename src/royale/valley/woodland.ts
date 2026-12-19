@@ -11,7 +11,7 @@ const detailEnd = 74;
 
 // Wood and foliage are batched separately per copse. In particular a trunk
 // behind the camera should not cost a shadow pass for every tree on the map.
-class Canopy {
+export class Canopy {
   positions: number[] = [];
   normals: number[] = [];
   colors: number[] = [];
@@ -55,7 +55,7 @@ class Canopy {
 
 // Sweep a botanical spray along a bent midrib. Tilting the normals at the
 // margins gives each cluster a continuous, rounded volume in sunlight.
-function spray(
+export function spray(
   batch: Canopy,
   from: THREE.Vector3,
   tip: THREE.Vector3,

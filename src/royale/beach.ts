@@ -46,17 +46,17 @@ export function makeBeach(
 
   const { follow, sun } = lightBay(scene, renderer, radius);
   const boats = Array.from({ length: 4 }, () => new THREE.Vector3());
-  const sea = makeCoast(scene, radius, boats, sun);
+  const sea = makeCoast(scene, radius, boats, sun, random);
   const rotateLens = buildHarbour(scene, radius);
   const resort = makeResort(scene, radius, random, boats);
-  const breeze = plantCoast(scene, groves(1), random);
+  const breeze = plantCoast(scene, [...groves(1), ...resort.palms], random);
   return {
     update(time: number, _dt: number, focus: THREE.Vector3) {
       follow(focus);
       sea(time, focus);
       rotateLens(time);
       breeze(time, focus);
-      resort(time);
+      resort.animate(time);
     },
   };
 }

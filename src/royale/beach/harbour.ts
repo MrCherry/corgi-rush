@@ -1,4 +1,5 @@
 import * as T from "three";
+import { measureBeach } from "./ocean";
 import { Batch, point, TAU } from "../valley/geometry";
 
 const V = T.Vector3;
@@ -11,6 +12,13 @@ const bearing = 0.123;
 const pierLength = 32;
 
 function buildJetty(b: Batch, span: number) {
+  for (let i = 0; i < 5; i++) {
+    const height = 0.15 * (i + 1);
+    const z = 1.53 - 0.34 * i;
+    b.box(0, height * 0.5, z, 3.54, height, 0.337, timber);
+    b.box(0, height - 0.024, z + 0.156, 3.56, 0.058, 0.044, limestone);
+  }
+
   const count = Math.round(span / 0.335);
   for (let i = 0; i < count; i++) {
     const x = 0.043 * Math.cos(i * 13.8);
@@ -25,6 +33,7 @@ function buildJetty(b: Batch, span: number) {
       tint,
     );
   }
+
   for (const sign of [-1, 1]) {
     const x = sign * 1.74;
     b.box(x, 0.58, -span / 2, 0.27, 0.39, span, timber);
@@ -149,12 +158,16 @@ export function buildHarbour(scene: T.Scene, radius: number) {
     [2.248, copper],
     [5.116, red],
   ]) {
-    pier.at(point(angle, radius + 4), -angle);
-    buildJetty(pier, 17);
+    const start = point(angle, radius + 4);
+    const span = 4 * Math.ceil((measureBeach(start.x, start.z) + 8) / 4);
+    pier.at(start, -angle);
+    buildJetty(pier, span);
+    pier.at(point(angle, radius + 4 + span - 17), -angle);
     buildPromenade(pier, dye);
   }
 
   const landing = pier.mesh();
+  landing.name = "Harbour pier";
   landing.castShadow = landing.receiveShadow = true;
   scene.add(landing);
   const lens = mountLens(scene, origin);

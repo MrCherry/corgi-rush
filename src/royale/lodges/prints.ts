@@ -37,6 +37,32 @@ const names = [
   "Town Hall",
 ];
 
+const storefronts = [
+  "Cape View Inn",
+  "Sea Glass",
+  "The Boathouse",
+  "Salt & Lemon",
+  "The Quay",
+  "Marina Café",
+  "Coral House",
+  "Palm Beach",
+  "Lido Club",
+  "The Blue Fin",
+  "Sailmaker",
+  "The Pelican",
+  "East Pier",
+  "The Oyster",
+  "Tide Pool",
+  "Azure Villa",
+];
+const firstShop = -61;
+const shopTop = 1024;
+const atlasHeight = shopTop + 96 * Math.ceil(storefronts.length / 8);
+
+export function getShopSign(index: number) {
+  return firstShop - (index % storefronts.length);
+}
+
 export const firstSign = -5;
 export const firstPrint = firstSign - names.length;
 export const firstRug = firstPrint - 4;
@@ -60,20 +86,24 @@ function diamond(
   g.fill();
 }
 
-function plaque(g: Pen, i: number) {
-  const ink = ["#263f37", "#30394a", "#653032", "#583626"][i % 4];
+function plaque(g: Pen, i: number, shop = false) {
+  const palette = shop
+    ? ["#064a61", "#993e29", "#1a706b", "#29457c"]
+    : ["#263f37", "#30394a", "#653032", "#583626"];
+  const ink = palette[i % 4];
   g.fillStyle = ink;
   g.fillRect(0, 0, 256, 96);
   g.strokeStyle = "#d49d58";
   g.lineWidth = 2;
   g.strokeRect(7, 7, 242, 82);
   g.strokeRect(11, 11, 234, 74);
+
   g.fillStyle = "#ffefc2";
   g.font = "bold 29px Georgia, serif";
-  g.fillText(names[i], 128, 53, 214);
+  g.fillText(shop ? storefronts[i] : names[i], 128, 53, 214);
   g.font = "bold 11px Georgia, serif";
   g.fillStyle = "#e3b274";
-  g.fillText("P I N E P E A K", 128, 73);
+  g.fillText(shop ? "B I S C U I T   B A Y" : "P I N E P E A K", 128, 73);
   diamond(g, 128, 22, 6, 5, "#fbd991");
   for (const s of [-1, 1]) {
     g.fillStyle = "#e3b274";
@@ -179,9 +209,10 @@ export function printAtlas() {
   if (typeof document === "undefined") return new T.Texture();
   const canvas = document.createElement("canvas");
   canvas.width = 2048;
-  canvas.height = 1024;
+  canvas.height = atlasHeight;
   const g = canvas.getContext("2d")!;
   g.textAlign = "center";
+
   for (let i = 0; i < names.length; i++) {
     g.setTransform(1, 0, 0, 1, (i % 8) * 256, Math.floor(i / 8) * 96);
     plaque(g, i);
@@ -192,6 +223,11 @@ export function printAtlas() {
     g.setTransform(1, 0, 0, 1, i * 512, 640);
     kilim(g, i);
   }
+  for (let i = 0; i < storefronts.length; i++) {
+    g.setTransform(1, 0, 0, 1, (i % 8) * 256, shopTop + Math.floor(i / 8) * 96);
+    plaque(g, i, true);
+  }
+
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
@@ -200,17 +236,19 @@ export function printAtlas() {
 
 // Inset the UVs to protect the edge of each tile under texture filtering.
 export function printUV(uv: number[], finish: number, u: number, v: number) {
-  const i = firstSign - finish;
-  if (finish > firstPrint)
+  const shop = finish <= firstShop;
+  const i = (shop ? firstShop : firstSign) - finish;
+  if (shop || finish > firstPrint) {
+    const top = (shop ? shopTop : 0) + Math.floor(i / 8) * 96;
     uv.push(
       ((i % 8) * 256 + 3 + 250 * u) / 2048,
-      1 - (Math.floor(i / 8) * 96 + 3 + 90 * (1 - v)) / 1024,
+      1 - (top + 3 + 90 * (1 - v)) / atlasHeight,
     );
-  else {
+  } else {
     const rug = finish <= firstRug;
     uv.push(
       ((i % 4) * 512 + 3 + 506 * u) / 2048,
-      1 - ((rug ? 643 : 387) + (rug ? 378 : 250) * (1 - v)) / 1024,
+      1 - ((rug ? 643 : 387) + (rug ? 378 : 250) * (1 - v)) / atlasHeight,
     );
   }
 }

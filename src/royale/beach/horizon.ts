@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Batch, point } from "../valley/geometry";
+import { measureBeach } from "./ocean";
 
 type Random = () => number;
 const V = THREE.Vector3;
@@ -86,7 +87,9 @@ function reef(scene: THREE.Scene, random: Random, radius: number) {
     [3.77, 14],
     [4.83, 11],
   ]) {
-    rocks.at(point(angle, radius + distance), -angle);
+    const bearing = point(angle, 1);
+    const surf = radius + measureBeach(bearing.x, bearing.z);
+    rocks.at(point(angle, surf + distance - 7), -angle);
     for (let i = 0; i < 13; i++) {
       const x = 12 * (random() - 0.5),
         z = 5 * (random() - 0.5);
@@ -95,6 +98,7 @@ function reef(scene: THREE.Scene, random: Random, radius: number) {
       const color = new THREE.Color(0xe5dac9).multiplyScalar(
         0.64 + random() * 0.72,
       );
+
       rocks.piece(
         rock,
         new V(x, -0.48, z),
@@ -107,6 +111,7 @@ function reef(scene: THREE.Scene, random: Random, radius: number) {
     }
   }
   rock.dispose();
+
   const mesh = rocks.mesh();
   const g = mesh.geometry,
     pos = g.getAttribute("position");
@@ -122,6 +127,7 @@ function reef(scene: THREE.Scene, random: Random, radius: number) {
     );
   }
   g.computeVertexNormals();
+
   const texture = new THREE.TextureLoader().load(
     "/royale/beach/coast_land_rocks_01.webp",
   );
@@ -146,6 +152,107 @@ function reef(scene: THREE.Scene, random: Random, radius: number) {
       );
   };
   scene.add(mesh);
+}
+
+function raiseCliffs(
+  width: number,
+  depth: number,
+  height: number,
+  angle: number,
+) {
+  const geo = new THREE.PlaneGeometry(width, depth, 56, 27).rotateX(
+    -Math.PI / 2,
+  );
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      z = pos.getZ(i);
+    const layers =
+      0.17 * Math.cos(0.053 * x + 1.21 * angle + 0.034 * z) +
+      0.068 * Math.cos(0.13 * x - 0.14 * z - angle) +
+      0.036 * Math.sin(0.49 * x + 0.37 * z);
+    const spine = Math.hypot(x / width, z / depth);
+    const rise =
+      1 - THREE.MathUtils.smoothstep(spine - 0.21 * layers, 0.147, 0.426);
+    pos.setY(i, height * rise * (0.77 + layers) - 3.4);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeCliffs() {
+  const map = new THREE.TextureLoader().load(
+    "/royale/valley/rock_boulder_cracked.webp",
+  );
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+
+  const limestone = new THREE.MeshLambertMaterial({ map });
+  const varyings = "varying vec3 cliff, slope;\n";
+  limestone.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      varyings +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+       cliff=position;
+       slope=normal;
+       vec3 point=(modelMatrix*vec4(position,1.)).xyz;
+       transformed.y-=58.*smoothstep(392.,504.,distance(cameraPosition,point));`,
+      );
+    shader.fragmentShader =
+      varyings +
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `vec3 weights=slope*slope;
+         vec3 bed=texture2D(map,cliff.zy*.073).rgb*weights.x
+                  +texture2D(map,cliff.xz*.08).rgb*weights.y
+                  +texture2D(map,cliff.xy*.073).rgb*weights.z;
+         float lichen=texture2D(map,cliff.xz*.32+cliff.y*.18).r;
+         float growth=smoothstep(.48,.82,slope.y+(lichen-.4)*.68)*smoothstep(.85,5.,cliff.y);
+         vec3 rock=bed*vec3(.69,.85,.98)*(.73+.4*lichen);
+         rock*=.71+.29*smoothstep(-.4,.13,cos(.73*cliff.y+.056*cliff.x)+lichen);
+         vec3 herbs=vec3(.083,.137,.046)*(.28+1.67*lichen);
+         diffuseColor.rgb*=mix(rock,herbs,growth)*(.41+.59*smoothstep(.0,1.3,cliff.y));`,
+        )
+        .replace(
+          "#include <fog_fragment>",
+          `#ifdef USE_FOG
+         float haze=1.-exp(-.31*fogDensity*fogDensity*vFogDepth*vFogDepth);
+         gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.42,.64,.76),haze);
+         #endif`,
+        );
+  };
+  return limestone;
+}
+
+function buildIslands(scene: THREE.Scene, radius: number) {
+  const islands = new THREE.Group();
+  islands.name = "Outer islands";
+  const limestone = makeCliffs();
+
+  for (const [angle, distance, width, depth, height] of [
+    [-1.6, 146, 238, 123, 51],
+    [-1.28, 99, 87, 56, 22],
+    [-0.56, 128, 168, 96, 39],
+    [-0.29, 102, 84, 38, 19],
+    [0.76, 163, 207, 129, 42],
+    [1.32, 116, 173, 84, 32],
+    [1.56, 91, 92, 55, 18],
+    [2.78, 154, 231, 141, 54],
+    [3.18, 89, 116, 54, 23],
+    [3.89, 121, 154, 91, 29],
+  ]) {
+    const mesh = new THREE.Mesh(
+      raiseCliffs(width, depth, height, angle),
+      limestone,
+    );
+    mesh.position.copy(point(angle, radius + distance));
+    mesh.rotation.y = -angle;
+    islands.add(mesh);
+  }
+  scene.add(islands);
 }
 
 function flock(scene: THREE.Scene, radius: number) {
@@ -225,12 +332,16 @@ export function makeHorizon(
   positions: THREE.Vector3[],
   radius: number,
 ) {
+  buildIslands(scene, radius);
   reef(scene, random, radius);
   const birds = flock(scene, radius);
+
   const boats = [0x934135, 0x9e865d, 0x476c85, 0x9d4848].map((c, i) => {
     const mesh = sailboat(c);
     const angle = [0.026, 1.27, 3.18, 4.14][i];
-    const distance = radius + [33, 44, 37, 29][i];
+    const direction = point(angle, 1);
+    const distance =
+      radius + measureBeach(direction.x, direction.z) + [25, 34, 24, 21][i];
     mesh.position.copy(point(angle, distance));
     positions[i] = mesh.position;
     mesh.scale.setScalar([0.87, 0.64, 1, 0.76][i]);

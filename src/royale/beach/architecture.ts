@@ -5,6 +5,7 @@ import {
   plaster,
   cedar,
 } from "../lodges/structure";
+import { getShopSign } from "../lodges/prints";
 import type { Shelter } from "../shelters";
 
 const linen = 0xfff2d5;
@@ -13,33 +14,41 @@ const brass = 0xc98e45;
 const coral = 0xd94e34;
 const sides = [-1, 1];
 
-function hangSunshade(b: Structure, x: number, width: number, tint: number) {
+function hangSunshade(
+  b: Structure,
+  x: number,
+  width: number,
+  tint: number,
+  y = 3.08,
+) {
   const panel = width / 9;
   b.silhouette = true;
   for (let i = -4; i <= 4; i++) {
     const center = x + panel * i;
     const stripe = i % 2 ? linen : tint;
-    b.box(center, 3.08, 0.68, panel, 0.052, 1.49, stripe, paint, 0, 0.35);
-    b.box(center, 2.75, 1.367, panel, 0.186, 0.049, stripe);
+    b.box(center, y, 0.68, panel, 0.052, 1.49, stripe, paint, 0, 0.35);
+    b.box(center, y - 0.33, 1.367, panel, 0.186, 0.049, stripe);
 
     b.detail = true;
-    b.drum(
-      center,
-      2.666,
-      1.37,
-      panel * 0.99,
-      0.056,
-      stripe,
-      paint,
-      Math.PI / 2,
-    );
+    for (let j = -2; j <= 2; j++) {
+      const drop = 0.132 - 0.024 * j * j;
+      b.box(
+        center + j * panel * 0.2,
+        y - 0.421 - drop * 0.5,
+        1.367,
+        panel * 0.2,
+        drop,
+        0.049,
+        stripe,
+      );
+    }
     b.detail = false;
   }
-  b.silhouette = false;
 
+  b.silhouette = false;
   for (const sign of sides) {
     const edge = x + sign * (width / 2 - 0.09);
-    b.box(edge, 2.686, 0.702, 0.043, 0.048, 1.351, iron, metal, 0, -0.147);
+    b.box(edge, y - 0.394, 0.702, 0.043, 0.048, 1.351, iron, metal, 0, -0.147);
   }
 }
 
@@ -141,12 +150,36 @@ function buildLoggia(b: Structure, span: number, y: number, accent: number) {
     b.box(sign * 0.244, y - 0.239, 1.702, 0.045, 0.28, 0.038, brass, metal);
 }
 
+function hangShopSign(b: Structure, h: Shelter, index: number) {
+  const y = 2.83;
+  const z = h.loft ? 1.334 : h.style === 0 ? 0.298 : 1.518;
+  b.box(0, y, z, 2.38, 0.568, 0.091, iron, metal);
+  b.box(0, y, z + 0.055, 2.31, 0.506, 0.031, 0xffffff, getShopSign(index));
+  b.detail = true;
+  for (const sign of sides) {
+    b.box(sign * 0.96, y + 0.148, z * 0.5, 0.056, 0.073, z, brass, metal);
+    b.drum(sign * 1.065, y, z + 0.074, 0.046, 0.026, brass, metal, Math.PI / 2);
+  }
+  b.detail = false;
+}
+
 function trimFront(b: Structure, h: Shelter, index: number, accent: number) {
   const tint = index % 4 === 1 ? coral : accent;
+  hangShopSign(b, h, index);
   if (h.loft) {
+    if (index % 3 !== 2)
+      for (const side of sides)
+        hangSunshade(
+          b,
+          side * h.width * 0.25,
+          h.width * 0.44,
+          tint,
+          h.height - 0.49,
+        );
     buildTerrace(b, h, accent, h.loft.height + 0.076);
     return;
   }
+
   const front = h.walls.find((w) => w.z > 0)!;
   for (const sign of sides) {
     const x = sign * Math.abs(front.x);

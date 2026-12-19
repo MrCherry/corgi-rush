@@ -75,3 +75,19 @@ it("uses the same viewer and coverage for cladding, shadows and glazing", () => 
     );
   }
 });
+
+it.each(["beach", "frost", "mesa", "sakura", "moon"])(
+  "builds every %s house with its local architecture",
+  async (key) => {
+    const region = ["", "beach", "frost", "mesa", "sakura", "moon"].indexOf(
+      key,
+    );
+    const local = await import(`../src/royale/${key}/architecture.ts`);
+    const decorate = vi.spyOn(local, "decorateLodge");
+    const town = new T.Scene();
+    makeLodges(town, region);
+    expect(decorate).toHaveBeenCalledTimes(32);
+    expect(new Set(decorate.mock.calls.map((args) => args[2])).size).toBe(32);
+    decorate.mockRestore();
+  },
+);

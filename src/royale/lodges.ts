@@ -1,3 +1,8 @@
+import * as beach from "./beach/architecture";
+import * as frost from "./frost/architecture";
+import * as mesa from "./mesa/architecture";
+import * as sakura from "./sakura/architecture";
+import * as moon from "./moon/architecture";
 import * as T from "three";
 import { lodgeDepth, lodgeEye, lodgeLevel } from "./lodges/detail";
 import { fittings, shopfront } from "./lodges/fittings";
@@ -24,6 +29,7 @@ import {
   metal,
 } from "./lodges/structure";
 
+const architecture = [undefined, beach, frost, mesa, sakura, moon];
 const charcoal = 0x303134,
   bronze = 0x93603e;
 const accents = [
@@ -356,6 +362,7 @@ function build(h: Shelter, region: number, index: number) {
     porch(b, kind, H, door, index, accent, moon, region === 0 ? h : undefined);
     if (region === 0) shopfront(b, h, index, s);
   }
+  architecture[region]?.decorateLodge(b, h, index, accent);
   return b.build();
 }
 

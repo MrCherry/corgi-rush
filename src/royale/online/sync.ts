@@ -180,6 +180,7 @@ function updateTumble(m: Match, p: Pup, target: PupFrame, t: number) {
 function applyPup(m: Match, p: Pup, target: PupFrame, t: number) {
   const pos = interpolate(p.pos, target.pos, t);
   p.facing += (target.facing - p.facing) * t;
+  p.balance.lean += (target.lean - p.balance.lean) * t;
   p.body.setTranslation(pos, false);
   p.body.setRotation(yaw(p.facing), false);
   p.body.setLinvel(target.velocity, false);

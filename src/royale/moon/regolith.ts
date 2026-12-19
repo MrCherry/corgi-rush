@@ -24,26 +24,20 @@ export function makeRegolith(
   normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
   normal.anisotropy = 8;
   const width = radius + 14,
-    n = Math.ceil((radius + 1) * 3),
-    cells = (n + 8) * 2;
-  const coordinate = (i: number) =>
-    Math.sign(i) *
-    (Math.abs(i) <= n
-      ? (Math.abs(i) * (radius + 1)) / n
-      : radius + 1 + ((Math.abs(i) - n) * 13) / 8);
+    cells = width * 2;
   const g = new THREE.PlaneGeometry(cells, cells, cells, cells).rotateX(
     -Math.PI / 2,
   );
   const pos = g.getAttribute("position"),
     uv = g.getAttribute("uv");
   const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
-  const craters = Array.from({ length: 106 }, () => ({
+  const craters = Array.from({ length: Math.round(radius * 1.35) }, () => ({
     p: point(random() * TAU, radius * Math.sqrt(random())),
-    r: 1.32 + random() ** 2 * 6.7,
+    r: 2.3 + random() ** 3 * 14.8,
   }));
   for (let i = 0; i < pos.count; i++) {
-    const x = coordinate(pos.getX(i)),
-      z = coordinate(pos.getZ(i));
+    const x = pos.getX(i),
+      z = pos.getZ(i);
     const y = elevationAt(5, x, z);
     pos.setXYZ(i, x, y, z);
     uv.setXY(i, x / 4.32, -z / 4.32);
@@ -54,32 +48,7 @@ export function makeRegolith(
       random() * 0.075;
     colors.setXYZ(i, 0.69 * shade, 0.832 * shade, shade * 1.094);
   }
-  // Only visit samples in a crater's local bounding square. The main
-  // lunar lattice is three samples per metre, in both directions.
-  const pad = cells / 2;
-  for (const { p, r } of craters) {
-    const span = r * 1.4;
-    const minX = Math.max(0, pad + Math.floor((p.x - span) * 3));
-    const maxX = Math.min(cells, pad + Math.ceil((p.x + span) * 3));
-    const minZ = Math.max(0, pad + Math.floor((p.z - span) * 3));
-    const maxZ = Math.min(cells, pad + Math.ceil((p.z + span) * 3));
-    for (let row = minZ; row <= maxZ; row++) {
-      for (let col = minX; col <= maxX; col++) {
-        const i = row * (cells + 1) + col;
-        const t = Math.hypot(pos.getX(i) - p.x, pos.getZ(i) - p.z) / r;
-        const value =
-          1 -
-          0.39 * (1 - THREE.MathUtils.smoothstep(t, 0.53, 1.01)) +
-          0.24 * Math.exp(-52 * (t - 1) ** 2);
-        colors.setXYZ(
-          i,
-          colors.getX(i) * value,
-          colors.getY(i) * value,
-          colors.getZ(i) * value,
-        );
-      }
-    }
-  }
+  for (const { p, r } of craters) shadeCrater(colors, cells, p, r);
   g.setAttribute("color", colors);
   paintPaths(5, pos, colors);
   g.computeVertexNormals();
@@ -96,8 +65,49 @@ export function makeRegolith(
   floor.receiveShadow = true;
   scene.add(tiledFloor(floor, 7));
 
-  // A continuous impact-basin rim, overlapping the edge of the height field.
-  const sides = 316,
+  addRim(scene, width, material("rocks"));
+  return scatterEjecta(scene, radius, random);
+}
+
+function shadeCrater(
+  colors: THREE.BufferAttribute,
+  cells: number,
+  p: THREE.Vector3,
+  r: number,
+) {
+  const pad = cells / 2;
+
+  const span = r * 1.4;
+  const minX = Math.max(0, pad + Math.floor(p.x - span));
+  const maxX = Math.min(cells, pad + Math.ceil(p.x + span));
+  const minZ = Math.max(0, pad + Math.floor(p.z - span));
+  const maxZ = Math.min(cells, pad + Math.ceil(p.z + span));
+  for (let row = minZ; row <= maxZ; row++) {
+    for (let col = minX; col <= maxX; col++) {
+      const i = row * (cells + 1) + col;
+      const x = col - pad - p.x,
+        z = row - pad - p.z;
+      const angle = Math.atan2(z, x);
+      const t =
+        Math.hypot(x, z) / r +
+        0.035 * Math.sin(angle * 7 + r) +
+        0.025 * Math.cos(angle * 13);
+      const value =
+        1 -
+        0.39 * (1 - THREE.MathUtils.smoothstep(t, 0.53, 1.01)) +
+        (0.35 + 0.12 * Math.sin(angle * 23)) * Math.exp(-42 * (t - 1) ** 2);
+      colors.setXYZ(
+        i,
+        colors.getX(i) * value,
+        colors.getY(i) * value,
+        colors.getZ(i) * value,
+      );
+    }
+  }
+}
+
+function addRim(scene: THREE.Scene, width: number, map: THREE.Texture) {
+  const sides = 416,
     bands = 56,
     innerBands = 24;
   const horizon = new THREE.PlaneGeometry(1, 1, sides, bands);
@@ -110,23 +120,10 @@ export function makeRegolith(
         t = Math.min(1, j / innerBands),
         u = Math.max(0, (j - innerBands) / (bands - innerBands)),
         offset = j * (sides + 1) + i;
-      const radius = width - 4 + 62 * t + 544 * u * (0.21 + 0.79 * u * u);
+      const radius = width - 4 + 77 * t + 544 * u * (0.21 + 0.79 * u * u);
       const x = Math.sin(a) * radius,
         z = -Math.cos(a) * radius;
-      const profile =
-        0.5 +
-        0.24 * Math.cos(8 * a) +
-        0.14 * Math.sin(a * 21) +
-        0.16 * Math.sin(a * 31);
-      const broad = 1 - 0.71 * Math.exp(-13 * (1 - Math.cos(a + 0.2)));
-      const y =
-        -0.82 +
-        ranges(x, z, width + 58) * 26 +
-        Math.sin(t * 2.83) * (4 + 17 * profile) * broad +
-        Math.sin(t * Math.PI) *
-          (Math.sin(2.6 * x + z) * 1.12 +
-            Math.sin(x * 0.31 - z * 0.46) * 1.6 +
-            Math.cos(x * 0.8 + z * 0.74) * 0.67);
+      const y = calculateRimHeight(x, z, a, t, width);
       v.setXYZ(offset, x, y, z);
       st.setXY(offset, x / 12, z / 12);
       const shade = 0.48 + 0.35 * t;
@@ -138,35 +135,73 @@ export function makeRegolith(
     new THREE.Mesh(
       horizon,
       new THREE.MeshLambertMaterial({
-        map: material("rocks"),
+        map,
         vertexColors: true,
         side: THREE.DoubleSide,
       }),
     ),
   );
+}
 
-  const batch = new Batch(),
-    rock = new THREE.IcosahedronGeometry(1, 0);
-  for (let i = 0; i < 1380; i++) {
-    const far = i < 208;
-    const p = point(
-      random() * TAU,
-      far ? radius + 5.3 + random() * 5 : Math.sqrt(random()) * radius,
-    );
-    if (footpaths(5).at(p.x, p.z) > 0.3) continue;
-    const size = far
-      ? 0.21 + random() ** 3 * 1.97
-      : 0.016 + random() ** 2 * 0.086;
-    p.y = elevationAt(5, p.x, p.z) - size * 0.11;
+function scatterEjecta(scene: THREE.Scene, radius: number, random: Random) {
+  const paths = footpaths(5);
+  const rock = new THREE.IcosahedronGeometry(1, 0);
+  const tiles = new Map<string, Batch>();
+  const spin = new THREE.Quaternion();
+  for (let i = 0; i < radius * 32; i++) {
+    const p = point(random() * TAU, Math.sqrt(random()) * radius);
+    if (paths.at(p.x, p.z) > 0.3) continue;
+    const key = Math.floor(p.x / 48) + "," + Math.floor(p.z / 48);
+    const batch = tiles.get(key) ?? new Batch();
+    tiles.set(key, batch);
+    const size = 0.024 + random() ** 3 * 0.132;
+    p.y = elevationAt(5, p.x, p.z) - size * 0.12;
+    spin.setFromEuler(new THREE.Euler(random() * 0.4, random() * TAU, 0.12));
     batch.piece(
       rock,
       p,
-      new THREE.Vector3(size * 1.54, size * 0.88, size),
-      i % 2 ? 0x666677 : 0x858591,
+      new THREE.Vector3(size * 1.54, size * 0.76, size),
+      i % 3 ? 0x555566 : 0xa8a4ab,
+      spin,
     );
   }
   rock.dispose();
-  const debris = batch.mesh();
-  debris.castShadow = debris.receiveShadow = true;
-  scene.add(debris);
+  const debris = Array.from(tiles.values(), (batch) => {
+    const mesh = batch.mesh();
+    mesh.receiveShadow = true;
+    mesh.geometry.computeBoundingSphere();
+    scene.add(mesh);
+    return mesh;
+  });
+  return (focus: THREE.Vector3) => {
+    for (const mesh of debris) {
+      const bounds = mesh.geometry.boundingSphere!;
+      mesh.visible =
+        bounds.center.distanceToSquared(focus) < (bounds.radius + 55) ** 2;
+    }
+  };
+}
+
+function calculateRimHeight(
+  x: number,
+  z: number,
+  a: number,
+  t: number,
+  width: number,
+) {
+  const profile =
+    0.5 +
+    0.24 * Math.cos(8 * a) +
+    0.14 * Math.sin(a * 21) +
+    0.16 * Math.sin(a * 31);
+  const broad = 1 - 0.71 * Math.exp(-13 * (1 - Math.cos(a + 0.2)));
+  return (
+    -0.82 +
+    ranges(x, z, width + 68) * 42 +
+    Math.sin(t * 2.83) * (7 + 29 * profile) * broad +
+    Math.sin(t * Math.PI) *
+      (Math.sin(2.6 * x + z) * 1.12 +
+        Math.sin(x * 0.31 - z * 0.46) * 1.6 +
+        Math.cos(x * 0.8 + z * 0.74) * 0.67)
+  );
 }

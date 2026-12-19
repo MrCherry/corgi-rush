@@ -17,7 +17,6 @@ type Point = { x: number; z: number };
 type Circle = Point & { r: number };
 const center = { x: 0, z: 0 };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
-const length = (a: Point) => Math.hypot(a.x, a.z);
 const limit = (x: number, max: number) => Math.max(-max, Math.min(x, max));
 const worldToTrack = (m: Match, p: Point) => local(m.region, p.x, p.z);
 const onDeck = (p: Point, y: number) =>
@@ -376,8 +375,9 @@ export function decide(m: Match, p: Pup): Command {
     at = worldToTrack(m, pos),
     deck = onDeck(at, pos.y),
     roof = !!roofAt(m.region, pos.x, pos.z, pos.y);
+  const safe = worldToTrack(m, m.center);
   const radius = m.radius,
-    edge = radius - length(at);
+    edge = radius - distance(at, safe);
   const danger = edge < 1.6,
     critical = radius < 3.6;
   const style = p.id % 4;
@@ -388,7 +388,7 @@ export function decide(m: Match, p: Pup): Command {
   let nearest = Infinity,
     best = Infinity;
   let target: Pup | undefined,
-    aim = center,
+    aim = safe,
     gap = Infinity,
     upstairs = false;
   let threat: Point | undefined,
@@ -426,10 +426,14 @@ export function decide(m: Match, p: Pup): Command {
         dangerGap = d;
       }
     }
-    if (needsRamp && radius < entrance + 0.65) continue;
+    if (
+      needsRamp &&
+      Math.hypot(Math.abs(safe.x) - entrance, safe.z) + 0.65 > radius
+    )
+      continue;
     const finish = other.hp <= 18;
     const revenge = p.lastAttacker === other.id && m.time - p.lastHurt < 3;
-    let score = d + Math.max(0, length(q) - radius + 0.42) * 2.1;
+    let score = d + Math.max(0, distance(q, safe) - radius + 0.42) * 2.1;
     if (needsRamp) score += 9 + Math.max(0, approach - Math.abs(at.x));
     if (blocked) score += 10;
     if (other.fury > 0 && !p.fury && !shielded) score += 4.5;
@@ -487,7 +491,7 @@ export function decide(m: Match, p: Pup): Command {
   ) {
     const dx = (threat.x - at.x) / (dangerGap || 1),
       dz = (threat.z - at.z) / (dangerGap || 1);
-    const side = at.x * dz - at.z * dx;
+    const side = (at.x - safe.x) * dz - (at.z - safe.z) * dx;
     if (Math.abs(side) > 0.84) mind.side = side > 0 ? -1 : 1;
     mind.dodge = {
       x: at.x + mind.side * dz * 3.4 - dx * 1.3,
@@ -496,8 +500,8 @@ export function decide(m: Match, p: Pup): Command {
     mind.dodgeUntil = m.time + 0.29;
   }
   if (danger && (!bite || edge < -0.33 || critical)) {
-    to = center;
-    onTop = deck;
+    to = safe;
+    onTop = deck && !m.flight;
   } else if (!danger && mind.dodgeUntil > m.time && !rage) {
     to = mind.dodge;
     onTop = deck;
@@ -526,8 +530,8 @@ export function decide(m: Match, p: Pup): Command {
         };
       }
     } else {
-      to = center;
-      onTop = deck;
+      to = safe;
+      onTop = deck && !m.flight;
     }
 
     if (!danger && !bite && (nearest > 2.82 || p.cooldown > 0.34)) {
@@ -556,7 +560,7 @@ export function decide(m: Match, p: Pup): Command {
           return;
         const q = worldToTrack(m, item),
           d = distance(q, at);
-        if (length(q) > radius - 0.84 - d * 0.1) return;
+        if (distance(q, safe) > radius - 0.84 - d * 0.1) return;
         const high = Math.abs(q.z) < halfWidth && deckY(q.x) > 0;
         if (high !== deck) return;
         const score = range - d;
@@ -620,11 +624,14 @@ export function decide(m: Match, p: Pup): Command {
     !gathering &&
     !dodging &&
     target &&
-    length(to) > radius - 0.24 &&
+    distance(to, safe) > radius - 0.24 &&
     !bite
   ) {
-    const scale = Math.max(0, radius - 0.94) / (length(to) || 1);
-    to = { x: to.x * scale, z: to.z * scale };
+    const scale = Math.max(0, radius - 0.94) / (distance(to, safe) || 1);
+    to = {
+      x: safe.x + (to.x - safe.x) * scale,
+      z: safe.z + (to.z - safe.z) * scale,
+    };
   }
   if (
     m.region === 0 &&
@@ -642,7 +649,7 @@ export function decide(m: Match, p: Pup): Command {
     const sector = worldToTrack(m, m.flight.seats[p.id].target);
     if (
       mind.hideout &&
-      (length(mind.hideout) > radius - 6 ||
+      (distance(mind.hideout, safe) > radius - 6 ||
         m.time > (mind.searchUntil ?? 0) ||
         (mind.restUntil !== undefined && m.time > mind.restUntil))
     ) {
@@ -654,7 +661,11 @@ export function decide(m: Match, p: Pup): Command {
       let bestSite = Infinity;
       const homeTime = m.time < 46;
       for (const h of routes.houses) {
-        if (length(h) > radius - 8 || h === mind.visited || h === avoidedHouse)
+        if (
+          distance(h, safe) > radius - 8 ||
+          h === mind.visited ||
+          h === avoidedHouse
+        )
           continue;
         const prior = distance(at, h);
         const score =
@@ -699,14 +710,14 @@ export function decide(m: Match, p: Pup): Command {
     (gap > 9 || !target) &&
     (m.time < 11 + (p.id % 7) || (style === 3 && m.time < 62))
   ) {
-    if (!mind.hideout || length(mind.hideout) > radius - 3.5) {
+    if (!mind.hideout || distance(mind.hideout, safe) > radius - 3.5) {
       let closest = Infinity;
       mind.hideout = undefined;
       for (const h of routes.houses) {
         if (h === avoidedHouse) continue;
         const spot = houseWorld(h, mind.side * h.width * 0.29, -0.68);
         const dist = distance(at, spot);
-        if (length(spot) < radius - 3.5 && dist < closest) {
+        if (distance(spot, safe) < radius - 3.5 && dist < closest) {
           mind.hideout = spot;
           closest = dist;
         }
@@ -757,7 +768,7 @@ export function decide(m: Match, p: Pup): Command {
   const next = roof
     ? gathering || gap < 3
       ? to
-      : center
+      : safe
     : (detour ??
       indoor ??
       waypoint(

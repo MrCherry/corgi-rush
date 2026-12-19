@@ -35,12 +35,21 @@ export class CatView {
     });
   }
 
-  update(cats: Cats, region: number, time: number) {
+  update(
+    cats: Cats,
+    region: number,
+    time: number,
+    camera?: { x: number; y: number; z: number },
+  ) {
     // Let the actual walls, furniture and floor occlude cats and their shadows.
     for (const [i, cat] of cats.residents.entries()) {
       const model = this.active[i];
       const { x, y, z, yaw } = cat;
       model.root.position.set(x, y + 0.02 + cat.lift, z);
+      model.root.visible =
+        !camera || model.root.position.distanceToSquared(camera) < 48 ** 2;
+      if (!model.root.visible) continue;
+
       model.contacts.mesh.position.y = 0.022 - cat.lift;
       const { dx, dz } = incline(region, x, z, y + 0.12);
       const s = Math.sin(yaw),
@@ -51,6 +60,7 @@ export class CatView {
         Math.atan(dx * c - dz * s),
         "YXZ",
       );
+
       model.pose(
         time,
         cat.anger,

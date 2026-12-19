@@ -101,14 +101,18 @@ export class Impact extends T.Group {
     time: number,
     dt: number,
     blood: boolean,
+    low: boolean,
   ) {
-    let visible = 0;
-    const splash = time - this.lastSplash > 0.057;
-    if (splash) this.lastSplash = time;
+    if (!low && time - this.lastSplash > 0.057) {
+      this.lastSplash = time;
+      this.splash(match, motion);
+    }
+    this.updateDrops(match, dt, blood);
+  }
+  private splash(match: Match, motion: Motion) {
     for (const [id, dog] of motion.dogs.entries()) {
       const { at, heading, pose } = dog;
       if (
-        splash &&
         match.pups[id].alive &&
         !pose.airborne &&
         pose.speed > 1.3 &&
@@ -132,6 +136,9 @@ export class Impact extends T.Group {
         );
       }
     }
+  }
+  private updateDrops(match: Match, dt: number, blood: boolean) {
+    let visible = 0;
     for (const s of this.spray) {
       if (s.life <= 0) continue;
       if (!blood && s.kind === "blood") {
@@ -165,6 +172,7 @@ export class Impact extends T.Group {
           p.y = height + 0.013;
         }
       }
+
       drop.position.copy(p);
       if (s.rest) {
         drop.quaternion.setFromUnitVectors(up, s.n);
@@ -190,6 +198,7 @@ export class Impact extends T.Group {
               : this.red,
       );
     }
+
     this.drops.count = visible;
     if (visible) {
       this.drops.instanceMatrix.needsUpdate = true;

@@ -390,3 +390,20 @@ it("springs across the aisle, lands and catches a running dog before it gets out
   expect(p.alive).toBe(false);
   expect(covers(h, p.pos)).toBe(true);
 });
+
+it("skips distant indoor cats on Low but shows nearby threats immediately", () => {
+  const match = round();
+  const view = new CatView();
+  view.start(match.cats);
+  const [cat] = match.cats.residents;
+  const [root] = view.group.children;
+  const far = { x: cat.x, y: cat.y + 100, z: cat.z };
+
+  view.update(match.cats, match.region, 0, far);
+  expect(root.visible).toBe(false);
+  view.update(match.cats, match.region, 1, cat);
+  expect(root.visible).toBe(true);
+  view.update(match.cats, match.region, 2, far);
+  view.update(match.cats, match.region, 3);
+  expect(root.visible).toBe(true);
+});

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Vector3, type SkinnedMesh } from "three";
+import { Vector3, SkinnedMesh } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { beforeAll, expect, it, vi } from "bun:test";
 import { loadDogs } from "../src/royale/dog";
@@ -124,3 +124,31 @@ it("varies rival fur strand by strand without changing the hero or neighbouring 
   a.updateCoat(0, 1);
   expect(ga.drawRange.count).toBe(low);
 });
+
+it.each([-1, 0xee3366])(
+  "keeps the neckwear choice %i on simplified distant rivals and restores the close model",
+  (color) => {
+    const dog = createDog(1, color, 0);
+    const mesh = dog.root.getObjectByName("Shortstack");
+    if (!(mesh instanceof SkinnedMesh)) throw new Error("Missing dog skin");
+    const full = mesh.geometry;
+    dog.updateCoat(0.06, 0, true);
+    const reduced = mesh.geometry;
+    const drawn = Math.min(reduced.drawRange.count, reduced.index!.count);
+    expect(drawn).toBeLessThan(full.index!.count / 5);
+    expect(drawn).toBeGreaterThan(0);
+    expect(reduced.attributes.position).toBe(full.attributes.position);
+    const mask = reduced.getAttribute("_coatmask");
+    const hasScarf = reduced
+      .index!.array.subarray(0, drawn)
+      .some((i) => !mask.getW(i));
+    expect(hasScarf).toBe(color >= 0);
+
+    dog.updateCoat(0.6, 0, true);
+    expect(mesh.geometry).toBe(full);
+    dog.updateCoat(0.04, 0, true);
+    expect(mesh.geometry).toBe(reduced);
+    dog.updateCoat(0.04, 0, false);
+    expect(mesh.geometry).toBe(full);
+  },
+);

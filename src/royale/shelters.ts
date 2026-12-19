@@ -1,3 +1,4 @@
+import { layOutHomes } from "./districts";
 import {
   contains,
   floorPlan,
@@ -39,142 +40,43 @@ export function houseLocal(h: Shelter, p: Point) {
     z = p.z - h.z;
   return { x: x * h.cos - z * h.sin, z: x * h.sin + z * h.cos };
 }
-// Six alpine hamlets, quieter farmsteads and isolated lodges.
-// House fronts follow the local streets rather than facing the map centre.
-const villages = [
-  [-122, -84, -0.32, 4],
-  [23, -137, 0.28, 3],
-  [125, -50, -0.8, 4],
-  [-59, -35, 0.43, 3],
-  [47, 22, -0.47, 3],
-  [-56, 90, 1.07, 4],
-  [89, 117, -0.58, 3],
-  [-146, 39, 1.3, 2],
-  [-15, 157, 0.08, 2],
-  [161, 29, 0.17, 1],
-  [92, -122, 1.64, 1],
-  [2, -69, 2.1, 1],
-  [0, 56, 1.63, 1],
-].flatMap(([x, z, a, count]) =>
-  Array.from({ length: count }, (_, i) => {
-    const side = i % 2 ? 1 : -1;
-    const across =
-      count === 1
-        ? 0
-        : (count > 2 ? Math.floor(i / 2) * 25 - 12 : 0) + side * 2.7;
-    const along = count === 1 ? 0 : side * (11.8 + 1.72 * Math.sin(x + i));
-    return {
-      x: x + Math.cos(a) * across + Math.sin(a) * along,
-      z: z - Math.sin(a) * across + Math.cos(a) * along,
-      yaw: a + (side === 1 ? Math.PI : 0) + 0.084 * Math.sin(z + i),
-    };
-  }),
-);
-function build(region: number) {
-  const size = regions[region].size;
-  const homes: Shelter[] = [];
-  // A staggered inner village and outlying cabins. Choose a level site
-  // near each bearing, leaving a clear corridor to the central flyover.
-  for (const outer of region ? [false, true] : [false]) {
-    const n =
-      region === 0
-        ? villages.length
-        : outer
-          ? 6 + 2 * Math.floor((size - 44) / 17)
-          : 6;
-    const dist = outer ? size * 0.797 : Math.max(22.7, size * 0.432);
-    for (let i = 0; i < n; i++) {
-      const style = (region + i + Number(outer)) % 3;
-      const large = region === 0 && [0, 1, 3].includes(i % 5);
-      const width = large
-          ? [13, 14.4, 12.8][style]
-          : [8.5, 10.2, 8][style] + (region ? 0 : 1.62 * Math.sin(i * 2.51)),
-        depth = large
-          ? [12.4, 13.4, 12.9][style]
-          : [7.2, 7.8, 8.5][style] + (region ? 0 : 0.97 * Math.cos(i * 1.52));
-      const door = [2.92, 3.54, 2.7][style];
-      const h: Shelter = {
-        x: 0,
-        z: 0,
-        y: 0,
-        yaw: 0,
-        cos: 1,
-        sin: 0,
-        style,
-        width,
-        depth,
-        reach: Math.hypot(width, depth) * 0.5,
-        height: large
-          ? [6.26, 6.65, 6.4][style]
-          : [3.92, 4.29, 3.83][style] +
-            (region ? 0 : 0.31 + 0.59 * Math.sin(i * 1.41)),
-        walls: [],
-        rooftop: [],
-      };
-      if (large) h.loft = floorPlan(width, depth, door, h.height, style, i);
-      for (const sign of [-1, 1]) {
-        h.walls.push({
-          x: (sign * (width - 0.28)) / 2,
-          z: 0,
-          w: 0.28,
-          d: depth - 0.56,
-        });
-        for (const s of [-1, 1])
-          h.walls.push({
-            x: (s * (width + door)) / 4,
-            z: (sign * (depth - 0.28)) / 2,
-            w: (width - door) / 2,
-            d: 0.28,
-          });
-      }
-      const angle =
-        ((i + (outer ? 0.51 : 0)) * Math.PI * 2) / n + 0.42 + region * 0.19;
-      let best = Infinity,
-        chosen = h;
-      for (const delta of region
-        ? [0, 0.068, -0.068, 0.137, -0.137, 0.206, -0.206]
-        : [0]) {
-        const a = angle + delta;
-        h.x = dist * Math.sin(a);
-        h.z = dist * Math.cos(a);
-        h.yaw = a + Math.PI + (style - 1) * 0.18;
-        if (region === 0) Object.assign(h, villages[i]);
-        h.cos = Math.cos(h.yaw);
-        h.sin = Math.sin(h.yaw);
-        let low = Infinity,
-          high = -Infinity;
-        for (const u of [-0.5, 0, 0.5])
-          for (const v of [-0.5, 0, 0.5]) {
-            const p = houseWorld(h, width * u, depth * v);
-            const height = elevationAt(region, p.x, p.z);
-            low = Math.min(low, height);
-            high = Math.max(high, height);
-          }
-        const gap = Math.min(
-          ...homes.map((o) => Math.hypot(o.x - h.x, o.z - h.z)),
-        );
-        const score =
-          high - low + 0.76 * Math.abs(delta) + Math.max(0, 14.4 - gap) * 6;
-        if (score < best) {
-          best = score;
-          // Keep the lowest floorboards above the surface of Sakura lake.
-          chosen = {
-            ...h,
-            y: Math.max(region === 4 ? 0.24 : 0, (high + low) * 0.5),
-          };
-        }
-      }
-      chosen.rooftop = roofObstacles(region, chosen, homes.length).map(
-        (part) => ({
-          ...part,
-          kind: "roof",
-          thickness: part.top - chosen.height - ceiling,
-          slope: 0,
-        }),
-      );
-      homes.push(chosen);
-    }
+function fitHome(h: Shelter, region: number, i: number, door: number) {
+  const { width, depth } = h;
+
+  for (const sign of [-1, 1]) {
+    h.walls.push({
+      x: (sign * (width - 0.28)) / 2,
+      z: 0,
+      w: 0.28,
+      d: depth - 0.56,
+    });
+    for (const s of [-1, 1])
+      h.walls.push({
+        x: (s * (width + door)) / 4,
+        z: (sign * (depth - 0.28)) / 2,
+        w: (width - door) / 2,
+        d: 0.28,
+      });
   }
+
+  let low = Infinity,
+    high = -Infinity;
+  for (const u of [-0.5, 0, 0.5])
+    for (const v of [-0.5, 0, 0.5]) {
+      const p = houseWorld(h, width * u, depth * v);
+      const height = elevationAt(region, p.x, p.z);
+      low = Math.min(low, height);
+      high = Math.max(high, height);
+    }
+  h.y = Math.max(region === 4 ? 0.24 : 0, (high + low) * 0.5);
+  h.rooftop = roofObstacles(region, h, i).map((part) => ({
+    ...part,
+    kind: "roof",
+    thickness: part.top - h.height - ceiling,
+    slope: 0,
+  }));
+}
+function gradeStreets(homes: Shelter[], size: number) {
   // Leave enough land between the outer foundations and the shoreline
   // for a gentle descent. Then share the cut and fill across short streets.
   // Revisit pairs since levelling one street also moves its neighbours.
@@ -197,6 +99,42 @@ function build(region: number) {
       }
     }
   }
+}
+function build(region: number) {
+  const size = regions[region].size;
+  const homes: Shelter[] = [];
+  for (const [i, site] of layOutHomes(region).entries()) {
+    const style = (region + i) % 3;
+    const large = [0, 1, 3].includes(i % 5);
+    const width = large
+        ? [13, 14.4, 12.8][style]
+        : [8.5, 10.2, 8][style] + (region ? 0 : 1.62 * Math.sin(i * 2.51)),
+      depth = large
+        ? [12.4, 13.4, 12.9][style]
+        : [7.2, 7.8, 8.5][style] + (region ? 0 : 0.97 * Math.cos(i * 1.52));
+    const door = [2.92, 3.54, 2.7][style];
+    const h: Shelter = {
+      ...site,
+      y: 0,
+      cos: Math.cos(site.yaw),
+      sin: Math.sin(site.yaw),
+      style,
+      width,
+      depth,
+      reach: Math.hypot(width, depth) * 0.5,
+      height: large
+        ? [6.26, 6.65, 6.4][style]
+        : [3.92, 4.29, 3.83][style] +
+          (region ? 0 : 0.31 + 0.59 * Math.sin(i * 1.41)),
+      walls: [],
+      rooftop: [],
+    };
+
+    if (large) h.loft = floorPlan(width, depth, door, h.height, style, i);
+    fitHome(h, region, i, door);
+    homes.push(h);
+  }
+  gradeStreets(homes, size);
   return homes;
 }
 export function shelters(region: number): Shelter[] {

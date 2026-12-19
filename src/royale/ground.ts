@@ -13,8 +13,8 @@ function smooth(t: number) {
 // apron wider than a grid diagonal supports every wall, even at rotated
 // corners. Extend it in front of both doorways for a flush run-in.
 export function elevationAt(region: number, x: number, z: number) {
-  if (region === 0 && x * x + z * z <= 23 ** 2) return 0;
-  const reach = region === 0 ? 30 : 17;
+  if (x * x + z * z <= 23 ** 2) return 0;
+  const reach = 30;
   let weight = 1,
     height = 0;
   for (const h of shelters(region)) {
@@ -40,19 +40,9 @@ export function elevationAt(region: number, x: number, z: number) {
   }
   const natural = naturalHeight(region, x, z);
   if (weight === 1) return natural;
-  // The valley has a 23 m clearing. On smaller maps follow the shape
-  // of the bridge instead so the underpass and both ramp ends stay flat.
   const size = regions[region].size;
   const radius = Math.sqrt(x * x + z * z);
-  let center = (radius - 23) / 9;
-  if (region !== 0) {
-    const p = local(region, x, z);
-    const bridge = Math.sqrt(
-      Math.max(0, Math.abs(p.x) - approach) ** 2 +
-        Math.max(0, Math.abs(p.z) - halfWidth) ** 2,
-    );
-    center = (bridge - 0.6) / 3.5;
-  }
+  const center = (radius - 23) / 9;
   // The natural terrain already falls to zero at the shore. Taper only
   // the added house levels there to avoid doubling the coastal gradient.
   const shore = smooth((size + 1 - radius) / Math.min(15, 0.2 * size - 7));
@@ -62,9 +52,7 @@ export function elevationAt(region: number, x: number, z: number) {
 
 // All rounds share the same landscape. Store rows along z (Rapier's
 // column-major layout) so the renderer can use the same samples directly.
-export const resolution = regions.map((_, region) =>
-  region === 0 ? 1 : region === 5 ? 3 : 2,
-);
+export const resolution = regions.map(() => 1);
 const fields: { count: number; heights: Float32Array; span: number }[] = [];
 export function heightField(region: number) {
   if (fields[region]) return fields[region];
@@ -90,7 +78,6 @@ export const deckY = (along: number) =>
   deckHeight *
   Math.min(1, Math.max(0, (approach - Math.abs(along)) / (approach - crest)));
 function indoorFloor(region: number, x: number, z: number, y: number) {
-  if (region !== 0) return;
   for (const h of shelters(region)) {
     if (!h.loft || Math.abs(h.x - x) > h.reach || Math.abs(h.z - z) > h.reach)
       continue;

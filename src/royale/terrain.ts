@@ -73,8 +73,8 @@ function smooth(lo: number, hi: number, v: number) {
 export function elevationAt(region: number, x: number, z: number) {
   const p = local(region, x, z);
   const size = regions[region].size;
-  const side = Math.abs(p.z);
-  if (region === 0 ? Math.hypot(x, z) < 23 : side < 2.8) return 0;
+  const radius = Math.hypot(x, z);
+  if (radius <= 23 || radius >= size) return 0;
   let height = 0;
   const xx = p.x + 0.87 * Math.sin(p.z * 0.41) + 0.4 * Math.cos(p.x * 0.62);
   const zz = p.z + 0.75 * Math.sin(p.x * 0.57);
@@ -84,24 +84,15 @@ export function elevationAt(region: number, x: number, z: number) {
     const radius = Math.sqrt(dx * dx + dz * dz);
     height += h * (1 - smooth(r * 0.21, r, radius));
   }
-  if (region === 0) {
-    const radius = Math.hypot(x, z);
-    return (
-      (height * 4.35 +
-        1.7 +
-        1.05 * Math.cos(0.081 * x + 0.025 * z) +
-        0.64 * Math.sin(0.126 * z - 0.051 * x)) *
-      smooth(23, 54, radius) *
-      (1 - smooth(size - 23, size, radius))
-    );
-  }
-  if (region === 3) height *= 1.6;
-  if (region === 5)
-    height =
-      height * 1.35 + 0.46 * (1 + Math.cos(0.54 * p.x) * Math.cos(0.4 * p.z));
+  const rise = [4.35, 2.5, 3.65, 4.2, 3.3, 2.45][region];
+  const ripples =
+    1.7 +
+    1.05 * Math.cos(0.081 * x + 0.025 * z) +
+    0.64 * Math.sin(0.126 * z - 0.051 * x);
+  const relief = [1, 0.32, 0.94, 0.79, 0.55, 0.52][region];
+  const land = height * rise + ripples * relief;
+  const bank = region === 4 ? smooth(10, 48, Math.abs(p.z)) : 1;
   return (
-    height *
-    smooth(2.8, 5.9, side) *
-    (1 - smooth(size - 3, size + 1, Math.hypot(x, z)))
+    land * bank * smooth(23, 54, radius) * (1 - smooth(size - 23, size, radius))
   );
 }

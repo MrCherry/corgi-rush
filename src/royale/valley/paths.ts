@@ -4,7 +4,6 @@ import {
   DataTexture,
   LinearFilter,
   MathUtils,
-  RedFormat,
   RGBAFormat,
 } from "three";
 import { groves } from "../groves";
@@ -23,14 +22,22 @@ function bake(region: number) {
   const span = 2 * (radius + 3),
     resolution = 3,
     width = span * resolution;
-  // Alpine ground also records fallen needles and a broad shadow for the
-  // trees and lodges outside the high resolution shadow camera.
-  const channels = region === 0 ? 4 : 1;
+  const channels = 4;
+  const [sx, sy, sz] = [
+    [-32, 28, -23],
+    [21, 33, 57],
+    [-32, 39, -44],
+    [-25, 37, -61],
+    [-61, 24, -6],
+    [-61, 48, 29],
+  ][region];
+  const project = (x: number, z: number, y: number) => ({
+    x: x - (y * sx) / sy,
+    z: z - (y * sz) / sy,
+  });
   const wear = new Uint8Array(width * width * channels);
   const homes = shelters(region);
   const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
-  const inside = homes.filter((h) => Math.hypot(h.x, h.z) < 0.64 * radius);
-  const gate = inside.map((h) => houseWorld(h, 0, h.depth * 0.5 + 3));
   function brush(p: Point, r: number, amount: number, layer = 0) {
     const u = p.x * resolution + width * 0.5 - 0.5,
       v = p.z * resolution + width * 0.5 - 0.5;
@@ -77,9 +84,6 @@ function bake(region: number) {
       );
     }
   }
-  if (region !== 0)
-    for (const [i, p] of gate.entries())
-      trail(p, gate[(i + 1) % gate.length], (i % 2 === 0 ? 1 : -1) * 1.8);
   for (const h of homes) {
     // Brush overlapping strokes inside the footprint to suppress both
     // grass blades and small scatter props below floors.
@@ -88,44 +92,22 @@ function bake(region: number) {
         brush(houseWorld(h, x, z), 1.01, 1);
     }
     const a = houseWorld(h, 0, h.depth / 2);
-    const b = houseWorld(h, 0, h.depth / 2 + (region === 0 ? 4.6 : 3));
+    const b = houseWorld(h, 0, h.depth / 2 + 4.6);
     trail(a, b, 0);
-    if (region === 0) {
-      trail(
-        houseWorld(h, 0, -h.depth / 2),
-        houseWorld(h, 0, -h.depth / 2 - 2.1),
-        0,
-        0.87,
-      );
-      continue;
-    }
-    if (!inside.includes(h)) {
-      const nearest = inside
-        .map((k) => houseWorld(k, 0, -k.depth / 2 - 1.6))
-        .reduce((c, p) => (dist(c, b) < dist(p, b) ? c : p));
-      trail(b, nearest, 2.4 * Math.sin(h.yaw * 7));
-    } else
-      trail(
-        houseWorld(h, 0, -h.depth / 2),
-        houseWorld(h, 0, -h.depth / 2 - 2.2),
-        0,
-      );
+    trail(
+      houseWorld(h, 0, -h.depth / 2),
+      houseWorld(h, 0, -h.depth / 2 - 2.1),
+      0,
+      0.87,
+    );
   }
-  if (region === 0) {
-    // Project the walls and roof profiles opposite the Pinepeak sun.
-    // Store soft silhouettes in the same blue channel as tree shadows.
-    // The local shadow map takes over before individual windows resolve.
+  function shadeLandscape() {
     for (const h of homes) {
       const wall = (x: number, z: number) => {
         const corner = houseWorld(h, x, z);
-        const height = h.height + ceiling + roofFinish(0, h, z);
+        const height = h.height + ceiling + roofFinish(region, h, z);
         for (let y = 0; y <= height; y += 0.25)
-          brush(
-            { x: corner.x + (y * 32) / 28, z: corner.z + (y * 23) / 28 },
-            0.65,
-            0.93,
-            2,
-          );
+          brush(project(corner.x, corner.z, y), 0.65, 0.93, 2);
       };
       for (const sign of [-1, 1]) {
         for (let x = -h.width / 2; x <= h.width / 2; x += 0.35)
@@ -140,32 +122,29 @@ function bake(region: number) {
         brush(tree, tree.r * 1.72, 0.84, 1);
         for (let j = 0; j <= 4; j++) {
           const reach = (height * j) / 5;
-          brush(
-            { x: x + (reach * 32) / 28, z: z + (reach * 23) / 28 },
-            tree.r * 1.24,
-            0.92,
-            2,
-          );
+          brush(project(x, z, reach), tree.r * 1.24, 0.92, 2);
         }
         continue;
       }
       brush(tree, height * 0.38, tree.kind === "birch" ? 0.58 : 0.76, 1);
       brush(tree, tree.r * 3.4, 1, 1);
-      // Direction is opposite Pinepeak's afternoon sun (-32,28,-23).
+
       for (let j = 0; j <= 10; j++) {
         const reach = (height * j) / 10;
         brush(
-          { x: x + (reach * 32) / 28, z: z + (reach * 23) / 28 },
+          project(x, z, reach),
           height * (0.07 + 0.28 * Math.sin(j * 0.314)),
           0.47 + 0.38 * Math.sin(j * 0.314),
           2,
         );
       }
     }
+  }
+  function linkDoors() {
     // A relative neighbourhood graph keeps every front door connected and
     // produces a few loops without crossing the valley with long spokes.
     const hubs = homes.map((h) => houseWorld(h, 0, h.depth / 2 + 4.6));
-    hubs.push(fromLocal(0, -14, 0), fromLocal(0, 14, 0));
+    hubs.push(fromLocal(region, -14, 0), fromLocal(region, 14, 0));
     for (const [i, a] of hubs.entries()) {
       for (const [j, b] of hubs.entries()) {
         if (i >= j) continue;
@@ -243,12 +222,9 @@ function bake(region: number) {
       }
     }
   }
-  const map = new DataTexture(
-    wear,
-    width,
-    width,
-    region === 0 ? RGBAFormat : RedFormat,
-  );
+  shadeLandscape();
+  linkDoors();
+  const map = new DataTexture(wear, width, width, RGBAFormat);
   map.minFilter = map.magFilter = LinearFilter;
   map.needsUpdate = true;
   const at = (x: number, z: number) => {

@@ -95,15 +95,14 @@ export class Airlift {
     return this.seats[0];
   }
   constructor(match: Match) {
-    const valley = match.region === 0;
-    this.altitude = valley ? 96 : 49 + match.size * 0.24;
-    this.deadline = valley ? lastExit : 13.9 + match.size * 0.041;
+    this.altitude = 96;
+    this.deadline = lastExit;
     this.midpoint = (doorsOpen + this.deadline) / 2;
-    this.speed =
-      (match.size * (valley ? 1.66 : 1.42)) / (this.deadline - doorsOpen);
+    this.speed = (match.size * 1.66) / (this.deadline - doorsOpen);
     const homes = shelters(match.region);
     const trees = groves(match.region);
     const goals: Point[] = [];
+    const obstacles = [...match.terrain.posts, ...match.terrain.pads];
     // Vary the spacing, but keep a clear interval between consecutive exits.
     const spacing = (this.deadline - doorsOpen - 0.9) / 15;
     const exits = match.pups.map((p) =>
@@ -123,19 +122,15 @@ export class Airlift {
         const z = start + match.size * (match.random() - 0.5) * 0.51;
         const r = Math.hypot(x, z);
         const point = { x, z };
+        const inRange = r <= match.size * 0.89 && r >= 34;
+        const canGlide = Math.abs(x) >= 29 && Math.hypot(x, z - start) <= 131;
+        if (!inRange || !canGlide) continue;
         if (
-          r > match.size * 0.89 ||
-          r < (valley ? 34 : 10) ||
-          (valley && (Math.abs(x) < 29 || Math.hypot(x, z - start) > 131)) ||
           trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 16) ||
           homes.some((h) => covers(h, point, 1.35))
         )
           continue;
-        if (
-          [...match.terrain.posts, ...match.terrain.pads].some(
-            (o) => Math.hypot(o.x - x, o.z - z) < o.r + 2,
-          )
-        )
+        if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 2))
           continue;
         const nearest = Math.min(
           ...goals.map((q) => Math.hypot(q.x - x, q.z - z)),
@@ -143,9 +138,7 @@ export class Airlift {
         const score =
           Math.min(nearest, match.size * 0.44) -
           Math.abs(z - start) * 0.19 -
-          (valley
-            ? Math.min(...homes.map((h) => Math.hypot(h.x - x, h.z - z))) * 0.32
-            : 0);
+          Math.min(...homes.map((h) => Math.hypot(h.x - x, h.z - z))) * 0.32;
         if (score > best) {
           best = score;
           goal = point;
@@ -234,8 +227,7 @@ export class Airlift {
         clearance = at.y - 0.52 - below(match.region, at.x, at.z, at.y);
       const deploy = pilot
         ? pull
-        : elapsed >= (match.region === 0 ? 1.79 : 1.43) + 0.06 * (p.id % 4) ||
-          clearance < 23;
+        : elapsed >= 1.79 + 0.06 * (p.id % 4) || clearance < 23;
       if (s.canDeploy && deploy) s.deployed = this.time;
       s.canopy = s.deployed < 0 ? 0 : unfold((this.time - s.deployed) / 0.56);
       const open = s.canopy,

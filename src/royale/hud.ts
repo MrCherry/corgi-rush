@@ -14,7 +14,7 @@ import { prizes, giftHeight } from "./loot";
 import { badgeIcon, tint } from "./prize-icons";
 import { el } from "./menu";
 import { icon, mouseKey } from "./icons";
-import { landmarks, valleyChart } from "./atlas";
+import { landmarks, getArenaChart } from "./atlas";
 import { firstTree } from "./groves";
 import { doorsOpen } from "./drop";
 import { shelters, insideShelter, obstructed, roofAt } from "./shelters";
@@ -486,9 +486,9 @@ export class Hud {
     ctx.lineWidth = 4;
     ctx.fill();
     ctx.stroke();
-    if (m.region === 0) {
+    {
       ctx.globalAlpha = 0.44;
-      const chart = valleyChart();
+      const chart = getArenaChart(m.region);
       ctx.drawImage(chart, -110, -110, 220, 220);
       ctx.globalAlpha = 1;
       ctx.save();
@@ -572,7 +572,7 @@ export class Hud {
       }
       ctx.restore();
     }
-    if (this.expanded && m.region === 0) landmarks(ctx, scale);
+    if (this.expanded) landmarks(ctx, scale, m.region);
     if (m.flight?.player.aboard) {
       ctx.beginPath();
       ctx.setLineDash([6, 5]);

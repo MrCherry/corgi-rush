@@ -18,7 +18,7 @@ beforeAll(async () => {
 // The near terrain in Three is a regular grid split along the (0,1)-(1,0)
 // diagonal. Interpolate the two triangles of the sampled cell.
 function meshHeight(region: number, x: number, z: number) {
-  const resolution = region === 0 ? 1 : region === 5 ? 3 : 2;
+  const resolution = 1;
   const i = Math.floor(x * resolution),
     j = Math.floor(z * resolution);
   const u = x * resolution - i,
@@ -80,7 +80,7 @@ for (const [region, map] of regions.entries()) {
 it("uses the graded height samples for pool surfaces and contact shadows on every map", () => {
   for (const [region] of regions.entries()) {
     const { image } = groundMap(region);
-    const density = region === 0 ? 1 : region === 5 ? 3 : 2;
+    const density = 1;
     const center = (image.width - 1) / 2;
     // Rapier and the texture both store z at adjacent indices.
     for (const h of shelters(region)) {

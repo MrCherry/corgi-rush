@@ -9,8 +9,7 @@ export interface Tree {
   height: number;
   r: number;
 }
-const forest: Tree[] = [];
-const empty: Tree[] = [];
+
 // Visibility and steering cast many short rays per tick. Partition the
 // static cover once so those queries only scan nearby trees and boulders.
 const cellSize = 18;
@@ -18,12 +17,23 @@ const halfGrid = Math.ceil(regions[0].size / cellSize);
 const stride = 2 * halfGrid;
 const cell = (coord: number) =>
   Math.min(stride - 1, Math.max(0, Math.floor(coord / cellSize) + halfGrid));
-const nearby = Array.from({ length: stride * stride }, () => [] as Tree[]);
-let widest = 0;
+const cover = new Map<number, ReturnType<typeof growCover>>();
 export function groves(region: number): Tree[] {
-  if (region) return empty;
-  if (forest.length) return forest;
-  let seed = 942845;
+  return getCover(region).forest;
+}
+function getCover(region: number) {
+  let index = cover.get(region);
+  if (!index) {
+    index = growCover(region);
+    cover.set(region, index);
+  }
+  return index;
+}
+function growCover(region: number) {
+  const forest: Tree[] = [];
+  const nearby = Array.from({ length: stride * stride }, (): Tree[] => []);
+  let widest = 0;
+  let seed = 942845 + region * 65881;
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -40,7 +50,7 @@ export function groves(region: number): Tree[] {
     const distance = Math.hypot(x, z);
     if (distance < 9 || distance > radius - 4 || Math.abs(x) < 3.1) return;
     if (distance < 23) {
-      const p = local(0, x, z);
+      const p = local(region, x, z);
       if (Math.abs(p.x) < 19 && Math.abs(p.z) < 6) return;
     }
     const margin = kind === "rock" ? 4.7 + r : Math.max(4.7, height * 0.32);
@@ -71,8 +81,8 @@ export function groves(region: number): Tree[] {
     const d = 10 + Math.sqrt((i + 0.2) / 94) * (radius - 17);
     const x = Math.sin(a) * d,
       z = Math.cos(a) * d;
-    const rise = elevationAt(0, x + 3, z) - elevationAt(0, x - 3, z);
-    const run = elevationAt(0, x, z + 3) - elevationAt(0, x, z - 3);
+    const rise = elevationAt(region, x + 3, z) - elevationAt(region, x - 3, z);
+    const run = elevationAt(region, x, z + 3) - elevationAt(region, x, z - 3);
     const strike = Math.atan2(rise, -run) + (random() - 0.5) * 0.8;
     const count = Math.floor(2 + random() * 3 + 2 * Math.hypot(rise, run));
     for (let j = 0; j < count; j++) {
@@ -88,14 +98,19 @@ export function groves(region: number): Tree[] {
     }
   }
 
-  // White-barked groves colonise lower terraces and the banks beside the
-  // crossing. High ridges carry taller, denser mixed-age evergreens.
-  for (let i = 0; i < 84; i++) {
+  const clusters = [84, 88, 102, 72, 95, 14][region];
+  for (let i = 0; i < clusters; i++) {
     const a = 2.39996 * i;
-    const d = i < 8 ? 13 + i * 3.9 : Math.sqrt((i - 4) / 80) * (radius - 11);
+    const d =
+      i < 8
+        ? 13 + i * 3.9
+        : Math.sqrt((i - 4) / (clusters - 4)) * (radius - 11);
     const cx = Math.sin(a) * d,
       cz = Math.cos(a) * d;
-    const deciduous = random() < 0.62 - 0.061 * elevationAt(0, cx, cz);
+    const variety = [0.62, 0.31, 0.16, 0.5, 0.69, 0.42][region];
+    const deciduous =
+      random() <
+      variety - (region === 0 ? 0.061 * elevationAt(region, cx, cz) : 0);
     const count = Math.floor(10 + random() * 20);
     const across = 9 + random() * 14;
     const orient = random() * Math.PI;
@@ -121,7 +136,7 @@ export function groves(region: number): Tree[] {
     nearby[cell(tree.x) + stride * cell(tree.z)].push(tree);
     widest = Math.max(widest, tree.r);
   }
-  return forest;
+  return { forest, nearby, widest };
 }
 
 // The same tilted ledges define both Rapier's convex hull and the drawn
@@ -165,13 +180,13 @@ export function firstTree(
   b: { x: number; z: number },
   pad = 0,
 ) {
-  if (region) return;
+  const { nearby, widest } = getCover(region);
   const dx = b.x - a.x,
     dz = b.z - a.z;
   const length = dx * dx + dz * dz || 1;
   let closest = 2,
     found: Tree | undefined;
-  if (!forest.length) groves(region);
+
   const reach = widest + pad;
   const left = cell(Math.min(a.x, b.x) - reach),
     right = cell(Math.max(a.x, b.x) + reach);

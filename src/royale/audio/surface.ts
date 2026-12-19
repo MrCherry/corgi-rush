@@ -67,7 +67,8 @@ export function pawSurface(
       if (Math.abs(p.x) > Math.abs(panel.x) - panel.w / 2 + 0.06) continue;
     }
     // The galleries, stair treads and counter tops are timber too.
-    if (region === 5) return "metal";
+    const onTimber = h.loft && y > h.y + 0.01 && y < h.y + h.height;
+    if (region === 5 && !onTimber) return "metal";
     if (y < h.y + h.height + ceiling - 0.09) return "wood";
     if (region === 2) return "snow";
     // Sheet metal on public halls, slate or tile on the pitched roofs.

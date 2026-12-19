@@ -4,21 +4,25 @@ export const regions = [
   {
     name: "Pinepeak Park",
     size: 192,
-    feature: "Alpine valley · 384 m · 32 hideouts",
+    feature: "Alpine villages & forest trails",
   },
-  { name: "Biscuit Bay", size: 56, feature: "Tidal pools & mooring buoys" },
+  { name: "Biscuit Bay", size: 192, feature: "Palm groves & harbour terraces" },
   {
     name: "Frostbite Falls",
-    size: 64,
-    feature: "Slippery ice & snowman bumpers",
+    size: 192,
+    feature: "Snowy lodges & ski lifts",
   },
   {
     name: "Redrock Rodeo",
-    size: 76,
-    feature: "Canyons & faster stamina recovery",
+    size: 192,
+    feature: "Frontier towns & canyons",
   },
-  { name: "Sakura Sound", size: 68, feature: "Sunset lake & cherry blossoms" },
-  { name: "Lunar Landing", size: 88, feature: "Low gravity & high jumps" },
+  {
+    name: "Sakura Sound",
+    size: 192,
+    feature: "Lakeside temples & cherry trees",
+  },
+  { name: "Lunar Landing", size: 192, feature: "Research bases & low gravity" },
 ];
 export const events = [
   { name: "Moon paws", hint: "Low gravity" },

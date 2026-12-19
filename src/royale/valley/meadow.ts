@@ -66,7 +66,7 @@ function terrain(
   const half = meadowRadius + 51;
   // Two metres per grid unit doubles the shared near lattice interval to
   // one metre. The 1:1 portion below is also the grass displacement map.
-  const land = terrainGrid(meadowRadius / 2 - 0.5, half / 2);
+  const land = terrainGrid(meadowRadius / 2 - 0.5, half / 2, true, 2);
   const position = land.getAttribute("position");
   const colors = new THREE.BufferAttribute(
     new Float32Array(position.count * 3),

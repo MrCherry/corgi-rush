@@ -324,7 +324,7 @@ function respond(m: Match, e: Notice) {
     dz = e.z - pos.z;
   const direct = e.source === 0 || e.id === 0;
   const distance = Math.hypot(dx, dz, e.y - pos.y);
-  const reach = m.region === 0 ? 25 : 14;
+  const reach = 25;
   const muffled = !direct && distance < reach && obstructed(m.region, pos, e);
   const gain = direct
     ? 1

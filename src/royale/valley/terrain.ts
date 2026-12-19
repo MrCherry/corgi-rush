@@ -15,9 +15,14 @@ import {
 // The near lattice lines up with the Rapier heightfield. Extend the terrain
 // beyond the camera's far plane using progressively broader samples. Keep
 // texture coordinates in the original metric so the ground stays in focus.
-export function terrainGrid(radius: number, halfSize: number, extend = true) {
+export function terrainGrid(
+  radius: number,
+  halfSize: number,
+  extend = true,
+  density = 1,
+) {
   const inner = radius + 1,
-    close = Math.ceil(2 * inner);
+    close = Math.ceil(inner * density);
   const mid = Math.ceil((halfSize - inner) / 1.85);
   const far = extend ? 32 : 0;
   const half = close + mid + far,

@@ -627,7 +627,6 @@ export function decide(m: Match, p: Pup): Command {
     to = { x: to.x * scale, z: to.z * scale };
   }
   if (
-    m.region === 0 &&
     m.flight &&
     !danger &&
     !target &&
@@ -687,40 +686,10 @@ export function decide(m: Match, p: Pup): Command {
       to = mind.hideout;
       onTop = false;
     }
-  } else if (
-    m.flight &&
-    m.region !== 0 &&
-    !danger &&
-    !bite &&
-    !dodging &&
-    !gathering &&
-    !deck &&
-    !roof &&
-    (gap > 9 || !target) &&
-    (m.time < 11 + (p.id % 7) || (style === 3 && m.time < 62))
-  ) {
-    if (!mind.hideout || length(mind.hideout) > radius - 3.5) {
-      let closest = Infinity;
-      mind.hideout = undefined;
-      for (const h of routes.houses) {
-        if (h === avoidedHouse) continue;
-        const spot = houseWorld(h, mind.side * h.width * 0.29, -0.68);
-        const dist = distance(at, spot);
-        if (length(spot) < radius - 3.5 && dist < closest) {
-          mind.hideout = spot;
-          closest = dist;
-        }
-      }
-    }
-    if (mind.hideout) {
-      to = mind.hideout;
-      onTop = false;
-    }
   }
-  const room =
-    !roof && m.region === 0
-      ? routes.houses.find((h) => h.loft && covers(h, at, -0.6))
-      : undefined;
+  const room = !roof
+    ? routes.houses.find((h) => h.loft && covers(h, at, -0.6))
+    : undefined;
   if (
     room &&
     !gathering &&
@@ -772,7 +741,7 @@ export function decide(m: Match, p: Pup): Command {
     dz = next.z - at.z,
     d = Math.hypot(dx, dz);
   const line = fromLocal(m.region, dx / (d || 1), dz / (d || 1));
-  if (m.region === 0 && d > 0.1) {
+  if (d > 0.1) {
     const scale = Math.min(1, 4.7 / d);
     const tree = firstTree(
       m.region,

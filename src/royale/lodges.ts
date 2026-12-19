@@ -39,6 +39,48 @@ function lampHeight(h: Shelter) {
   return h.height - (h.loft ? 1.12 : 0.61);
 }
 
+function addUpperWalls(
+  b: Structure,
+  h: Shelter,
+  tint: number,
+  surface: number,
+  trim: number,
+  accent: number,
+  moon: boolean,
+) {
+  if (!h.loft) return;
+  const low = h.loft.height;
+  const y = (low + h.height) / 2;
+  const width = h.style === 1 ? 1.76 : 1.26;
+  for (const side of [-1, 1]) {
+    for (const front of [true, false]) {
+      const span = front ? h.width : h.depth;
+      b.face(
+        front ? 0 : (side * h.width) / 2,
+        front ? (side * h.depth) / 2 : 0,
+        front ? (side > 0 ? 0 : Math.PI) : (side * Math.PI) / 2,
+      );
+      b.section = front ? (side > 0 ? 3 : 4) : side > 0 ? 1 : 2;
+      b.silhouette = true;
+      const centers = [-1.5, -0.5, 0.5, 1.5].map((n) => (n * span) / 4);
+      b.windows(
+        span,
+        low,
+        h.height,
+        centers,
+        y,
+        width,
+        h.style === 1 ? 1.38 : 1.26,
+        tint,
+        surface,
+        true,
+      );
+      b.box(0, low + 0.09, 0.08, span + 0.27, 0.18, 0.21, trim);
+      for (const x of centers)
+        windowFrame(b, h.style, x, y, width, trim, accent, moon);
+    }
+  }
+}
 function build(h: Shelter, region: number, index: number) {
   const b = new Structure(h.width, h.depth, h.height);
   const { height: H, depth: D, width: W, style: kind } = h;
@@ -304,6 +346,7 @@ function build(h: Shelter, region: number, index: number) {
       region,
     );
   }
+  if (region) addUpperWalls(b, h, wallTint, walls[kind], trim, accent, moon);
   if (h.loft) gallery(b, h.loft, accent, wallTint, walls[kind]);
   fittings(b, h, region, index, accent, lampHeight(h));
   skyline(b, h, region, index, trim, accent);

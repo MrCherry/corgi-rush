@@ -1,4 +1,5 @@
 import { Footsteps } from "./audio/footsteps";
+import { setPlayback } from "./audio/activation";
 import { paws } from "./audio/paws";
 import { contactClose } from "./fangs";
 import type { Notice } from "./match";
@@ -89,7 +90,6 @@ const separation: Partial<Record<Cue, number>> = {
 
 function setup() {
   const ctx = new AudioContext({
-    sampleRate: 48000,
     latencyHint: "interactive",
   });
   const master = ctx.createDynamicsCompressor();
@@ -169,6 +169,8 @@ function setup() {
 
 export class Soundtrack {
   private graph?: ReturnType<typeof setup>;
+  private ownsPlayback = false;
+  onPlaybackChange?: () => void;
   private scene: Scene = "lobby";
   private levels = { music: 0.56, effects: 0.8, voice: 0.85, dogs: 0.8 };
   private buffers = new Map<Sample, AudioBuffer>();
@@ -230,19 +232,46 @@ export class Soundtrack {
       : Math.round(Math.log10(peak) * 20) + " dBFS";
   }
 
+  get running() {
+    return this.graph?.ctx.state === "running";
+  }
+
+  private get audible() {
+    const { music, effects, voice, dogs } = this.levels;
+    return music + effects + voice + dogs > 0;
+  }
+
   unlock() {
-    if (!this.graph) {
-      if (typeof AudioContext === "undefined") return;
-      this.graph = setup();
-      this.volume(
-        this.levels.music,
-        this.levels.effects,
-        this.levels.voice,
-        this.levels.dogs,
-      );
+    if (this.graph) {
+      this.resume();
+      if (this.levels.music) this.graph.score.set(this.scene);
+      return;
     }
+
+    if (typeof AudioContext === "undefined") return;
+    if (this.audible) this.ownsPlayback = setPlayback(true);
+    try {
+      this.graph = setup();
+    } catch (error) {
+      this.releasePlayback();
+      console.warn("Corgi Rush audio", error);
+      return;
+    }
+    this.graph.ctx.onstatechange = () => this.onPlaybackChange?.();
+    const { music, effects, voice, dogs } = this.levels;
+    this.volume(music, effects, voice, dogs);
+    this.onPlaybackChange?.();
+  }
+
+  private releasePlayback() {
+    if (this.ownsPlayback) this.ownsPlayback = setPlayback(false);
+  }
+
+  resume() {
+    if (!this.graph || !this.audible) return;
+    this.ownsPlayback ||= setPlayback(true);
     const { ctx } = this.graph;
-    if (ctx.state !== "running")
+    if (ctx.state === "suspended" || ctx.state === "interrupted")
       void ctx
         .resume()
         .catch((error) => console.warn("Corgi Rush audio", error));
@@ -257,6 +286,9 @@ export class Soundtrack {
     };
     const g = this.graph;
     if (!g) return;
+    if (this.audible) this.resume();
+    else this.releasePlayback();
+
     ease(g.music, this.levels.music);
     ease(g.effects, this.levels.effects);
     ease(g.room, this.levels.effects);

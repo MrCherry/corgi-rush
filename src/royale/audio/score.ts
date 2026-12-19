@@ -85,7 +85,9 @@ export class Score {
       this.loaded.set(id, prepare(id, track));
       return track;
     } catch (error) {
-      if (!controller.signal.aborted) console.warn("Corgi Rush music", error);
+      if (controller.signal.aborted) return;
+      this.target = undefined;
+      console.warn("Corgi Rush music", error);
     } finally {
       if (this.pending === controller) this.pending = undefined;
     }

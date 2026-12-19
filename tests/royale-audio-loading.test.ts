@@ -1,11 +1,14 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, vi } from "bun:test";
 import { Soundtrack } from "../src/royale/audio";
+import { listenForAudio } from "../src/royale/audio/activation";
 import { calls } from "../src/royale/audio/announcer";
 
 const originalFetch = globalThis.fetch;
 const originalContext = globalThis.AudioContext;
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   globalThis.fetch = originalFetch;
   if (originalContext) globalThis.AudioContext = originalContext;
   else Reflect.deleteProperty(globalThis, "AudioContext");
@@ -17,13 +20,15 @@ function makeBuffer(file: string, duration = 10) {
 }
 
 function openMixer() {
-  const clock = { time: 0 };
+  const clock = { time: 0, state: "running", resumes: 0, blocked: false };
   const requests: string[] = [];
   const played: string[] = [];
   const cancelled: string[] = [];
+  const failed = new Set<string>();
   globalThis.fetch = (async (path: string, options?: RequestInit) => {
     const file = path.replace("/royale/audio/", "");
     requests.push(file);
+    if (failed.delete(file)) return new Response(null, { status: 503 });
     options?.signal?.addEventListener("abort", () => cancelled.push(file));
     return new Response(file);
   }) as typeof fetch;
@@ -32,7 +37,14 @@ function openMixer() {
     get currentTime() {
       return clock.time;
     }
-    state = "running";
+    get state() {
+      return clock.state;
+    }
+    async resume() {
+      clock.resumes++;
+      if (clock.blocked) return;
+      clock.state = "running";
+    }
     decodeAudioData = async (data: ArrayBuffer) =>
       makeBuffer(new TextDecoder().decode(data));
     createBuffer = (_channels: number, count: number, hz: number) =>
@@ -75,8 +87,96 @@ function openMixer() {
   }
 
   globalThis.AudioContext = Context as unknown as typeof AudioContext;
-  return { sound: new Soundtrack(), requests, played, cancelled, clock };
+  return {
+    sound: new Soundtrack(),
+    requests,
+    played,
+    cancelled,
+    clock,
+    failed,
+  };
 }
+
+it.each(["pointerup", "touchend"])(
+  "starts music on a finger release (%s) and retries a blocked gesture without duplicating playback",
+  async (release) => {
+    const { sound, clock, requests, played } = openMixer();
+    const page = new EventTarget();
+    const touch = (type: string) =>
+      page.dispatchEvent(
+        Object.assign(new Event(type), { pointerType: "touch" }),
+      );
+    clock.state = "suspended";
+    clock.blocked = true;
+    listenForAudio(page, () => sound.unlock());
+
+    touch("pointerdown");
+    expect(requests).toEqual([]);
+    touch(release);
+    expect(clock.resumes).toBe(1);
+    clock.blocked = false;
+    touch(release);
+    touch(release);
+    expect(clock.resumes).toBe(2);
+    expect(clock.state).toBe("running");
+    await Bun.sleep(0);
+    expect(played.filter((file) => file === "lobby.mp3")).toHaveLength(1);
+  },
+);
+
+it("keeps mouse audio on press and leaves an existing media session alone", async () => {
+  const { sound, played } = openMixer();
+  const page = new EventTarget();
+  const audioSession = { type: "play-and-record" };
+  vi.stubGlobal("navigator", { audioSession, maxTouchPoints: 5 });
+  listenForAudio(page, () => sound.unlock());
+  page.dispatchEvent(
+    Object.assign(new Event("pointerdown"), { pointerType: "mouse" }),
+  );
+  await Bun.sleep(0);
+  expect(played).toContain("lobby.mp3");
+  expect(audioSession.type).toBe("play-and-record");
+  sound.volume(0, 0, 0);
+  expect(audioSession.type).toBe("play-and-record");
+});
+
+it("restores interrupted playback only after activation and only when audible", async () => {
+  const { sound, clock, requests } = openMixer();
+  const audioSession = { type: "auto" };
+  vi.stubGlobal("navigator", { audioSession, maxTouchPoints: 5 });
+  sound.resume();
+  expect(requests).toEqual([]);
+  sound.unlock();
+  expect(audioSession.type).toBe("playback");
+  await Bun.sleep(0);
+
+  sound.volume(0, 0, 0);
+  clock.state = "interrupted";
+  sound.resume();
+  expect(clock.resumes).toBe(0);
+  expect(audioSession.type).toBe("auto");
+  sound.volume(0.5, 0.8, 0.8);
+  sound.resume();
+  expect(clock.resumes).toBe(1);
+  expect(audioSession.type).toBe("playback");
+  expect(requests.filter((file) => file === "lobby.mp3")).toHaveLength(1);
+});
+
+it("retries lobby music after the first download fails", async () => {
+  const { sound, failed, played, requests } = openMixer();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  failed.add("lobby.mp3");
+  sound.unlock();
+  await Bun.sleep(0);
+  expect(warn).toHaveBeenCalledOnce();
+  expect(played).not.toContain("lobby.mp3");
+  sound.unlock();
+  await Bun.sleep(0);
+  expect(played).toContain("lobby.mp3");
+  expect(
+    requests.filter((file) => file === "effects/breeze.flac"),
+  ).toHaveLength(1);
+});
 
 it("keeps all audio off the network while muted, even when starting a match", async () => {
   const { sound, requests, played } = openMixer();

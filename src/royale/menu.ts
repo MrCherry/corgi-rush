@@ -69,12 +69,13 @@ const small = (action: string, image: Icon, label: string) =>
   `<button class="round" data-action="${action}" title="${label}" aria-label="${label}">${icon(image)}</button>`;
 const button = (action: string, image: Icon, label: string, primary = false) =>
   `<button data-action="${action}" class="btn ${primary ? "gold" : ""}">${icon(image)}<span>${label}</span></button>`;
-const audioButton = () =>
-  small(
-    "mute",
-    prefs.muted ? "muted" : "sound",
-    prefs.muted ? "Sound on" : "Mute",
-  );
+function audioButton(running: boolean) {
+  if (prefs.muted) return small("mute", "muted", "Sound on");
+  if (!running && navigator.maxTouchPoints > 0) {
+    return `<button data-action="enable-audio" class="round">${icon("sound")}<span>Tap for sound</span></button>${small("mute", "muted", "Mute")}`;
+  }
+  return small("mute", "sound", "Mute");
+}
 export function mount() {
   el("app").innerHTML = `
   <main id="lobby" hidden>
@@ -88,7 +89,7 @@ export function mount() {
         <div class="row">${button("wardrobe", "shirt", "My corgi")}${button("help", "pad", "How to play")}</div>
       </nav>
     </div>
-    <header><span id="audio-button">${audioButton()}</span>${small("settings", "gear", "Settings")}${document.fullscreenEnabled ? small("fullscreen", "full", "Fullscreen") : ""}</header>
+    <header><span id="audio-button">${audioButton(false)}</span>${small("settings", "gear", "Settings")}${document.fullscreenEnabled ? small("fullscreen", "full", "Fullscreen") : ""}</header>
   </main>
   <div id="wardrobe" hidden>
     <div class="sheet">
@@ -191,8 +192,8 @@ export function showArenas() {
   );
   el("locations").querySelector("button")!.focus();
 }
-export function audioIcon() {
-  el("audio-button").innerHTML = audioButton();
+export function audioIcon(running: boolean) {
+  el("audio-button").innerHTML = audioButton(running);
 }
 export function selectLook(action: string) {
   const [option, value] = action.split("-");

@@ -3,6 +3,7 @@ import "./hud.css";
 import { names } from "./appearance";
 import { pawSurface } from "./audio/surface";
 import { Soundtrack } from "./audio";
+import { listenForAudio } from "./audio/activation";
 import { Controls } from "./input";
 import { openLobby } from "./online/lobby";
 import { connect } from "./online/link";
@@ -20,6 +21,7 @@ import { el, prefs, save } from "./menu";
 
 ui.mount();
 const sound = new Soundtrack();
+sound.onPlaybackChange = () => ui.audioIcon(sound.running);
 let game: Awaited<ReturnType<typeof prepareGame>>;
 const modal = el("modal") as HTMLDialogElement;
 type Screen =
@@ -257,18 +259,15 @@ function close() {
   else if (screen !== "error" && screen !== "result") ui.closeModal();
 }
 
-document.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (
-      event.target instanceof Element &&
-      event.target.closest('[data-action="mute"]')
-    )
-      return;
-    sound.unlock();
-  },
-  { once: true },
-);
+listenForAudio(document, (event) => {
+  if (prefs.muted || document.hidden) return;
+  if (
+    event.target instanceof Element &&
+    event.target.closest('[data-action="mute"]')
+  )
+    return;
+  sound.unlock();
+});
 el("radar").addEventListener("click", () => game.hud.toggleMap());
 document.addEventListener("pointerover", (e) => {
   if ((e.target as Element).matches("button[data-action]")) sound.play("hover");
@@ -279,10 +278,13 @@ document.addEventListener("click", (e) => {
   );
   if (!button) return;
   const action = button.dataset.action!;
-  if (action !== "mute") {
+
+  if (action !== "mute" && !prefs.muted) {
     sound.unlock();
     sound.play("click");
   }
+  if (action === "enable-audio") return;
+
   if (action.startsWith("region-")) {
     arenaChoice = Number(action.slice(7));
     void start(false);
@@ -294,6 +296,7 @@ document.addEventListener("click", (e) => {
     stage.change();
     return;
   }
+
   switch (action) {
     case "reload":
       location.reload();
@@ -345,9 +348,9 @@ document.addEventListener("click", (e) => {
     case "mute":
       prefs.muted = !prefs.muted;
       save();
-      ui.audioIcon();
       mix();
       if (!prefs.muted) sound.unlock();
+      ui.audioIcon(sound.running);
       break;
   }
 });
@@ -380,9 +383,10 @@ modal.addEventListener("input", (e) => {
     input.nextElementSibling!.textContent = input.value;
     if (prefs.muted) {
       prefs.muted = false;
-      ui.audioIcon();
+      ui.audioIcon(sound.running);
     }
     mix();
+    sound.unlock();
   }
 
   save();
@@ -403,6 +407,7 @@ window.addEventListener(
     if (screen === "rooms") return;
     if (e.repeat && screen === "home" && e.code === "Enter") e.preventDefault();
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+
     if (
       e.code === "KeyM" &&
       !pause &&
@@ -412,6 +417,7 @@ window.addEventListener(
       game.hud.toggleMap();
       return;
     }
+
     if (e.code === "Escape") {
       if (!modal.open && screen === "wardrobe") home();
       else if (modal.open) {
@@ -427,13 +433,14 @@ window.addEventListener(
       !(e.target instanceof HTMLButtonElement)
     ) {
       e.preventDefault();
-      sound.unlock();
+      if (!prefs.muted) sound.unlock();
       ui.showArenas();
     }
   },
   true,
 );
 window.addEventListener("blur", suspend);
+window.addEventListener("pageshow", () => sound.resume());
 document.addEventListener("visibilitychange", () => {
   mix();
   if (document.hidden) suspend();

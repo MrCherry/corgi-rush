@@ -180,6 +180,23 @@ header {
   height: 1.08em;
   filter: drop-shadow(0 2px #00102c);
 }
+#audio-button {
+  display: contents;
+}
+[data-action="enable-audio"] {
+  display: flex;
+  width: auto;
+  padding: 0 0.6em;
+  gap: 0.38em;
+  border-radius: 0.6em;
+  color: var(--gold);
+  border-color: currentColor;
+}
+[data-action="enable-audio"] span {
+  font: var(--font);
+  font-size: 0.75em;
+  white-space: nowrap;
+}
 nav {
   width: 78%;
   margin: 9.4cqw 0 0 14%;

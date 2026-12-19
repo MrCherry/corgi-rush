@@ -1,3 +1,5 @@
+import { groves } from "./groves";
+import { addEquipment } from "./moon/surface";
 import { landscapeLight } from "./valley/terrain";
 import * as THREE from "three";
 import { makeSky } from "./moon/sky";
@@ -30,15 +32,17 @@ export function makeMoon(
     earthshine,
     new THREE.HemisphereLight(0xb9c4ff, 0xd3c2cb, 1.02),
   );
-  scene.fog = new THREE.FogExp2(0x151838, 0.0047);
+  scene.fog = new THREE.FogExp2(0x151838, 0.0028);
   const follow = landscapeLight(sun, radius, scene.fog);
   const loader = new THREE.TextureLoader().setPath("/royale/moon/");
   const sidereal = makeSky(scene, loader);
-  makeRegolith(scene, loader, radius, random);
+  addEquipment(scene, groves(5));
+  const updateDebris = makeRegolith(scene, loader, radius, random);
   const animate = makeOutpost(scene, radius, random);
   return {
     update(time: number, _dt: number, focus: THREE.Vector3) {
       follow(focus);
+      updateDebris(focus);
       sidereal.value = time;
       animate(time);
     },

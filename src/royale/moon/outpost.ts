@@ -1,3 +1,4 @@
+import { addArray } from "./surface";
 import * as THREE from "three";
 import { Batch, point, TAU } from "../valley/geometry";
 
@@ -282,6 +283,91 @@ function saucer(scene: THREE.Scene, radius: number) {
   };
 }
 
+function growBed(b: Batch, random: () => number, kind: number) {
+  const leaf = new THREE.IcosahedronGeometry(1, 0);
+  for (let i = 0; i < 34; i++) {
+    const distance = Math.sqrt(random()) * 3.74;
+    const root = point(i * 2.4, distance, 0.83);
+    const height = (4.5 - distance) * (0.35 + random() * 0.43);
+    const crown = root.clone().add(new V(0, height, 0));
+    b.beam(root, crown, 0.054, 0x927039);
+    for (let j = 0; j < 5; j++) {
+      const angle = (j * TAU) / 5 + i;
+      const tip = point(angle, 0.43, -j * 0.076).add(crown);
+      const rotation = new THREE.Quaternion().setFromUnitVectors(
+        up,
+        point(angle, 1, 0.35).normalize(),
+      );
+      const tint = [0x73c642, 0x29aa81, 0xd7da49][(kind + i + (j % 2)) % 3];
+      b.piece(leaf, tip, new V(0.21, 0.66, 0.19), tint, rotation);
+    }
+    if (i % 3 === kind)
+      b.ball(
+        crown.add(new V(0, 0.21, 0)),
+        0.43,
+        kind === 1 ? 0xff6184 : 0xffae24,
+      );
+  }
+  leaf.dispose();
+}
+
+function addPod(
+  scene: THREE.Scene,
+  hull: Batch,
+  lamp: Batch,
+  origin: THREE.Vector3,
+  random: () => number,
+  kind: number,
+) {
+  hull.at(origin);
+  lamp.at(origin);
+  tube(hull, new V(0, 0.4, 0), 5.18, 0.85, slate);
+  tube(lamp, new V(0, 0.53, 0), 5.21, 0.1, cyan);
+  tube(hull, new V(0, 0.81, 0), 5.12, 0.15, frost);
+  growBed(hull, random, kind);
+
+  addRibs(hull);
+  const glass = new THREE.Mesh(
+    new THREE.SphereGeometry(5, 24, 8, Math.PI / 2, TAU, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({
+      color: 0x79dfff,
+      transparent: true,
+      opacity: 0.19,
+      roughness: 0.13,
+      depthWrite: false,
+    }),
+  );
+  glass.position.copy(origin);
+  glass.position.y += 0.87;
+  scene.add(glass);
+}
+
+function addResearchStations(
+  scene: THREE.Scene,
+  hull: Batch,
+  lamp: Batch,
+  radius: number,
+  random: () => number,
+) {
+  for (const [kind, angle] of [0.86, 2.29, 3.83].entries()) {
+    for (const offset of [-6.4, 6.4])
+      addPod(
+        scene,
+        hull,
+        lamp,
+        point(angle + offset / (radius + 8), radius + 8),
+        random,
+        kind,
+      );
+    const center = point(angle, radius + 8, 1.56);
+    hull.at(center, -angle);
+    tube(hull, new V(), 1.1, 4, alloy, new V(1, 0, 0));
+    hull.box(0, 0, 1.01, 1.51, 2.48, 0.54, amber);
+    hull.box(0, 0, 1.3, 1.13, 2.01, 0.12, windowBlue);
+    addSolarField(hull, angle, radius);
+  }
+}
+
 export function makeOutpost(
   scene: THREE.Scene,
   radius: number,
@@ -289,40 +375,23 @@ export function makeOutpost(
 ) {
   const hull = new Batch(),
     lamp = new Batch();
+  addResearchStations(scene, hull, lamp, radius, random);
   for (const [angle, scale, decorate] of [
     [0.375, 0.86, rocket],
-    [-0.752, 1.21, habitat],
+    [-0.752, 1.07, habitat],
     [1.264, 1.19, dish],
     [1.94, 1.23, lander],
     [2.67, 0.77, rocket],
-    [3.32, 1.38, habitat],
+    [3.32, 1.06, habitat],
     [4.23, 1.17, dish],
     [5.17, 1.26, lander],
   ] as const) {
-    const origin = point(angle, radius + 11.5);
+    const origin = point(angle, radius + 8.5);
     hull.at(origin, -angle, scale);
     lamp.at(origin, -angle, scale);
     decorate(hull, lamp);
   }
-  for (let i = 0; i < 92; i++) {
-    const a = (TAU * i) / 92,
-      at = point(a, radius + 3.82);
-    hull.at(at, -a);
-    lamp.at(at, -a);
-    hull.box(0, 0.29, 0, 0.32, 0.6, 0.35, slate);
-    tube(lamp, new V(0, 0.68, 0), 0.17, 0.23, i % 4 ? cyan : rose);
-    if (i % 4 === 0) {
-      const h = 3 + random() * 1.53;
-      hull.beam(new V(), new V(0, h, 0), 0.044, alloy);
-      const fabric = [0xc98b57, 0xe4e4df, 0x86b7c8][i % 3];
-      hull.face(
-        fabric,
-        new V(0, h, 0),
-        new V(1.68, h - 0.33, 0.2),
-        new V(0, h - 0.89, 0),
-      );
-    }
-  }
+  addMarkers(hull, lamp, radius, random);
   const station = new THREE.Mesh(
     hull.geometry(),
     new THREE.MeshStandardMaterial({
@@ -341,4 +410,64 @@ export function makeOutpost(
     ),
   );
   return saucer(scene, radius);
+}
+
+function addRibs(hull: Batch) {
+  const vertex = (i: number, j: number) =>
+    point(
+      (i * TAU) / 24,
+      5 * Math.cos((j * TAU) / 32),
+      0.87 + 5 * Math.sin((j * TAU) / 32),
+    );
+  for (let i = 0; i < 24; i++) {
+    for (let j = 0; j < 8; j++) {
+      if (i % 3 === 0) hull.beam(vertex(i, j), vertex(i, j + 1), 0.059, frost);
+      if (j === 2 || j === 5)
+        hull.beam(vertex(i, j), vertex(i + 1, j), 0.043, alloy);
+    }
+  }
+  tube(hull, new V(0, 5.86, 0), 0.65, 0.21, frost);
+}
+
+function addSolarField(hull: Batch, angle: number, radius: number) {
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      hull.at(
+        point(
+          angle + (side * (16 + i * 6)) / (radius + 8),
+          radius + 6 + (i % 2) * 4,
+        ),
+        -1.13,
+      );
+      tube(hull, new V(0, 1.11, 0), 0.16, 2.3, alloy);
+      addArray(hull, 2.35, 1.13);
+    }
+  }
+}
+
+function addMarkers(
+  hull: Batch,
+  lamp: Batch,
+  radius: number,
+  random: () => number,
+) {
+  for (let i = 0; i < 92; i++) {
+    const a = (TAU * i) / 92,
+      at = point(a, radius + 1.8);
+    hull.at(at, -a);
+    lamp.at(at, -a);
+    hull.box(0, 0.29, 0, 0.32, 0.6, 0.35, slate);
+    tube(lamp, new V(0, 0.68, 0), 0.17, 0.23, i % 4 ? cyan : rose);
+    if (i % 4 === 0) {
+      const h = 3 + random() * 1.53;
+      hull.beam(new V(), new V(0, h, 0), 0.044, alloy);
+      const fabric = [0xc98b57, 0xe4e4df, 0x86b7c8][i % 3];
+      hull.face(
+        fabric,
+        new V(0, h, 0),
+        new V(1.68, h - 0.33, 0.2),
+        new V(0, h - 0.89, 0),
+      );
+    }
+  }
 }

@@ -1,8 +1,7 @@
-import { defaultAppearance } from "./appearance";
+import { defaultAppearance, scarves } from "./appearance";
 import { coats } from "./coats";
 import { icon, mouseKey, type Icon } from "./icons";
 import { regions } from "./regions";
-import { scarves } from "./match";
 
 const sexes = ["male", "female"] as const;
 const ears = ["up", "left", "right"] as const;

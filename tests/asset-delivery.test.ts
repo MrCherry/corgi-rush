@@ -1,4 +1,5 @@
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -7,6 +8,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { SkinnedMesh } from "three";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { buildGame } from "../scripts/build";
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import { createLobby } from "../server/index.mjs";
@@ -20,7 +24,7 @@ beforeAll(async () => {
   await mkdir(".cache", { recursive: true });
   root = await mkdtemp(resolve(".cache/corgi-assets-"));
   await mkdir(join(root, "public/royale/dog"), { recursive: true });
-  await writeFile(join(root, "public", model), Buffer.alloc(65536, 7));
+  await copyFile(join("public", model), join(root, "public", model));
   await writeFile(
     join(root, "index.html"),
     '<html><head></head><body><img src="./public/royale/ui/paw.svg"><script type="module" src="./main.js"></script></body></html>',
@@ -120,4 +124,86 @@ it("revalidates the model without transferring it again", async () => {
   expect(etag).toBeTruthy();
   const next = await fetch(url, { headers: { "If-None-Match": etag! } });
   expect(next.status).toBe(304);
+});
+
+async function loadDog(bytes: ArrayBuffer) {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const { scene } = await loader.parseAsync(bytes, "");
+  const dog = scene.getObjectByName("Shortstack");
+  if (!(dog instanceof SkinnedMesh)) throw new Error("Missing skinned dog");
+  return dog;
+}
+
+function measureError(
+  source: SkinnedMesh,
+  built: SkinnedMesh,
+  attribute: string,
+) {
+  const before = source.geometry.getAttribute(attribute);
+  const after = built.geometry.getAttribute(attribute);
+  expect(after.count).toBe(before.count);
+  let error = 0;
+  for (let i = 0; i < before.count; i++) {
+    error = Math.max(
+      error,
+      Math.abs(before.getX(i) - after.getX(i)),
+      Math.abs(before.getY(i) - after.getY(i)),
+      Math.abs(before.getZ(i) - after.getZ(i)),
+    );
+  }
+  return error;
+}
+
+function countMovedSkinVertices(source: SkinnedMesh, built: SkinnedMesh) {
+  const before = source.geometry.getAttribute("position");
+  const after = built.geometry.getAttribute("position");
+  const uses = new Uint32Array(before.count);
+  for (const index of source.geometry.index!.array) uses[index]++;
+
+  let moved = 0;
+  for (let i = 0; i < before.count; i++) {
+    if (uses[i] === 1) continue;
+    if (
+      before.getX(i) !== after.getX(i) ||
+      before.getY(i) !== after.getY(i) ||
+      before.getZ(i) !== after.getZ(i)
+    )
+      moved++;
+  }
+  return moved;
+}
+
+it("delivers a compact dog with the authored skeleton, groom and coat controls", async () => {
+  const original = await Bun.file(join(root, "public", model)).arrayBuffer();
+  const response = await fetch(origin + "/" + model);
+  const delivered = await response.arrayBuffer();
+  expect(delivered.byteLength).toBeLessThan(original.byteLength / 2);
+  expect(Bun.file(join(root, "dist", model + ".gz")).size).toBeLessThan(
+    6000000,
+  );
+
+  const source = await loadDog(original);
+  const built = await loadDog(delivered);
+  const listBoneNames = (mesh: SkinnedMesh) =>
+    mesh.skeleton.bones.map((bone) => bone.name);
+  expect(listBoneNames(built)).toEqual(listBoneNames(source));
+  expect(built.skeleton.boneInverses).toEqual(source.skeleton.boneInverses);
+  expect(countMovedSkinVertices(source, built)).toBe(0);
+  expect(measureError(source, built, "position")).toBeLessThan(0.000016);
+  expect(measureError(source, built, "normal")).toBeLessThan(0.001);
+  expect(built.geometry.index!.array).toEqual(source.geometry.index!.array);
+
+  for (const name of [
+    "skinIndex",
+    "skinWeight",
+    "color",
+    "_look",
+    "_projection",
+    "_coatmask",
+  ]) {
+    const before = source.geometry.getAttribute(name);
+    const after = built.geometry.getAttribute(name);
+    expect(after.normalized).toBe(before.normalized);
+    expect(after.array).toEqual(before.array);
+  }
 });

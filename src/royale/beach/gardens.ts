@@ -1,3 +1,4 @@
+import { SceneTextures } from "../scene-textures";
 import * as T from "three";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 import { rockHull, type Tree } from "../groves";
@@ -203,7 +204,7 @@ function makeLavender(random: Random) {
 }
 
 function loadCoastalMap(name: string) {
-  const texture = new T.TextureLoader().load("/royale/beach/" + name + ".webp");
+  const texture = new SceneTextures().load("/royale/beach/" + name + ".webp");
   texture.colorSpace = T.SRGBColorSpace;
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   return texture;
@@ -233,7 +234,7 @@ function placeBoulders(scene: T.Scene, rocks: Tree[], random: Random) {
 }
 
 function mountLimestone(scene: T.Scene, geo: T.BufferGeometry) {
-  const map = new T.TextureLoader().load(
+  const map = new SceneTextures().load(
     "/royale/valley/rock_boulder_cracked.webp",
   );
   map.colorSpace = T.SRGBColorSpace;
@@ -479,7 +480,7 @@ export function plantCoast(scene: T.Scene, trees: Tree[], random: Random) {
     trees,
     random,
   );
-  const atlas = new T.TextureLoader().load("/royale/valley/botanic.webp");
+  const atlas = new SceneTextures().load("/royale/valley/botanic.webp");
   atlas.colorSpace = T.SRGBColorSpace;
   atlas.anisotropy = 4;
   const { leaves, leaflets } = makePalm(random);

@@ -1,8 +1,3 @@
-import * as beach from "./beach/architecture";
-import * as frost from "./frost/architecture";
-import * as mesa from "./mesa/architecture";
-import * as sakura from "./sakura/architecture";
-import * as moon from "./moon/architecture";
 import * as T from "three";
 import { lodgeDepth, lodgeEye, lodgeLevel } from "./lodges/detail";
 import { facadeFinish } from "./lodges/finishes";
@@ -30,7 +25,15 @@ import {
   metal,
 } from "./lodges/structure";
 
-const architecture = [undefined, beach, frost, mesa, sakura, moon];
+type Decorate = typeof import("./beach/architecture").decorateLodge;
+const architecture = [
+  undefined,
+  () => import("./beach/architecture"),
+  () => import("./frost/architecture"),
+  () => import("./mesa/architecture"),
+  () => import("./sakura/architecture"),
+  () => import("./moon/architecture"),
+];
 const charcoal = 0x303134,
   bronze = 0x93603e;
 const accents = [
@@ -181,7 +184,7 @@ function lineHabitat(b: Structure, span: number, accent: number) {
   b.detail = false;
 }
 
-function build(h: Shelter, region: number, index: number) {
+function build(h: Shelter, region: number, index: number, decorate?: Decorate) {
   const b = new Structure(h.width, h.depth, h.height, region === 5);
   const { height: H, depth: D, width: W, style: kind } = h;
   const japan = region === 4,
@@ -457,22 +460,28 @@ function build(h: Shelter, region: number, index: number) {
     if (region === 0) shopfront(b, h, index, s);
   }
 
-  architecture[region]?.decorateLodge(b, h, index, accent);
+  decorate?.(b, h, index, accent);
   return b.build();
 }
 
 // Arena scenes are cached for rematches. Share both GPU atlases across maps.
 let common: T.MeshStandardMaterial | undefined;
 let glazing: T.MeshStandardMaterial | undefined;
-export function makeLodges(scene: T.Scene, region: number) {
+export async function makeLodges(scene: T.Scene, region: number) {
   const shared = (common ??= cladding());
   const glass = (glazing ??= windowGlass());
+  const style = await architecture[region]?.();
   // One lamp travels between occupied rooms. Keeping the light in the scene
   // outside as well avoids recompiling every lit shader on each threshold.
   const lamp = new T.PointLight(region === 5 ? 0xb9e8ff : 0xffc182, 0, 9, 2);
   scene.add(lamp);
   const houses = shelters(region).map((house, i) => {
-    const { geo, cut, bounds, panes } = build(house, region, i);
+    const { geo, cut, bounds, panes } = build(
+      house,
+      region,
+      i,
+      style?.decorateLodge,
+    );
     const mesh = new T.Mesh(geo, shared);
     mesh.name = ["Timber cabin", "Rescue station", "Courtyard villa"][
       house.style

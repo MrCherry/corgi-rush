@@ -12,7 +12,7 @@ export const portraitX = 4.65;
 export class TitleScene {
   readonly root = new T.Group();
   private plane = makeAircraft();
-  private toy = ball();
+  private toy = ball(true);
   private contact = shadow(0.65, 0.65);
   private elapsed = 0;
   private gaze = 0;

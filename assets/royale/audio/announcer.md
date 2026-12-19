@@ -8,14 +8,15 @@ The game uses 27 cues across ten events, with three or four options per event. S
 
 [announcer.py](../../../scripts/royale/audio/announcer.py) verifies the archive digest, mixes the original channels to mono, cuts the phrases, resamples to 48 kHz, filters rumble, adjusts presence and levels the active speech to approximately −19 dBFS RMS. The script checks peaks below −3 dBFS with fourfold oversampling. Each cue includes short silent guards. The 35 ms gap between cues lies outside the playback ranges.
 
-The [FLAC master](../../../public/royale/audio/announcer.flac) contains 41.600 seconds of mono 16-bit audio. The builder decodes it and compares every sample with the mastered PCM.
+The FLAC master contains 41.600 seconds of mono 16-bit audio. Each [line](../../../public/royale/audio/voice/) ships separately. The builder decodes it and compares every sample with the mastered PCM.
 
 ## Rebuild
 
-Run the following command at the repository root with Python 3.12, NumPy, SciPy, FFmpeg and curl available.
+Run the following command at the repository root with Python 3.12, NumPy, SciPy, FFmpeg, Bun and curl available.
 
 ```sh
 python3 scripts/royale/audio/announcer.py
+bun scripts/split-audio.ts
 ```
 
 An optional directory argument lets the builder reuse an existing copy of `all_game_voice_audio_files_0.zip`.

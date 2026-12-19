@@ -97,14 +97,19 @@ export class Graphics {
     this.renderer.setSize(width, height, false);
   }
 
-  configure(arena: Landscape, pools: Patch[]) {
-    const { scene, region } = arena;
+  prepareLighting(arena: Landscape) {
+    const { scene } = arena;
     let landscape = this.landscapes.get(scene);
     if (!landscape) {
       landscape = prepareLandscape(arena, this.renderer);
       this.landscapes.set(scene, landscape);
     }
+    if (this.quality !== 0) return landscape.enable();
+  }
 
+  configure(arena: Landscape, pools: Patch[]) {
+    const { scene, region } = arena;
+    const ready = this.prepareLighting(arena);
     const low = this.quality === 0;
     this.renderer.shadowMap.enabled = !low;
     if (low) {
@@ -116,7 +121,6 @@ export class Graphics {
       this.lighting.terrain(region, pools);
     }
 
-    const ready = low ? undefined : landscape.enable();
     this.shadows.configure(
       scene,
       this.quality,

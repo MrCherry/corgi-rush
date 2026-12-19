@@ -36,7 +36,7 @@ Run `bun run host` to build the game and serve it alongside the lobby on `http:/
 
 ## First round
 
-The loading screen stays up while Three.js builds the alpine scene, loads the dogs and their coats, and prepares the terrain. The main menu shows your own dog, a pair chasing a ball and a low pass by the transport. These are rendered live. Entering the menu never starts a match.
+The main menu shows your dog, two others chasing a ball and a low pass by the transport. Three.js renders the scene live with one shared dog model and smaller alpine textures. The game loads the selected arena's terrain and buildings together when you pick a solo map or when the countdown starts in your online room. Audio loads by scene and event. Muting before the first sound skips audio downloads.
 
 Select **My corgi** to choose male or female, upright ears or one folded ear on either side, six coat variations and eight bandanas. Ginger, Deep red, Honey and Fawn span the red shades. Sable has dark-tipped guard hairs. Tricolor has a red head and a dark saddle. The patterns follow the [Pembroke Welsh Corgi Club of America’s examples](https://pwcca.org/Color-of-the-PWC). The last swatch removes the bandana. Drag the model to rotate it, scroll to zoom in on the face and press C to reset the view. Move the pointer across the preview to catch the dog's eye. **Dance** pulls the camera back for an eight-second routine with a play bow, alternating paw taps, a hind-leg balance, a hip shimmy, a stepped spin and a hop.
 
@@ -113,6 +113,8 @@ Gold fangs mark your bite target. Standing still favors nearby rivals in the dir
 
 ## Implementation and assets
 
+- [Arena loading](src/royale/arena.ts) reuses the menu scene for Pinepeak and swaps in full-size textures. After changing the valley artwork, regenerate the menu textures with `bun scripts/title-textures.ts` and `cwebp` installed.
+- [Model packing](scripts/pack-dog.ts) compresses the dog during the build and leaves the editable GLB intact. [Character detail](src/royale/animal-detail.ts) selects simpler meshes as dogs and cats get smaller on screen. Close views retain the full triangle count.
 - [Match](src/royale/match.ts) and [physics](src/royale/physics.ts) run a fixed 60 Hz simulation. A running dog braces against lateral pushes. Rapier exchanges the running collider for six linked bodies on impact. Light hits plant the paws while a heavy impact knocks the dog over. Joint motors help it stand back up on slopes. The [renderer](src/royale/stage.ts) interpolates movement and joint rotation between ticks. [Fang sweeps](src/royale/fangs.ts) test two canine arcs against the head, ribcage and pelvis. [Effects](src/royale/impact.ts) draw short glints, splashes and optional blood droplets.
 - The [follow camera](src/royale/camera.ts) sweeps a sphere from the dog's body to the target and then toward the camera. It checks the fixed physics geometry and the oriented bounds of furniture, eaves and other architectural details. The arm retracts immediately and extends gradually after clearing cover.
 - [Airlift](src/royale/drop.ts) simulates departure, glide and landing on the same clock as the ground game. [FlightView](src/royale/flight-view.ts) renders the aircraft, ramp, suspension lines and fabric canopies. [Shelters](src/royale/shelters.ts) drive construction, Rapier colliders and route planning. The [building textures](public/royale/lodges/CREDITS.md) use Poly Haven materials.

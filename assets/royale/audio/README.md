@@ -4,6 +4,8 @@
 
 Sound starts after the first interaction. Open **Settings** to adjust music, effects, barks and the announcer separately. Release a slider for barks, effects or speech to preview the level. The game serves all audio files locally from `public/royale/audio/`. The preview stays outside the web build.
 
+The first interaction loads the current music and wind loop if their channels are audible. The flight and battle scenes each prepare a few short sounds that need to play immediately. Other effects, surface sounds and individual lines load when triggered. Muting all channels before play skips audio requests. A scene change cancels a pending download of the previous track.
+
 ## Music
 
 The game uses excerpts from five [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) tracks. [score.py](../../../scripts/royale/audio/score.py) copies the original stereo MP3 frames at 44.1 kHz and 320 kbps. [Score](../../../src/royale/audio/score.ts) adjusts the level, tempo and fades after decoding.
@@ -35,8 +37,11 @@ python3 scripts/royale/audio/announcer.py
 python3 scripts/royale/audio/dogs.py
 python3 scripts/royale/audio/clips.py
 python3 scripts/royale/audio/paws.py
+bun scripts/split-audio.ts
 bun run test tests/royale-audio.test.ts
 ```
+
+The [splitter](../../../scripts/split-audio.ts) decodes each available master, cuts the original PCM at sample boundaries, writes FLAC files, then checks every decoded sample. It moves the three full masters into this directory for local reuse. The game build needs only the smaller files already in `public/royale/audio/`.
 
 ## House cats
 

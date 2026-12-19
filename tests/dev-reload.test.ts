@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGameServer } from "../scripts/serve";
@@ -8,7 +8,9 @@ it("notifies the running game after rebuilding scripts, public files and HTML", 
   const root = await mkdtemp(join(tmpdir(), "corgi-dev-"));
   const entry = '<script type="module" src="./src/game/main.ts"></script>';
   await mkdir(join(root, "src/game"), { recursive: true });
-  await mkdir(join(root, "public"));
+  await mkdir(join(root, "public/royale/dog"), { recursive: true });
+  const rig = "public/royale/dog/shortstack.glb";
+  await copyFile(rig, join(root, rig));
   await writeFile(join(root, "index.html"), entry);
   await writeFile(join(root, "src/game/main.ts"), 'document.title = "Old";');
   await writeFile(join(root, "public/info.txt"), "Old");

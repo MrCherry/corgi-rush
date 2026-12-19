@@ -1,3 +1,4 @@
+import { SceneTextures } from "../scene-textures";
 import * as T from "three";
 import { firstSign, printAtlas, printUV } from "./prints";
 import { CameraBounds } from "../camera";
@@ -50,7 +51,7 @@ const lunarTints = new Map([
 ]);
 
 export function cladding() {
-  const loader = new T.TextureLoader().setPath("/royale/lodges/");
+  const loader = new SceneTextures().setPath("/royale/lodges/");
   const map = loader.load("color.webp");
   map.colorSpace = T.SRGBColorSpace;
   const normalMap = loader.load("normal.webp");
@@ -554,7 +555,7 @@ export class Structure {
         previous = mask;
         let count = 0;
         for (let i = 0; i < sections.length; i++) {
-          if (!(mask & (1 << i % sectionsPerLevel))) {
+          if (!(mask & (1 << (i % sectionsPerLevel)))) {
             elements.array.set(sections[i], count);
             count += sections[i].length;
           }

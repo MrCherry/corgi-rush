@@ -1,27 +1,26 @@
 import "./menu.css";
 import "./hud.css";
-import R from "@dimforge/rapier3d-compat";
+import { names } from "./appearance";
 import { pawSurface } from "./audio/surface";
 import { Soundtrack } from "./audio";
 import { Controls } from "./input";
 import { openLobby } from "./online/lobby";
 import { connect } from "./online/link";
-import { createOnlineRound } from "./online/game";
+import type { createOnlineRound } from "./online/game";
 import type { Callbacks } from "./online/protocol";
-import { Match, names, still, type Command, type Notice } from "./match";
+import type { Match, Command, Notice } from "./match";
 import { regions } from "./regions";
-import { step } from "./physics";
 import { Stage } from "./stage";
-import { doorsOpen, type Airlift } from "./drop";
+import type { Airlift } from "./drop";
 import { rampWidth } from "./air/layout";
 import { insideShelter, obstructed, shelters } from "./shelters";
-import { Hud } from "./hud";
+import type { prepareGame } from "./gameplay";
 import * as ui from "./menu";
 import { el, prefs, save } from "./menu";
 
 ui.mount();
 const sound = new Soundtrack();
-const hud = new Hud();
+let game: Awaited<ReturnType<typeof prepareGame>>;
 const modal = el("modal") as HTMLDialogElement;
 type Screen =
   | "home"
@@ -95,11 +94,31 @@ function resume() {
         : "battle",
   );
 }
-function showRooms() {
+async function showRooms() {
+  if (screen === "loading") return;
   ui.closeModal();
+  screen = "loading";
+  el("waiting").hidden = false;
+  try {
+    const [network] = await Promise.all([import("./online/game"), loadGame()]);
+    el("waiting").hidden = true;
+    enterLobby(network.createOnlineRound);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function loadGame() {
+  if (game) return;
+  const { prepareGame } = await import("./gameplay");
+  game = await prepareGame();
+}
+
+function enterLobby(createRound: typeof createOnlineRound) {
   screen = "rooms";
   const { coat, bandana, sex, ears } = prefs;
   let callbacks: Callbacks;
+
   openLobby(
     { name: "Corgi", coat, bandana, sex, ears },
     (profile, hooks) => {
@@ -108,7 +127,7 @@ function showRooms() {
     },
     (round, link) => {
       try {
-        online = createOnlineRound(round, link, callbacks, () => {
+        online = createRound(round, link, callbacks, () => {
           home();
           ui.disconnected();
         });
@@ -124,6 +143,11 @@ function showRooms() {
     () => {
       editingForRoom = true;
       void start(true);
+    },
+    (region) => {
+      void stage
+        .prepare(region)
+        .catch((error) => console.warn("Arena preparation", error));
     },
   );
 }
@@ -158,8 +182,44 @@ function fail(error: unknown) {
   sound.mode("pause");
   ui.errorDialog();
 }
+
+async function openWardrobe() {
+  el("game").setAttribute("aria-label", "Corgi preview");
+  await stage.start();
+  ui.dress();
+  screen = "wardrobe";
+  boogie = 0;
+  el("rotate-hint").hidden = false;
+  el("wardrobe").querySelector('[data-action="boogie"] span')!.textContent =
+    "Dance";
+  stage.fitting(0.08, controls, 0);
+  sound.mode("lobby");
+  sound.play("bark");
+}
+
+async function prepareSolo() {
+  const region = pickArena(arenaChoice);
+  await Promise.all([loadGame(), stage.prepare(region)]);
+  const solo = new game.Match(undefined, region);
+  solo.flyIn();
+  return solo;
+}
+
+function beginBattle(current: Match) {
+  stage.motion.capture(current, true);
+  game.hud.reset(online?.roster.map((p, i) => (i ? p.name : names[0])));
+  acc = finish = 0;
+  screen = "battle";
+  stage.show(current, controls, 0.05);
+  game.hud.update(current, stage.camera, 0, 0, stage.motion);
+  sound.mode("countdown");
+  sound.play("tick");
+  if (document.hidden) suspend();
+}
+
 async function start(dressing: boolean) {
   if (screen === "loading") return;
+  const session = online;
   ui.closeModal();
   pause = false;
   controls.clear(true);
@@ -169,47 +229,27 @@ async function start(dressing: boolean) {
   match?.dispose();
   match = online?.match;
   reason = "";
+
   try {
     if (!online)
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve()),
       );
-    if (dressing) {
-      el("game").setAttribute("aria-label", "Corgi preview");
-      stage.start();
-      ui.dress();
-      screen = "wardrobe";
-      boogie = 0;
-      el("rotate-hint").hidden = false;
-      el("wardrobe").querySelector('[data-action="boogie"] span')!.textContent =
-        "Dance";
-      stage.fitting(0.08, controls, 0);
-      sound.mode("lobby");
-      sound.play("bark");
-    } else {
-      if (!match) {
-        match = new Match(undefined, pickArena(arenaChoice));
-        match.flyIn();
-      }
+    if (dressing) await openWardrobe();
+    else {
+      match ??= await prepareSolo();
       online?.roster.forEach((look, i) => stage.change(i, look));
       el("game").setAttribute("aria-label", regions[match.region].name);
       const current = match;
       await stage.start(current);
       if (current !== match) return;
-      stage.motion.capture(current, true);
-      hud.reset(online?.roster.map((p, i) => (i ? p.name : names[0])));
-      acc = finish = 0;
-      screen = "battle";
-      stage.show(match, controls, 0.05);
-      hud.update(match, stage.camera, 0, 0, stage.motion);
-      sound.mode("countdown");
-      sound.play("tick");
-      if (document.hidden) suspend();
+      beginBattle(current);
     }
+
     el("wardrobe").hidden = !dressing;
     el("waiting").hidden = el("lobby").hidden = true;
   } catch (error) {
-    fail(error);
+    if (session === online) fail(error);
   }
 }
 function close() {
@@ -217,8 +257,19 @@ function close() {
   else if (screen !== "error" && screen !== "result") ui.closeModal();
 }
 
-document.addEventListener("pointerdown", () => sound.unlock(), { once: true });
-el("radar").addEventListener("click", () => hud.toggleMap());
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[data-action="mute"]')
+    )
+      return;
+    sound.unlock();
+  },
+  { once: true },
+);
+el("radar").addEventListener("click", () => game.hud.toggleMap());
 document.addEventListener("pointerover", (e) => {
   if ((e.target as Element).matches("button[data-action]")) sound.play("hover");
 });
@@ -228,8 +279,10 @@ document.addEventListener("click", (e) => {
   );
   if (!button) return;
   const action = button.dataset.action!;
-  sound.unlock();
-  sound.play("click");
+  if (action !== "mute") {
+    sound.unlock();
+    sound.play("click");
+  }
   if (action.startsWith("region-")) {
     arenaChoice = Number(action.slice(7));
     void start(false);
@@ -294,6 +347,7 @@ document.addEventListener("click", (e) => {
       save();
       ui.audioIcon();
       mix();
+      if (!prefs.muted) sound.unlock();
       break;
   }
 });
@@ -355,7 +409,7 @@ window.addEventListener(
       playing() &&
       !el("hud").classList.contains("establish")
     ) {
-      hud.toggleMap();
+      game.hud.toggleMap();
       return;
     }
     if (e.code === "Escape") {
@@ -387,7 +441,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("resize", () => stage?.resize());
 
 function respond(m: Match, e: Notice) {
-  hud.event(e);
+  game.hud.event(e);
   stage.event(e);
   // Sprint changes the cadence of the animated paws.
   if (e.kind === "sprint") return;
@@ -473,6 +527,7 @@ function playDepartures(flight: Airlift, previousTime: number) {
   }
 }
 function playFrame(m: Match, dt: number) {
+  const { step, doorsOpen, still } = game;
   if (screen === "battle") {
     acc += dt;
     while (acc >= step) {
@@ -487,7 +542,7 @@ function playFrame(m: Match, dt: number) {
         m.player.charge < 100 &&
         !m.player.fury
       )
-        hud.toast(
+        game.hud.toast(
           "Rage " + Math.floor(m.player.charge) + "% · Dance [E] to charge",
           1.15,
         );
@@ -558,7 +613,7 @@ function playFrame(m: Match, dt: number) {
       stage.camera.matrixWorld,
       dt,
     );
-  hud.update(m, stage.camera, controls.angle, dt, stage.motion);
+  game.hud.update(m, stage.camera, controls.angle, dt, stage.motion);
 }
 
 const stats = el("performance");
@@ -642,7 +697,7 @@ async function boot() {
     );
     stage = new Stage();
     progress.style.width = "26%";
-    await Promise.all([R.init(), stage.init()]);
+    await stage.init();
     el("load-text").textContent = "Exploring Pinepeak Park…";
     progress.style.width = "54%";
     await stage.loadTitle((f) => (progress.style.width = 54 + 41 * f + "%"));

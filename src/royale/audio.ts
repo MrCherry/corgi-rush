@@ -1,4 +1,5 @@
 import { Footsteps } from "./audio/footsteps";
+import { paws } from "./audio/paws";
 import { contactClose } from "./fangs";
 import type { Notice } from "./match";
 import {
@@ -41,7 +42,30 @@ type Cue =
   | "pulse";
 type Clip = keyof typeof clips;
 type Span = readonly [number, number];
+type Sample =
+  | "dogs.flac"
+  | "hiss.mp3"
+  | `voice/${keyof typeof lines}.flac`
+  | `effects/${Clip}.flac`
+  | `paws/${keyof typeof paws}.flac`;
 type Channel = "music" | "effects" | "voice" | "room" | "dogs" | "air";
+const warmup: Partial<Record<Scene, Sample[]>> = {
+  countdown: [
+    "paws/metal.flac",
+    "paws/push.flac",
+    "paws/tag.flac",
+    "effects/bell.flac",
+    "effects/dash.flac",
+    "effects/impact.flac",
+  ],
+  battle: [
+    "effects/bite.flac",
+    "effects/chomp0.flac",
+    "effects/chomp1.flac",
+    "paws/land.flac",
+  ],
+};
+
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 const pick = (...options: Clip[]) =>
@@ -147,40 +171,44 @@ export class Soundtrack {
   private graph?: ReturnType<typeof setup>;
   private scene: Scene = "lobby";
   private levels = { music: 0.56, effects: 0.8, voice: 0.85, dogs: 0.8 };
-  private clips?: AudioBuffer;
-  private kennel?: AudioBuffer;
+  private buffers = new Map<Sample, AudioBuffer>();
+  private pending = new Map<Sample, Promise<AudioBuffer | undefined>>();
+  private generation = 0;
+  private windStarted = false;
   private yelps?: ReturnType<typeof prepareYelps>;
   private bites = new Rotation<keyof typeof dogs>();
   private reactions = new Rotation<(typeof hurtTakes)[number]>();
   private combat = new Set<AudioBufferSourceNode>();
   private biteHold = 0;
   private lastGrip = -1;
-  private hiss?: AudioBuffer;
-  private booth?: AudioBuffer;
   private voices = new Commentary();
   private calls = new Rotation<keyof typeof dogs>();
   private barkAfter = 0;
   private barkLevel = 0;
-  private readyUntil = 0;
   private last = new Map<Cue, { time: number; level: number }>();
   private playing = new Map<AudioBufferSourceNode, GainNode>();
-  private pawBank?: AudioBuffer;
   readonly steps = new Footsteps(
-    (take, gain, pan, rate, delay, muffled, voice) => {
-      if (
-        this.scene === "pause" ||
-        !(voice ? this.levels.dogs : this.levels.effects)
-      )
-        return;
-      this.emit(
-        this.pawBank,
-        take,
-        gain,
-        pan,
-        rate,
+    ([start, duration], gain, pan, rate, delay, muffled, voice, group) => {
+      if (this.scene === "pause") return;
+      const bus = voice ? "dogs" : "room";
+      this.useSample(
+        `paws/${group}.flac`,
+        bus,
         delay,
-        voice ? "dogs" : "room",
-        muffled,
+        (buffer, after) => {
+          const offset = start - paws[group][0][0];
+          this.emit(
+            buffer,
+            [offset, duration],
+            gain,
+            pan,
+            rate,
+            after,
+            bus,
+            muffled,
+          );
+        },
+        0.1,
       );
     },
   );
@@ -205,57 +233,19 @@ export class Soundtrack {
   unlock() {
     if (!this.graph) {
       if (typeof AudioContext === "undefined") return;
-      const graph = (this.graph = setup());
-      const { ctx, wind } = graph;
-      const warn = (error: unknown) => console.warn("Corgi Rush audio", error);
-      void decode(ctx, "paws.flac")
-        .then((b) => (this.pawBank = b))
-        .catch(warn);
-      void decode(ctx, "hiss.mp3")
-        .then((b) => (this.hiss = b))
-        .catch(warn);
-      void decode(ctx, "dogs.flac")
-        .then((b) => {
-          this.kennel = b;
-          this.yelps = prepareYelps(ctx, b);
-        })
-        .catch(warn);
-      void decode(ctx, "announcer.flac")
-        .then((b) => {
-          this.booth = b;
-          if (this.scene === "countdown" && ctx.currentTime < this.readyUntil)
-            this.say("ready", 0.18);
-        })
-        .catch(warn);
-      void decode(ctx, "effects.flac")
-        .then((b) => {
-          this.clips = b;
-          // Offset two independent passages of the same seamless loop.
-          // Stereo turbulence leaves a clearer center for the announcer.
-          for (const side of [-1, 1]) {
-            const bed = ctx.createBufferSource();
-            bed.buffer = b;
-            bed.loop = true;
-            bed.loopStart = clips.breeze[0];
-            bed.loopEnd = clips.breeze[0] + clips.breeze[1];
-            const pan = ctx.createStereoPanner();
-            pan.pan.value = side * 0.71;
-            bed.connect(pan).connect(channel(ctx, wind, 0.68));
-            bed.start(0, bed.loopStart + (side > 0 ? 4.837 : 0));
-          }
-          this.ambience();
-        })
-        .catch(warn);
+      this.graph = setup();
       this.volume(
         this.levels.music,
         this.levels.effects,
         this.levels.voice,
         this.levels.dogs,
       );
-      graph.score.set(this.scene);
     }
     const { ctx } = this.graph;
-    if (ctx.state !== "running") void ctx.resume().catch(() => {});
+    if (ctx.state !== "running")
+      void ctx
+        .resume()
+        .catch((error) => console.warn("Corgi Rush audio", error));
   }
 
   volume(music: number, effects: number, voice: number, dogs = effects) {
@@ -273,6 +263,93 @@ export class Soundtrack {
     ease(g.dogs, this.levels.dogs);
     ease(g.voice, this.levels.voice);
     if (!voice) this.releaseMusic();
+    this.prepareScene();
+  }
+
+  private isAudible(bus: Channel) {
+    return this.levels[bus === "room" || bus === "air" ? "effects" : bus] > 0;
+  }
+
+  private loadSample(file: Sample) {
+    const pending = this.pending.get(file);
+    if (pending) return pending;
+
+    const { ctx } = this.graph!;
+    const loading = decode(ctx, file)
+      .then((buffer) => {
+        if (file === "dogs.flac") this.yelps = prepareYelps(ctx, buffer);
+        this.buffers.set(file, buffer);
+        return buffer;
+      })
+      .catch((error) => {
+        console.warn("Corgi Rush audio", file, error);
+        return undefined;
+      })
+      .finally(() => this.pending.delete(file));
+    this.pending.set(file, loading);
+    return loading;
+  }
+
+  private useSample(
+    file: Sample,
+    bus: Channel,
+    delay: number,
+    play: (buffer: AudioBuffer, delay: number) => void,
+    grace = 0.3,
+  ) {
+    if (!this.graph || !this.isAudible(bus)) return;
+    const loaded = this.buffers.get(file);
+    if (loaded) return play(loaded, delay);
+
+    const { ctx } = this.graph;
+    const generation = this.generation;
+    const at = ctx.currentTime + delay;
+    void this.loadSample(file).then((buffer) => {
+      if (!buffer || generation !== this.generation || !this.isAudible(bus))
+        return;
+      const remaining = at - ctx.currentTime;
+      if (remaining >= -grace) play(buffer, Math.max(0, remaining));
+    });
+  }
+
+  private prepareScene() {
+    const scene =
+      this.levels.music || this.scene === "end" ? this.scene : "pause";
+    this.graph!.score.set(scene);
+    if (this.scene === "pause") return;
+    if (this.levels.effects && !this.windStarted) void this.startWind();
+
+    const files = warmup[this.scene];
+    if (!files) return;
+    if (this.levels.dogs && !this.buffers.has("dogs.flac"))
+      void this.loadSample("dogs.flac");
+
+    if (!this.levels.effects) return;
+    for (const file of files) {
+      if (!this.buffers.has(file)) void this.loadSample(file);
+    }
+  }
+
+  private async startWind() {
+    this.windStarted = true;
+    const buffer = await this.loadSample("effects/breeze.flac");
+    if (!buffer) {
+      this.windStarted = false;
+      return;
+    }
+
+    const { ctx, wind } = this.graph!;
+    for (const side of [-1, 1]) {
+      const bed = ctx.createBufferSource();
+      bed.buffer = buffer;
+      bed.loop = true;
+      bed.loopEnd = clips.breeze[1];
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = side * 0.71;
+      bed.connect(pan).connect(channel(ctx, wind, 0.68));
+      bed.start(0, side > 0 ? 4.837 : 0);
+    }
+    this.ambience();
   }
 
   private releaseMusic() {
@@ -284,8 +361,9 @@ export class Soundtrack {
 
   private duckForBite(gain: number) {
     if (!this.graph || gain < 0.46) return;
-    const effects = this.clips && this.levels.effects;
-    const voice = this.kennel && this.levels.dogs;
+    const effects =
+      this.buffers.has("effects/bite.flac") && this.levels.effects;
+    const voice = this.buffers.has("dogs.flac") && this.levels.dogs;
     if (!effects && !voice) return;
 
     const { ctx, biteBed, air } = this.graph;
@@ -304,6 +382,7 @@ export class Soundtrack {
 
   private silence(allowLastBite = false) {
     if (!this.graph) return;
+    this.generation++;
     const now = this.graph.ctx.currentTime;
     for (const [source, level] of this.playing) {
       // The final contact and the result screen can share a simulation tick.
@@ -313,6 +392,7 @@ export class Soundtrack {
       ease(level, 0, 0.006);
       source.stop(now + 0.04);
     }
+
     this.releaseMusic();
     this.biteHold = 0;
     this.lastGrip = -1;
@@ -325,12 +405,14 @@ export class Soundtrack {
     this.steps.reset();
     this.ambientTime = 1.6;
   }
+
   mode(scene: Scene) {
     const before = this.scene;
     if (scene === before) return;
     this.scene = scene;
     const g = this.graph;
     if (!g) return;
+
     const fresh = scene === "countdown" && before !== "pause";
     if (
       scene === "pause" ||
@@ -340,19 +422,18 @@ export class Soundtrack {
     ) {
       this.silence(scene === "end");
       this.voices.reset(fresh);
-      this.readyUntil = 0;
       this.indoors = false;
       ease(g.walls, 0);
       ease(g.mood, 1, 0.09);
     }
+
     ease(g.engine, scene === "countdown" ? 0.2 : 0, 0.085);
     if (fresh) {
       g.score.round();
-      this.readyUntil = g.ctx.currentTime + 1.35;
       this.say("ready", 0.38);
     }
     this.ambience();
-    g.score.set(scene);
+    this.prepareScene();
   }
 
   // With the pack down to six, or the second contraction underway, move
@@ -360,7 +441,7 @@ export class Soundtrack {
   field(late: boolean, inside: boolean) {
     const g = this.graph;
     if (!g) return;
-    if (late) g.score.chase(this.scene);
+    if (late) g.score.chase(this.levels.music ? this.scene : "pause");
     if (inside === this.indoors) return;
     this.indoors = inside;
     ease(g.walls, inside ? 0.116 : 0, 0.085);
@@ -397,7 +478,7 @@ export class Soundtrack {
   }
 
   private emit(
-    buffer: AudioBuffer | undefined,
+    buffer: AudioBuffer,
     span: Span,
     level: number,
     pan: number,
@@ -407,7 +488,7 @@ export class Soundtrack {
     muffled = false,
     combat?: BiteVoice | "jaw" | "rush",
   ) {
-    if (!this.graph || !buffer || level <= 0.003) return;
+    if (!this.graph || level <= 0.003) return;
     const g = this.graph;
     const { ctx } = g;
     const source = ctx.createBufferSource();
@@ -459,17 +540,19 @@ export class Soundtrack {
     muffled = false,
     jaw = false,
   ) {
-    this.emit(
-      this.clips,
-      clips[id],
-      gain,
-      pan,
-      rate,
-      delay,
-      bus,
-      muffled,
-      jaw ? "jaw" : undefined,
-    );
+    this.useSample(`effects/${id}.flac`, bus, delay, (buffer, after) => {
+      this.emit(
+        buffer,
+        [0, clips[id][1]],
+        gain,
+        pan,
+        rate,
+        after,
+        bus,
+        muffled,
+        jaw ? "jaw" : undefined,
+      );
+    });
   }
 
   private dog(
@@ -479,13 +562,15 @@ export class Soundtrack {
     delay = 0,
     muffled = false,
   ) {
-    if (!this.graph || !this.kennel || !this.levels.dogs) return;
+    if (!this.graph || !this.levels.dogs) return;
     const at = this.graph.ctx.currentTime + delay;
     if (at < this.barkAfter && gain <= this.barkLevel * 1.6) return;
     const span = dogs[this.calls.pick(barks[kind])];
     this.barkAfter = at + span[1] + roll(0.25, 0.68);
     this.barkLevel = gain;
-    this.emit(this.kennel, span, gain, pan, 1, delay, "dogs", muffled);
+    this.useSample("dogs.flac", "dogs", delay, (buffer, after) => {
+      this.emit(buffer, span, gain, pan, 1, after, "dogs", muffled);
+    });
   }
 
   private biteVoice(
@@ -495,27 +580,19 @@ export class Soundtrack {
     pan: number,
     muffled: boolean,
   ) {
-    if (!this.graph || !this.kennel || !this.yelps || !this.levels.dogs) return;
+    if (!this.graph || !this.levels.dogs) return;
     const hurt = role === "hurt";
-    const voice = hurt
-      ? this.yelps.get(this.reactions.pick(hurtTakes))!
-      : this.kennel;
-    const span: Span = hurt
-      ? [0, voice.duration]
-      : dogs[this.bites.pick(attackTakes)];
-    // Give each corgi a stable register, with a little variation per breath.
-    const rate = (id ? 0.935 + ((id * 7) % 13) * 0.01 : 1) * roll(0.98, 1.02);
-    this.emit(
-      voice,
-      span,
-      gain,
-      pan,
-      rate,
-      hurt ? 0.044 : 0,
-      "dogs",
-      muffled,
-      role,
-    );
+    this.useSample("dogs.flac", "dogs", hurt ? 0.044 : 0, (bank, after) => {
+      const voice = hurt
+        ? this.yelps!.get(this.reactions.pick(hurtTakes))!
+        : bank;
+      const span: Span = hurt
+        ? [0, voice.duration]
+        : dogs[this.bites.pick(attackTakes)];
+      const rate = (id ? 0.935 + ((id * 7) % 13) * 0.01 : 1) * roll(0.98, 1.02);
+      this.emit(voice, span, gain, pan, rate, after, "dogs", muffled, role);
+    });
+
     // Keep idle growls and dance calls out of this exchange. Combat itself
     // must not be gated by the ambient dog's longer bark cooldown.
     this.barkAfter = Math.max(
@@ -533,11 +610,10 @@ export class Soundtrack {
     if (option === "dogs" && this.levels.dogs) {
       this.dog("alert", 0.46, 0, 0.06);
       this.testAfter = now + 0.52;
-    } else if (option === "voice" && this.levels.voice && this.booth) {
-      const line =
-        lines[this.previews.pick(["nice", "whoa", "turbo", "bonus"])];
-      this.emit(this.booth, line, 0.74, 0, 1, 0.06, "voice");
-      this.testAfter = now + line[1] + 0.15;
+    } else if (option === "voice" && this.levels.voice) {
+      const id = this.previews.pick(["nice", "whoa", "turbo", "bonus"]);
+      this.playLine(id, 0.06, false);
+      this.testAfter = now + lines[id][1] + 0.15;
     } else if (option === "effects" && this.levels.effects) {
       this.sample("hop", 0.28, 0, 1, 0.06);
       this.testAfter = now + 0.45;
@@ -545,24 +621,32 @@ export class Soundtrack {
   }
 
   private say(call: Call, delay = 0) {
-    if (
-      !this.graph ||
-      !this.booth ||
-      !this.levels.voice ||
-      this.scene === "pause"
-    )
-      return;
-    const { ctx, soundtrack } = this.graph;
-    const now = ctx.currentTime;
+    if (!this.graph || !this.levels.voice || this.scene === "pause") return;
+    const now = this.graph.ctx.currentTime;
     const line = this.voices.select(call, now + delay);
-    if (!line) return;
-    this.emit(this.booth, lines[line.id], 0.74, 0, 1, line.at - now, "voice");
-    // Automate both edges on the audio clock so ducking still releases
-    // when the game frame loop stops on a result screen.
-    const gain = soundtrack.gain;
-    gain.cancelScheduledValues(now);
-    gain.setTargetAtTime(0.42, Math.max(now, line.at - 0.085), 0.036);
-    gain.setTargetAtTime(1, line.end + 0.035, 0.24);
+    if (line) this.playLine(line.id, line.at - now, true);
+  }
+
+  private playLine(id: keyof typeof lines, delay: number, duck: boolean) {
+    this.useSample(
+      `voice/${id}.flac`,
+      "voice",
+      delay,
+      (buffer, after) => {
+        const duration = lines[id][1];
+        this.emit(buffer, [0, duration], 0.74, 0, 1, after, "voice");
+        if (!duck) return;
+
+        const { ctx, soundtrack } = this.graph!;
+        const now = ctx.currentTime;
+        const at = now + after;
+        const gain = soundtrack.gain;
+        gain.cancelScheduledValues(now);
+        gain.setTargetAtTime(0.42, Math.max(now, at - 0.085), 0.036);
+        gain.setTargetAtTime(1, at + duration + 0.035, 0.24);
+      },
+      0.9,
+    );
   }
 
   play(
@@ -641,10 +725,10 @@ export class Soundtrack {
         break;
       case "hiss":
         // The unmodified recording peaks at -16.7 dBFS.
-        if (this.hiss)
+        this.useSample("hiss.mp3", "room", 0, (buffer) => {
           this.emit(
-            this.hiss,
-            [0, this.hiss.duration],
+            buffer,
+            [0, buffer.duration],
             2.8 * gain,
             pan,
             roll(0.94, 1.06),
@@ -652,6 +736,7 @@ export class Soundtrack {
             "room",
             muffled,
           );
+        });
         break;
       case "swipe":
         fx("dash", 0.27, 1.6);
@@ -665,10 +750,10 @@ export class Soundtrack {
         break;
       case "bite":
         // The impact baked into this take starts at 51 ms.
-        if (this.levels.effects)
+        this.useSample("effects/bite.flac", "room", 0, (buffer) => {
           this.emit(
-            this.clips,
-            [clips.bite[0], 0.049],
+            buffer,
+            [0, 0.049],
             0.54 * gain,
             pan,
             1,
@@ -677,6 +762,7 @@ export class Soundtrack {
             muffled,
             "rush",
           );
+        });
         break;
       case "bark":
         vocal("play", 0.46);
@@ -772,7 +858,7 @@ export class Soundtrack {
   }
 
   update(dt: number, angry = false, region = 0) {
-    if (!this.graph || !this.clips || this.scene === "pause") return;
+    if (!this.graph || this.scene === "pause") return;
     if (this.region !== region) {
       this.region = region;
       this.ambience();

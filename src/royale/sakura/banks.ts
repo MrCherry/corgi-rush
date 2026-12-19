@@ -1,3 +1,4 @@
+import { SceneTextures } from "../scene-textures";
 import * as T from "three";
 import { elevationAt } from "../ground";
 import { footpaths } from "../valley/paths";
@@ -168,7 +169,7 @@ export function buildBanks(
   botanic: T.Texture,
   random: () => number,
 ) {
-  const loader = new T.TextureLoader().setPath("/royale/valley/");
+  const loader = new SceneTextures().setPath("/royale/valley/");
   const { land, heights } = shapeBanks(radius);
   const viewer = new T.Vector3();
   const material = makeBankMaterial(loader, viewer);

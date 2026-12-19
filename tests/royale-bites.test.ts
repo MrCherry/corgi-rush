@@ -63,19 +63,34 @@ function fixture() {
       connect: vi.fn(),
     }),
   };
+
   const bus = ctx.createGain();
-  const kennel = buffer(9.43),
-    fx = buffer(0.01);
+  const kennel = buffer(9.43);
+  const fx = {
+    bite: buffer(clips.bite[1]),
+    chomp0: buffer(clips.chomp0[1]),
+    chomp1: buffer(clips.chomp1[1]),
+    bonk: buffer(clips.bonk[1]),
+    impact: buffer(clips.impact[1]),
+  };
+  const buffers = new Map([
+    ["dogs.flac", kennel],
+    ["paws/land.flac", buffer(1)],
+  ]);
+  for (const [id, take] of Object.entries(fx))
+    buffers.set("effects/" + id + ".flac", take);
   const yelps = prepareYelps(ctx as unknown as AudioContext, kennel);
+
   const sound = new Soundtrack();
   const biteBed = ctx.createGain(),
     air = ctx.createGain(),
     voice = ctx.createGain(),
     soundtrack = ctx.createGain();
   Object.assign(sound, {
-    kennel,
+    buffers,
     yelps,
-    clips: fx,
+    windStarted: true,
+    levels: { music: 1, effects: 1, dogs: 1, voice: 0 },
     scene: "battle",
     graph: {
       ctx,
@@ -94,6 +109,7 @@ function fixture() {
       score: { set: vi.fn() },
     },
   });
+
   return {
     sound,
     ctx,
@@ -119,6 +135,7 @@ describe("canine combat voices", () => {
       [0, 1, 0],
     ])
       sound.play("bite", gain, pan, false, { id });
+
     const attackers = sources.filter((s) => s.buffer === kennel).slice(1);
     expect(attackers).toHaveLength(3);
     const offsets = attackers.map((a) => a.start.mock.calls[0][1]);
@@ -127,7 +144,7 @@ describe("canine combat voices", () => {
       expect(attackTakes.map((id) => dogs[id][0])).toContain(at);
     expect(
       sources.filter(
-        (s) => s.buffer === fx && s.start.mock.calls[0][1] === clips.bite[0],
+        (s) => s.buffer === fx.bite && s.start.mock.calls[0][1] === 0,
       ),
     ).toHaveLength(3);
     expect(pans.map((p) => p.pan.value)).toEqual([-0.7, -0.7, 0.6, 0.6]);
@@ -174,10 +191,10 @@ describe("canine combat voices", () => {
       ctx.currentTime += 0.393;
       sound.play("snap", gain, 0, false, { id });
 
-      expect(sources.map((node) => node.buffer)).toEqual([kennel, fx]);
+      expect(sources.map((node) => node.buffer)).toEqual([kennel, fx.bite]);
       const [start, offset, duration] = sources[1].start.mock.calls[0];
       expect(start).toBe(sources[0].start.mock.calls[0][0]);
-      expect(offset).toBe(clips.bite[0]);
+      expect(offset).toBe(0);
       expect(duration).toBeLessThan(0.051);
       for (const bus of [biteBed, air])
         expect(bus.gain.setTargetAtTime).toHaveBeenCalledTimes(2);
@@ -204,18 +221,19 @@ describe("canine combat voices", () => {
       const [hurt, grip] = sources;
       expect([...yelps.values()]).toContain(hurt.buffer);
       expect(hurt.connect.mock.calls[0][0].gain.value).toBeCloseTo(0.93);
-      expect(grip.buffer).toBe(fx);
+      expect([fx.chomp0, fx.chomp1]).toContain(grip.buffer);
       expect(grip.connect.mock.calls[0][0].gain.value).toBeLessThan(0.2);
       expect(grip.start.mock.calls[0][0]).toBeCloseTo(ctx.currentTime + 0.062);
-      expect([clips.chomp0[0], clips.chomp1[0]]).toContain(
-        grip.start.mock.calls[0][1],
-      );
+      expect(grip.start.mock.calls[0][1]).toBe(0);
+      expect(grip.start.mock.calls[0][2]).toBe(clips.chomp0[1]);
 
       sound.play(cue, 1, 0, false, { id: 1 });
-      const collision = cue === "hit" ? clips.impact : clips.bonk;
+      const collision = cue === "hit" ? "impact" : "bonk";
+      expect(sources[2].buffer).toBe(fx[collision]);
       expect(sources[2].start).toHaveBeenCalledWith(
         ctx.currentTime,
-        ...collision,
+        0,
+        clips[collision][1],
       );
       sound.mode("end");
       expect(grip.stop).not.toHaveBeenCalled();
@@ -247,18 +265,18 @@ describe("canine combat voices", () => {
 
   it("keeps the foley and dog sliders independent and never ducks for muted layers", () => {
     const { sound, sources, kennel, fx, air } = fixture();
-    sound.volume(1, 0, 1, 0);
+    sound.volume(1, 0, 0, 0);
     sound.play("bite");
     sound.play("snap");
     sound.play("bonk", 1, 0, false, { id: 0, contact });
     expect(sources).toHaveLength(0);
     expect(air.gain.setTargetAtTime).not.toHaveBeenCalled();
-    sound.volume(1, 0, 1, 1);
+    sound.volume(1, 0, 0, 1);
     sound.play("bite");
     expect(sources.map((node) => node.buffer)).toEqual([kennel]);
-    sound.volume(1, 1, 1, 0);
+    sound.volume(1, 1, 0, 0);
     sound.play("bite");
-    expect(sources.map((node) => node.buffer)).toEqual([kennel, fx]);
+    expect(sources.map((node) => node.buffer)).toEqual([kennel, fx.bite]);
   });
 
   it("isolates play4's quiet whine from the following bark and fades every response", () => {

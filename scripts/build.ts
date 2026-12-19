@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { precompressGame } from "./precompress";
+import { packDog } from "./pack-dog";
 
 const assetName = "assets/[name]-[hash].[ext]";
 
@@ -63,6 +64,7 @@ export async function buildGame(
 
   try {
     await cp(join(root, "public"), staging, { recursive: true });
+    await packDog(root, staging);
     for (const file of files) await Bun.write(join(staging, file.path), file);
     if (!development) await precompressGame(staging);
     await replaceBuild(staging, outdir);

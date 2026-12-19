@@ -11,38 +11,59 @@ import { dogs } from "../src/royale/audio/dogs";
 import { paws } from "../src/royale/audio/paws";
 import { clips } from "../src/royale/audio/clips";
 
+type Span = readonly [number, number];
+
+function readFrames(file: string, bits: number) {
+  const url = new URL(`../public/royale/audio/${file}.flac`, import.meta.url);
+  const data = readFileSync(url);
+  expect(data.toString("ascii", 0, 4)).toBe("fLaC");
+  const packed = data.readBigUInt64BE(18);
+  expect(Number(packed >> 44n)).toBe(48000);
+  expect(Number((packed >> 41n) & 7n) + 1).toBe(1);
+  expect(Number((packed >> 36n) & 31n) + 1).toBe(bits);
+  return Number(packed & 0xfffffffffn);
+}
+
+function checkSpans(spans: Span[], count: number) {
+  expect(spans).toHaveLength(count);
+  let end = -0.03;
+  for (const [start, length] of spans) {
+    expect(start - end).toBeGreaterThanOrEqual(0.03);
+    expect(length).toBeGreaterThan(0);
+    end = start + length;
+  }
+  return end;
+}
+
 describe("Royale audio banks", () => {
-  for (const [file, bank, count, bits] of [
-    ["announcer", lines, 27, 16],
-    ["dogs", dogs, 15, 16],
+  for (const [folder, bank, count, bits] of [
+    ["voice", lines, 27, 16],
     ["effects", clips, 35, 24],
-    ["paws", Object.values(paws).flat(), 73, 24],
   ] as const) {
-    it(`keeps all ${file} cuts isolated and inside the 48 kHz master`, () => {
-      const fileUrl = new URL(
-        `../public/royale/audio/${file}.flac`,
-        import.meta.url,
-      );
-      const data = readFileSync(fileUrl);
-      expect(data.toString("ascii", 0, 4)).toBe("fLaC");
-      // STREAMINFO packs the sample rate, channels, bit depth and frame count together.
-      const packed = data.readBigUInt64BE(18);
-      const hz = Number(packed >> 44n);
-      expect(hz).toBe(48000);
-      expect(Number((packed >> 41n) & 7n) + 1).toBe(1);
-      expect(Number((packed >> 36n) & 31n) + 1).toBe(bits);
-      const frames = Number(packed & 0xfffffffffn);
-      const spans = Object.values(bank).sort(([a], [b]) => a - b);
-      expect(spans).toHaveLength(count);
-      let end = -0.03;
-      for (const [start, length] of spans) {
-        expect(start - end).toBeGreaterThanOrEqual(0.03);
-        expect(length).toBeGreaterThan(0);
-        end = start + length;
+    it(`delivers each ${folder} cut as an independent 48 kHz recording`, () => {
+      checkSpans(Object.values(bank), count);
+      for (const [id, [, duration]] of Object.entries(bank)) {
+        const frames = readFrames(folder + "/" + id, bits);
+        expect(frames).toBe(Math.round(duration * 48000));
       }
-      expect(Math.round(end * hz)).toBeLessThanOrEqual(frames);
     });
   }
+
+  it("keeps all 73 paw samples intact in separate surface and movement files", () => {
+    checkSpans(Object.values(paws).flat(), 73);
+    for (const [id, takes] of Object.entries(paws)) {
+      const [last, duration] = takes.at(-1)!;
+      const frames = readFrames("paws/" + id, 24);
+      expect(frames).toBe(Math.round((last + duration - takes[0][0]) * 48000));
+    }
+  });
+
+  it("keeps all dog calls isolated and inside the 48 kHz master", () => {
+    const end = checkSpans(Object.values(dogs), 15);
+    expect(readFrames("dogs", 16)).toBeGreaterThanOrEqual(
+      Math.round(end * 48000),
+    );
+  });
 
   it("uses every recorded take and provides several options per event", () => {
     for (const [events, bank] of [

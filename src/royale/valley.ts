@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import { regions } from "./regions";
 import { landscapeLight } from "./valley/terrain";
 import * as THREE from "three";
@@ -49,16 +50,49 @@ function panorama(scene: THREE.Scene, loader: THREE.TextureLoader) {
   return uniforms;
 }
 
+class BackdropTextures extends THREE.TextureLoader {
+  private maps = new Map<string, THREE.Texture>();
+  private fullSize?: Promise<void>;
+
+  override load(file: string) {
+    const map = super.load(file);
+    this.maps.set(file, map);
+    return map;
+  }
+
+  loadFullSize() {
+    return (this.fullSize ??= this.upgrade());
+  }
+
+  private async upgrade() {
+    const loader = new SceneTextures().setPath("/royale/valley/");
+    await Promise.all(
+      [...this.maps].map(async ([file, map]) => {
+        const full = await loader.loadAsync(file).catch((error) => {
+          console.warn("Keeping preview texture", file, error);
+        });
+        if (!full) return;
+        map.dispose();
+        map.source = full.source;
+        map.needsUpdate = true;
+      }),
+    );
+    this.maps.clear();
+  }
+}
+
 export function makeValley(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
-  radius = regions[0].size,
+  manager?: THREE.LoadingManager,
 ) {
+  const radius = regions[0].size;
   let seed = 0x1833eb;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
@@ -79,11 +113,13 @@ export function makeValley(
   const groundHaze = fog.color.clone();
   const airHaze = new THREE.Color().setRGB(0.317, 0.49, 0.596);
   const follow = landscapeLight(sun, radius, fog, 0.41);
-  const loader = new THREE.TextureLoader().setPath("/royale/valley/");
+
+  const loader = new BackdropTextures(manager).setPath("/royale/title/");
   const sky = panorama(scene, loader);
   const grass = makeMeadow(scene, loader, random, sky);
   const festival = makeFestival(scene, random);
   return {
+    loadFullSize: () => loader.loadFullSize(),
     update(time: number, _dt: number, focus: THREE.Vector3) {
       follow(focus);
       fog.color.lerpColors(

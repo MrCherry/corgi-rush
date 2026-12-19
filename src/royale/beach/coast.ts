@@ -1,3 +1,4 @@
+import { SceneTextures } from "../scene-textures";
 import * as THREE from "three";
 import { elevationAt } from "../ground";
 import { grass, sedges } from "../valley/meadow";
@@ -147,7 +148,7 @@ function makeSand(
   const map = loader.load("sand.webp");
   const normalMap = loader.load("grain.webp");
   const shingle = loader.load("coast_sand_04.webp");
-  const fields = new THREE.TextureLoader().setPath("/royale/valley/");
+  const fields = new SceneTextures().setPath("/royale/valley/");
   const lawn = fields.load("grass.webp");
   const blades = fields.load("blades.webp");
   for (const texture of [map, normalMap, shingle, lawn, blades]) {
@@ -192,7 +193,7 @@ export function makeCoast(
   sun: THREE.Vector3,
   random: () => number,
 ) {
-  const loader = new THREE.TextureLoader().setPath("/royale/beach/");
+  const loader = new SceneTextures().setPath("/royale/beach/");
   const levels: ((focus: THREE.Vector3) => void)[] = [];
   const viewer = new THREE.Vector3();
   const { sand, field } = makeSand(loader, radius, viewer);
@@ -201,7 +202,7 @@ export function makeCoast(
 
   const sea = seaAndSky(scene, loader, radius, boats, sun);
   const clover = grass(random, sea, 1, field);
-  const atlas = new THREE.TextureLoader().load("/royale/valley/botanic.webp");
+  const atlas = new SceneTextures().load("/royale/valley/botanic.webp");
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.anisotropy = 4;
   const blooms = sedges(random, atlas, field, sea, clover.player, 1);

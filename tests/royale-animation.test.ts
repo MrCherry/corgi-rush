@@ -1327,12 +1327,19 @@ describe("Pembroke face and coat", () => {
       if (mask.getW(g.index!.getX(i)) !== (i < count ? 1 : 0)) misplaced++;
     }
     expect(misplaced).toBe(0);
-    for (const name of ["ruff", "coat"]) {
-      const png = readFileSync("public/royale/dog/" + name + ".png");
-      expect(png.readUInt32BE(16)).toBeGreaterThan(1500);
-      expect(png.readUInt32BE(20)).toBeGreaterThan(800);
-    }
   });
+
+  it.each(["ruff", "coat"])(
+    "keeps the original resolution of the %s map in game",
+    async (name) => {
+      const source = new Bun.Image(`assets/royale/dog/${name}.png`);
+      const coat = new Bun.Image(`public/royale/dog/${name}.webp`);
+      const { width, height } = await source.metadata();
+      expect(width).toBeGreaterThan(1500);
+      expect(height).toBeGreaterThan(800);
+      expect(await coat.metadata()).toEqual({ width, height, format: "webp" });
+    },
+  );
 });
 
 describe("undocked tail", () => {

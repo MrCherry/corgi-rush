@@ -12,15 +12,15 @@ import {
 import { lodgeEye } from "../src/royale/lodges/detail";
 
 const scene = new T.Scene();
-let village: ReturnType<typeof makeLodges>;
+let village: Awaited<ReturnType<typeof makeLodges>>;
 let house: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
 
-beforeAll(() => {
+beforeAll(async () => {
   const load = vi
     .spyOn(T.TextureLoader.prototype, "load")
     .mockImplementation(() => new T.Texture());
   try {
-    village = makeLodges(scene, 0);
+    village = await makeLodges(scene, 0);
     house = scene.children.find((m) => m instanceof T.Mesh) as typeof house;
   } finally {
     load.mockRestore();
@@ -93,16 +93,16 @@ it.each(["beach", "frost", "mesa", "sakura", "moon"])(
     const local = await import(`../src/royale/${key}/architecture.ts`);
     const decorate = vi.spyOn(local, "decorateLodge");
     const town = new T.Scene();
-    makeLodges(town, region);
+    await makeLodges(town, region);
     expect(decorate).toHaveBeenCalledTimes(32);
     expect(new Set(decorate.mock.calls.map((args) => args[2])).size).toBe(32);
     decorate.mockRestore();
   },
 );
 
-it("keeps wooden chalet finishes off lunar stairs, walls and doors", () => {
+it("keeps wooden chalet finishes off lunar stairs, walls and doors", async () => {
   const town = new T.Scene();
-  makeLodges(town, 5);
+  await makeLodges(town, 5);
   const finishes = new Set<number>();
   for (const building of town.children) {
     if (!(building instanceof T.Mesh)) continue;
@@ -116,9 +116,9 @@ it("keeps wooden chalet finishes off lunar stairs, walls and doors", () => {
 
 it.each([1, 2, 3, 4, 5])(
   "varies the street-facing cladding throughout arena %i",
-  (region) => {
+  async (region) => {
     const town = new T.Scene();
-    makeLodges(town, region);
+    await makeLodges(town, region);
 
     const walls = new Set<number>();
     const tints = new Set<string>();

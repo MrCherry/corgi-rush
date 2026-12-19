@@ -1,3 +1,5 @@
+import { packSize } from "./appearance";
+export { names, scarves, packSize } from "./appearance";
 import { chooseFinish, stormPhase, stormRadius } from "./storm";
 export { dropDelay, stormPhases, stormPhase, stormRadius } from "./storm";
 import {
@@ -38,29 +40,6 @@ import {
   yaw,
 } from "./physics";
 
-export const names = [
-  "You",
-  "Pancake",
-  "Waffles",
-  "Cheddar",
-  "Pogo",
-  "Beans",
-  "Churro",
-  "Pickle",
-  "Loaf",
-  "Tater Tot",
-  "Biscuit",
-  "Sir Borks",
-  "Noodle",
-  "Crouton",
-  "Mochi",
-  "Chonk",
-];
-export const scarves = [
-  0xe31d33, 0x1d7aff, 0xf5ba00, 0x17c795, 0xbf49ff, 0xff51a8, 0x0c2348,
-  0xff7125,
-];
-export const packSize = names.length;
 export const rageDuration = 7;
 export const maxStamina = 100;
 export const ringStart = 22;

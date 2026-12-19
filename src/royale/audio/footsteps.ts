@@ -15,6 +15,7 @@ type Emit = (
   delay: number,
   muffled: boolean,
   voice: boolean,
+  group: Group,
 ) => void;
 
 type Listener = { elements: readonly number[] };
@@ -61,6 +62,7 @@ export class Footsteps {
       delay,
       muffled,
       group === "pant" || group === "breath",
+      group,
     );
   }
 

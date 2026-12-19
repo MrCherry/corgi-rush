@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bindSkinDetail, prepareSkin } from "./animal-detail";
 import { catMaterial } from "./cat-coat";
 import { sampleSwat, swat } from "./cat-swat";
 
@@ -10,6 +11,7 @@ const tau = 2 * PI;
 const gallopLength = 2.5;
 const stance = 0.155;
 const groundPhase = cos(PI * stance);
+const fullWeight = 65535;
 const gallopLift = (cycle: number) =>
   Math.max(0, (cos(cycle * tau) + groundPhase) / (1 + groundPhase));
 function pulse(u: number, start: number, peak: number, end: number) {
@@ -83,6 +85,19 @@ function sculpt() {
   let seed = 18034;
   const random = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+
+  function packWeights(skin: Skin) {
+    if (!Array.isArray(skin)) {
+      joints.push(skin.index, 0, 0, 0);
+      weights.push(fullWeight, 0, 0, 0);
+      return;
+    }
+
+    const mix = Math.round(skin[2] * fullWeight);
+    joints.push(skin[0].index, skin[1].index, 0, 0);
+    weights.push(fullWeight - mix, mix, 0, 0);
+  }
+
   function put(pt: Vertex, light = 1) {
     const {
       p,
@@ -96,13 +111,7 @@ function sculpt() {
     colors.push(c.r * light, c.g * light, c.b * light);
     features.push(kind);
     regions.push(region);
-    if (Array.isArray(skin)) {
-      joints.push(skin[0].index, skin[1].index, 0, 0);
-      weights.push(1 - skin[2], skin[2], 0, 0);
-    } else {
-      joints.push(skin.index, 0, 0, 0);
-      weights.push(1, 0, 0, 0);
-    }
+    packWeights(skin);
     cache[i] = pt;
     return i;
   }
@@ -1014,26 +1023,29 @@ function sculpt() {
   );
   const geometry = new T.BufferGeometry();
   geometry.setIndex(indices);
-  for (const [name, data, size] of [
-    ["position", positions, 3],
-    ["color", colors, 3],
-    ["normal", normals, 3],
-    ["feature", features, 1],
-    ["region", regions, 1],
-    ["skinWeight", weights, 4],
-  ] as const)
-    geometry.setAttribute(name, new T.Float32BufferAttribute(data, size));
-  geometry.setAttribute("skinIndex", new T.Uint16BufferAttribute(joints, 4));
-  return { geometry, links };
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("feature", new T.Uint8BufferAttribute(features, 1));
+  geometry.setAttribute("region", new T.Uint8BufferAttribute(regions, 1));
+  geometry.setAttribute(
+    "skinWeight",
+    new T.Uint16BufferAttribute(weights, 4, true),
+  );
+  geometry.setAttribute("skinIndex", new T.Uint8BufferAttribute(joints, 4));
+
+  const { levels } = prepareSkin(geometry, (i) => regions[i] * 8 + features[i]);
+  return { levels: [geometry, ...levels], links };
 }
 
 let template: ReturnType<typeof sculpt> | undefined;
 export function makeCat(id: number) {
-  const { geometry, links } = (template ??= sculpt());
+  const { levels, links } = (template ??= sculpt());
   const root = new T.Group();
   root.name = "House cat " + id;
   const { material, aggression } = catMaterial(id);
-  const mesh = new T.SkinnedMesh(geometry, material);
+  const mesh = new T.SkinnedMesh(levels[0], material);
+  const updateDetail = bindSkinDetail(mesh, levels);
   mesh.name = "Tabby";
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.boundingSphere = new T.Sphere(v(0, 0.61, 0), 1.58);
@@ -1437,5 +1449,10 @@ export function makeCat(id: number) {
     }
   }
   pose(0, 0, 0, 1);
-  return { root, pose, paws: sides.flatMap(({ paw, hind }) => [paw, hind]) };
+  return {
+    root,
+    pose,
+    updateDetail,
+    paws: sides.flatMap(({ paw, hind }) => [paw, hind]),
+  };
 }

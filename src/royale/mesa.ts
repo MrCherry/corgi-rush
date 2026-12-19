@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import { distanceToWash } from "./mesa/wash";
 import { footpaths } from "./valley/paths";
 import { groves } from "./groves";
@@ -295,7 +296,7 @@ export function makeMesa(
   scene.fog = new T.FogExp2(0xe2a397, 0.00285);
   const follow = landscapeLight(key, radius, scene.fog, 0.32);
 
-  const loader = new T.TextureLoader().setPath("/royale/mesa/");
+  const loader = new SceneTextures().setPath("/royale/mesa/");
   const textures = new Map<string, T.Texture>();
   const load = (file: string, srgb = true) => {
     const saved = textures.get(file);

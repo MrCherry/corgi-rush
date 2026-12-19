@@ -2069,7 +2069,7 @@ def make_model():
     links.new(inputs[2], parts.inputs[0])
     photos = []
     for name in ("ruff", "coat"):
-        pic = bpy.data.images.load(str(target / (name + ".png")), check_existing=False)
+        pic = bpy.data.images.load(str(source / (name + ".png")), check_existing=False)
         pic.pack()
         photos.append(pic)
     tint = pigment.outputs[0]

@@ -1,28 +1,32 @@
-import { randomAppearance, type Appearance } from "./appearance";
-import { CatView } from "./cat-view";
-import { loadCatCoats } from "./cat-coat";
+import {
+  randomAppearance,
+  packSize,
+  scarves,
+  type Appearance,
+} from "./appearance";
+import type { BattleView } from "./battle-view";
 import { coats } from "./coats";
 import * as T from "three";
 import { loadDogs, type Dog } from "./dog";
-import { makeArena } from "./arena";
+import { makeArena, makeBackdrop } from "./arena";
 import { below } from "./ground";
 import { stanceSlope } from "./locomotion";
 import { Graphics } from "./graphics";
 import type { Patch } from "./regions";
-import { Props, pawShadow } from "./props";
-import { packSize, scarves, type Match, type Notice } from "./match";
+import { pawShadow } from "./props";
+import type { Match, Notice } from "./match";
 import { prefs, el } from "./menu";
-import { Tracks } from "./tracks";
 import { TitleScene, portraitX } from "./title";
-import { FlightView } from "./flight-view";
 import { obstructed } from "./shelters";
-import { Impact } from "./impact";
-import { Motion, steer } from "./motion";
+import { loadSceneTextures } from "./scene-textures";
+import type { Motion } from "./motion";
 import { restingPitch, type Controls } from "./input";
-import { BiteCamera, FollowCamera, interiorWeight } from "./camera";
 
 const smooth = (a: number, b: number, dt: number, rate = 10) =>
   T.MathUtils.damp(a, b, rate, dt);
+
+type Arena = Awaited<ReturnType<typeof makeArena>>;
+type Backdrop = ReturnType<typeof makeBackdrop>;
 
 export class Stage {
   private renderer = new T.WebGLRenderer({
@@ -31,26 +35,28 @@ export class Stage {
     powerPreference: "high-performance",
   });
   private actors = new T.Group();
-  private arenas: ReturnType<typeof makeArena>[] = [];
-  private arena!: ReturnType<typeof makeArena>;
+  private arenas: Promise<Arena>[] = [];
+  private backdrop!: Backdrop;
+  private arena!: Arena | Backdrop;
+  private battle!: BattleView;
+  private preparing?: Promise<void>;
+  private active!: Arena;
+  private portrait = new T.Vector3(portraitX, 0, 0);
+  private requested?: Match;
+  get motion() {
+    return this.battle.motion;
+  }
   private graphics = new Graphics(this.renderer);
   private pools: Patch[] = [];
   private disco = false;
   camera = new T.PerspectiveCamera(54, 1, 0.05, 520);
   private title = new TitleScene();
-  private flight = new FlightView();
-  private rig = new FollowCamera();
   private indoors = 0;
   private shoulder = 0;
-  private props = new Props();
-  private tracks = new Tracks();
-  private hits = new Impact();
   private dogs: Dog[] = [];
   get rigs(): readonly Dog[] {
     return this.dogs;
   }
-  private cats = new CatView();
-  private biteCamera = new BiteCamera();
   private focus = new Int16Array(packSize);
   private groundHeight?: (x: number, z: number, y: number) => number;
   private contacts = Array.from({ length: packSize }, () =>
@@ -68,7 +74,6 @@ export class Stage {
       toneMapped: false,
     }),
   );
-  private readonly center = this.rig.center;
   private aim = new T.Vector3();
   private paws = new T.Vector3();
   private normal = new T.Vector3();
@@ -83,27 +88,22 @@ export class Stage {
   private orbit = 0;
   private elevation = 0;
   private zoom = 1;
-  readonly motion = new Motion();
   private makeDog!: Awaited<ReturnType<typeof loadDogs>>;
 
   async init() {
-    this.actors.add(
-      this.flight.group,
-      this.cats.group,
-      this.title.root,
-      this.tracks,
-      this.hits,
-      this.props,
-      ...this.shadows,
-      this.cursor,
-    );
-    [this.makeDog] = await Promise.all([loadDogs(), loadCatCoats()]);
-    this.restorePack();
+    for (const shadow of this.shadows) shadow.visible = false;
+    this.actors.add(this.title.root, ...this.shadows, this.cursor);
+    this.makeDog = await loadDogs();
+    this.change();
+    this.fillPack(3);
     this.resize();
   }
   restorePack() {
     this.change();
-    for (let i = 1; i < packSize; i++) {
+    this.fillPack(packSize, 1);
+  }
+  private fillPack(count: number, from = this.dogs.length) {
+    for (let i = from; i < count; i++) {
       this.change(i, {
         ...randomAppearance(),
         bandana: i % scarves.length,
@@ -141,9 +141,7 @@ export class Stage {
     const width = innerWidth,
       height = innerHeight;
     this.graphics.resize(prefs.quality, width, height, devicePixelRatio);
-    const low = prefs.quality === 0;
-    this.props.setReducedEffects(low);
-    if (low) this.tracks.reset();
+    this.battle?.setReducedEffects(prefs.quality === 0);
 
     this.camera.clearViewOffset();
     this.camera.aspect = width / height;
@@ -161,64 +159,88 @@ export class Stage {
     this.camera.updateProjectionMatrix();
     if (this.arena) return this.graphics.configure(this.arena, this.pools);
   }
-  start(match?: Match) {
-    const wardrobe = !match;
-    const region = match?.region ?? 0;
+  private async prepareBattle() {
+    try {
+      const { BattleView } = await import("./battle-view");
+      this.battle = await loadSceneTextures(async () => {
+        const view = new BattleView();
+        await view.coats;
+        return view;
+      });
+      this.actors.add(this.battle);
+    } catch (error) {
+      this.preparing = undefined;
+      throw error;
+    }
+  }
+  prepare(region: number) {
+    return (this.arenas[region] ??= this.loadArena(region));
+  }
+  private async loadArena(region: number) {
+    try {
+      const [arena] = await Promise.all([
+        makeArena(region, this.renderer, this.backdrop),
+        (this.preparing ??= this.prepareBattle()),
+      ]);
+      await loadSceneTextures(() => this.graphics.prepareLighting(arena));
+      return arena;
+    } catch (error) {
+      delete this.arenas[region];
+      throw error;
+    }
+  }
+  async start(match?: Match) {
+    this.requested = match;
+    if (!match) {
+      if (this.battle) this.battle.visible = false;
+      if (this.active) this.active.interior.visible = false;
+      this.arena = this.backdrop;
+      return this.resetScene();
+    }
+
+    const arena = await this.prepare(match.region);
+    if (this.requested !== match) return;
+    this.arena = this.active = arena;
+    arena.interior.visible = true;
+    this.battle.start(match);
+    this.fillPack(packSize);
+    return this.resetScene(match);
+  }
+
+  private resetScene(match?: Match) {
     this.focus.fill(-1);
-    this.cats.start(match?.cats);
-    this.flight.group.visible = false;
     this.title.root.visible = false;
-    this.rig.reset();
-    this.biteCamera.reset();
     this.camera.up.set(0, 1, 0);
     this.indoors = this.shoulder = 0;
+    const region = this.arena.region;
     this.groundHeight = (x, z, y) => below(region, x, z, y);
 
-    this.arena = this.arenas[region] ??= makeArena(region, this.renderer);
-    this.arena.interior.visible = !wardrobe;
     this.arena.scene.add(this.actors);
     this.renderer.toneMapping = this.arena.toneMapping;
     this.renderer.toneMappingExposure = this.arena.exposure;
     this.pools = match?.terrain.pools ?? [];
-    this.dancing = false;
-    this.disco = false;
-    this.dress = wardrobe;
-    const ready = this.resize();
-
-    this.props.reset();
-    this.hits.reset();
-    this.tracks.reset();
-    this.cursor.visible = this.props.visible = !wardrobe;
+    this.dancing = this.disco = false;
+    this.dress = !match;
+    this.cursor.visible = !!match;
     this.shake = this.face = this.orbit = this.elevation = 0;
     this.zoom = 1;
     this.camera.fov = 55;
-    this.center.set(portraitX, 0, 0);
-    if (match) this.center.copy(match.player.pos);
 
     for (const [i, dog] of this.dogs.entries()) {
-      this.shadows[i].visible = dog.root.visible = !wardrobe || !i;
+      this.shadows[i].visible = dog.root.visible = !!match || !i;
       this.shadows[i].quaternion.identity();
       dog.setVisibility(1);
       dog.root.rotation.set(0, 0, 0, "YXZ");
     }
-    return ready;
+    return this.resize();
   }
   async loadTitle(progress: (ratio: number) => void) {
-    const manager = T.DefaultLoadingManager;
+    const manager = new T.LoadingManager();
     const done = new Promise<void>((resolve) => {
-      const prior = manager.onLoad,
-        update = manager.onProgress;
-      manager.onProgress = (url, n, total) => {
-        update?.(url, n, total);
-        progress(n / total);
-      };
-      manager.onLoad = () => {
-        manager.onLoad = prior;
-        manager.onProgress = update;
-        prior?.();
-        resolve();
-      };
+      manager.onProgress = (_, n, total) => progress(n / total);
+      manager.onLoad = resolve;
     });
+    this.backdrop = makeBackdrop(this.renderer, manager);
     await Promise.all([done, this.enterTitle()]);
     this.lobby(0.016);
   }
@@ -296,12 +318,13 @@ export class Stage {
       if (e.kind === "crash") this.shake = 0.18;
     }
     if (prefs.quality !== 0 && (e.contact || e.kind === "snap"))
-      this.hits.snap(e, this.motion.dogs[e.source ?? e.id].heading);
-    if (e.contact && prefs.blood) this.hits.emit(e.contact);
-    this.props.event(e);
+      this.battle.hits.snap(e, this.motion.dogs[e.source ?? e.id].heading);
+    if (e.contact && prefs.blood) this.battle.hits.emit(e.contact);
+    this.battle.props.event(e);
   }
   party() {
-    this.props.burst(this.center.x, this.center.y + 0.48, this.center.z, 190);
+    const { x, y, z } = this.battle.rig.center;
+    this.battle.props.burst(x, y + 0.48, z, 190);
   }
   show(
     match: Match,
@@ -311,20 +334,32 @@ export class Stage {
     alpha = 1,
     preview?: (motion: Motion, dt: number) => void,
   ) {
-    this.motion.sample(match, alpha);
-    preview?.(this.motion, dt);
+    const {
+      rig,
+      biteCamera,
+      flight,
+      cats,
+      props,
+      tracks,
+      hits,
+      motion,
+      steer,
+      interiorWeight,
+    } = this.battle;
+    motion.sample(match, alpha);
+    preview?.(motion, dt);
 
     this.time += dt;
     const player = match.viewpoint,
       victory = match.done && match.player.alive;
-    const pos = this.motion.dogs[player.id].at;
+    const pos = motion.dogs[player.id].at;
     this.orbit = smooth(this.orbit, control.angle, dt, 40);
     this.elevation = smooth(this.elevation, control.pitch, dt, 40);
     this.zoom = smooth(this.zoom, control.zoom, dt);
     const look = this.orbit;
     const speedUp = player.sprinting;
     this.disco = match.event === 1;
-    this.rig.track(player, pos, dt);
+    rig.track(player, pos, dt);
 
     this.shake *= Math.exp(-14 * dt);
     const offset = (f: number) => this.shake * 0.46 * Math.sin(f * this.time);
@@ -377,9 +412,9 @@ export class Stage {
         ));
     const canFight = match.player.alive && !player.descending;
     const combat = prefs.shake && !close && canFight;
-    if (!combat) this.biteCamera.reset();
+    if (!combat) biteCamera.reset();
     const overShoulder = combat
-      ? this.biteCamera.update(match, look, this.elevation, dt) * (1 - frame)
+      ? biteCamera.update(match, look, this.elevation, dt) * (1 - frame)
       : 0;
     const focus = Math.abs(overShoulder);
     const pitch = restingPitch + this.elevation + 0.2 * frame - 0.125 * focus;
@@ -396,7 +431,7 @@ export class Stage {
       z = Math.cos(look);
     const rise = Math.sin(pitch),
       reach = Math.cos(pitch);
-    this.aim.copy(this.center).y +=
+    this.aim.copy(rig.center).y +=
       0.74 -
       0.28 * this.face -
       0.12 * this.indoors -
@@ -427,9 +462,9 @@ export class Stage {
       5 * focus * (1 - this.indoors);
     this.camera.fov = smooth(this.camera.fov, fov, dt);
 
-    this.flight.update(
+    flight.update(
       match,
-      this.motion,
+      motion,
       alpha,
       this.camera,
       this.aim,
@@ -441,12 +476,12 @@ export class Stage {
     const seat = match.flight?.player;
     if (
       !player.descending ||
-      (seat && !seat.onDeck && (this.motion.dogs[0].pose.clearance ?? 0) < 30)
+      (seat && !seat.onDeck && (motion.dogs[0].pose.clearance ?? 0) < 30)
     ) {
-      this.rig.resolve(
+      rig.resolve(
         match.world,
         match.region,
-        this.arena.lodges.bounds,
+        this.active.lodges.bounds,
         pos,
         this.aim,
         this.camera.position,
@@ -457,18 +492,20 @@ export class Stage {
     this.camera.updateProjectionMatrix();
 
     const lowQuality = prefs.quality === 0;
-    this.cats.update(
+    cats.update(
       match.cats,
       match.region,
       this.time,
-      lowQuality ? this.camera.position : undefined,
+      this.camera.position,
+      lowQuality,
+      this.camera.projectionMatrix.elements[5],
     );
 
     for (const p of match.pups) {
       const i = p.id,
         dog = this.dogs[i],
         s = this.shadows[i],
-        view = this.motion.dogs[i],
+        view = motion.dogs[i],
         point = view.at;
       const age = p.alive ? 0 : match.time - p.death + finish;
       s.visible = dog.root.visible = age < 1.6;
@@ -531,7 +568,7 @@ export class Stage {
       view.pose.dt = dt;
       const seat = match.flight?.seats[i];
       view.pose.suspension = seat?.flying ? seat.canopy : 0;
-      this.flight.pose(match, i, dog, visibility * nearEye);
+      flight.pose(match, i, dog, visibility * nearEye);
       if (!i && victory) view.pose.dance = finish;
       view.pose.groundHeight = p.descending ? undefined : this.groundHeight;
       // Keep tracking the same dog through a close pass unless a nearer
@@ -547,7 +584,7 @@ export class Stage {
       ) {
         for (const other of match.pups) {
           if (!other.alive || other === p || other.descending) continue;
-          const at = this.motion.dogs[other.id].at;
+          const at = motion.dogs[other.id].at;
           const x = at.x - point.x,
             z = at.z - point.z,
             y = at.y - point.y;
@@ -570,7 +607,7 @@ export class Stage {
 
       dog.pose(view.pose);
       if (seat?.flying && seat.canopy < 1)
-        this.flight.attach(seat.id, dog, seat.canopy);
+        flight.attach(seat.id, dog, seat.canopy);
       this.normal.set(-dx, 1, -dz).normalize();
       s.quaternion.setFromUnitVectors(this.up, this.normal);
       if (!i) this.cursor.quaternion.copy(s.quaternion);
@@ -596,13 +633,7 @@ export class Stage {
       }
 
       if (p.fury > 0 && Math.random() < dt * 22)
-        this.props.burst(
-          point.x,
-          point.y + 0.22,
-          point.z,
-          2,
-          [0xff531e, 0xffd020],
-        );
+        props.burst(point.x, point.y + 0.22, point.z, 2, [0xff531e, 0xffd020]);
     }
 
     this.cursor.position.set(
@@ -617,14 +648,14 @@ export class Stage {
     );
 
     this.paws.copy(this.dogs[player.id].root.position);
-    const hiddenLanding = this.arena.lodges.update(
+    const hiddenLanding = this.active.lodges.update(
       this.paws,
       this.camera.position,
     );
-    this.arena.bridge.update(this.paws, this.camera.position, this.time);
+    this.active.bridge.update(this.paws, this.camera.position, this.time);
     const terrain = match.terrain;
-    this.arena.pools?.(this.time, terrain.pools);
-    this.arena.toys.update(
+    this.active.pools?.(this.time, terrain.pools);
+    this.active.toys.update(
       this.time,
       dt,
       terrain.pads,
@@ -635,23 +666,9 @@ export class Stage {
       this.camera.position,
     );
 
-    if (!lowQuality) this.tracks.update(match, this.dogs, this.time);
-    this.hits.update(
-      match,
-      this.motion,
-      this.time,
-      dt,
-      prefs.blood,
-      lowQuality,
-    );
-    this.props.update(
-      match,
-      this.time,
-      dt,
-      this.motion,
-      this.camera.position,
-      this.dogs,
-    );
+    if (!lowQuality) tracks.update(match, this.dogs, this.time);
+    hits.update(match, motion, this.time, dt, prefs.blood, lowQuality);
+    props.update(match, this.time, dt, motion, this.camera.position, this.dogs);
     this.render(dt);
   }
   private render(dt: number) {
@@ -682,7 +699,7 @@ export class Stage {
     this.arena.landscape.update(
       this.time,
       dt,
-      this.dress ? this.center : this.paws,
+      this.dress ? this.portrait : this.paws,
     );
     this.graphics.draw(
       this.arena.scene,

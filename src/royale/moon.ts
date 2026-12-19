@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import { landscapeLight } from "./valley/terrain";
 import * as THREE from "three";
 import { makeSky } from "./moon/sky";
@@ -35,7 +36,7 @@ export function makeMoon(
   scene.fog = new THREE.FogExp2(0x2a3353, 0.0031);
   const follow = landscapeLight(sun, radius, scene.fog);
 
-  const loader = new THREE.TextureLoader().setPath("/royale/moon/");
+  const loader = new SceneTextures().setPath("/royale/moon/");
   const sidereal = makeSky(scene, loader);
   const updateRegolith = makeRegolith(scene, loader, radius, random);
   const animate = makeOutpost(scene, radius, random);

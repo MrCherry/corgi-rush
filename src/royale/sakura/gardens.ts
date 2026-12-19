@@ -1,3 +1,4 @@
+import { SceneTextures } from "../scene-textures";
 import * as T from "three";
 import type { Tree } from "../groves";
 import { elevationAt } from "../ground";
@@ -281,7 +282,7 @@ export function plantGardens(
   random: Random,
   botanic: T.Texture,
 ) {
-  const loader = new T.TextureLoader().setPath("/royale/valley/");
+  const loader = new SceneTextures().setPath("/royale/valley/");
   const map = loader.load("pine_bark-diff.webp");
   const relief = loader.load("pine_bark-nor_gl.webp");
   map.colorSpace = T.SRGBColorSpace;

@@ -1,6 +1,6 @@
 import countdowns from "../../../server/countdowns.json";
 import { coats } from "../coats";
-import { scarves } from "../match";
+import { scarves } from "../appearance";
 import { regions } from "../regions";
 import type { Callbacks, Link, Profile, Room, Round } from "./protocol";
 import "./lobby.css";
@@ -280,6 +280,7 @@ export function openLobby(
   launch: (round: Round, link: Link) => void,
   cancel: () => void,
   dress?: () => void,
+  prepare?: (region: number) => void,
 ) {
   const url = new URL(location.href);
   const invitation = url.searchParams.get("room");
@@ -288,6 +289,7 @@ export function openLobby(
   let ready = false;
   let busy = false;
   let leaving = false;
+  let prepared: number | undefined;
   let timeout: ReturnType<typeof setTimeout>;
   let retryDelay = firstRetry;
 
@@ -401,6 +403,10 @@ export function openLobby(
     busy = false;
     browser.hidden = view.identity.hidden = !!room;
     waiting.show(room, slot);
+    if (room?.startsAt && prepared !== room.region) {
+      prepared = room.region;
+      prepare?.(room.region);
+    }
     updateControls();
   }
 

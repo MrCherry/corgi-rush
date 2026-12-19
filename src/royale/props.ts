@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import * as T from "three";
 import { Biscuits, FeatherTrail, pearl } from "./collectibles";
 import type { Dog } from "./dog";
@@ -73,10 +74,14 @@ export function pawShadow(width: number, length: number, ankle: number) {
   };
 }
 
-export function ball() {
+export function ball(distant = false) {
   // Sculpt two curved felt panels, with a recessed rubber seam and
   // thousands of short fibres following the simulated rotation.
-  const geometry = new T.SphereGeometry(0.411, 160, 96);
+  const geometry = new T.SphereGeometry(
+    0.411,
+    distant ? 64 : 160,
+    distant ? 40 : 96,
+  );
   const pos = geometry.attributes.position;
   const colors = [],
     v = new T.Vector3(),
@@ -98,9 +103,13 @@ export function ball() {
   }
   geometry.computeVertexNormals();
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-  const grain = new T.TextureLoader().load("/royale/beach/grain.webp");
-  grain.wrapS = grain.wrapT = T.RepeatWrapping;
-  grain.repeat.set(2, 1);
+  const grain = distant
+    ? null
+    : new SceneTextures().load("/royale/beach/grain.webp");
+  if (grain) {
+    grain.wrapS = grain.wrapT = T.RepeatWrapping;
+    grain.repeat.set(2, 1);
+  }
   const mesh = new T.Mesh(
     geometry,
     new T.MeshStandardMaterial({
@@ -110,7 +119,8 @@ export function ball() {
       bumpScale: 0.061,
     }),
   );
-  for (let i = 0; i < 7900; i++) {
+  const fibers = distant ? 1000 : 7900;
+  for (let i = 0; i < fibers; i++) {
     v.randomDirection();
     if (distance(v) < 0.068) continue;
     c.set(0xd0ce65).multiplyScalar(0.52 + Math.random() * 0.55);

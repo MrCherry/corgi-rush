@@ -5,15 +5,15 @@ import { houseWorld, shelters, type Shelter } from "../src/royale/shelters";
 
 const scene = new T.Scene();
 const homes = shelters(0);
-let village: ReturnType<typeof makeLodges>, meshes: T.Mesh[];
+let village: Awaited<ReturnType<typeof makeLodges>>, meshes: T.Mesh[];
 
-beforeAll(() => {
+beforeAll(async () => {
   // Exercise the real procedural mesh and Three raycaster without a DOM.
   const load = vi
     .spyOn(T.TextureLoader.prototype, "load")
     .mockImplementation(() => new T.Texture());
   try {
-    village = makeLodges(scene, 0);
+    village = await makeLodges(scene, 0);
     scene.updateMatrixWorld(true);
     meshes = scene.children.filter((m): m is T.Mesh => m instanceof T.Mesh);
   } finally {

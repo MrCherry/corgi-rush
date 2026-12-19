@@ -1,4 +1,5 @@
 import R from "@dimforge/rapier3d-compat";
+import { SkinnedMesh } from "three";
 import { afterEach, beforeAll, expect, it } from "bun:test";
 import { Match, still, type Command } from "../src/royale/match";
 import { CatView } from "../src/royale/cat-view";
@@ -407,3 +408,46 @@ it("skips distant indoor cats on Low but shows nearby threats immediately", () =
   view.update(match.cats, match.region, 3);
   expect(root.visible).toBe(true);
 });
+
+it.each([false, true])(
+  "reduces the cat mesh with distance while preserving its swipe, Low %p",
+  (low) => {
+    const match = round(92, 4);
+    const view = new CatView();
+    view.start(match.cats);
+    const [cat] = match.cats.residents;
+    cat.anger = 1;
+    cat.swipe = swat.apex;
+    const [root] = view.group.children;
+    const [mesh] = root.children;
+    if (!(mesh instanceof SkinnedMesh)) throw new Error("Missing cat skin");
+    const update = (distance: number) => {
+      const camera = { x: cat.x, y: cat.y, z: cat.z + distance };
+      view.update(match.cats, match.region, 0.1, camera, low, 1.9);
+      expect(root.visible).toBe(true);
+      root.updateMatrixWorld(true);
+      return mesh.geometry.index!.count / 3;
+    };
+
+    const close = update(2);
+    const full = mesh.geometry;
+    const pose = mesh.skeleton.bones.map((bone) => bone.matrixWorld.clone());
+    expect(close).toBeGreaterThan(85_000);
+    const medium = update(15);
+    expect(medium).toBeLessThan(close / 2);
+    const far = update(low ? 44 : 150);
+    expect(far).toBeLessThan(medium / 2);
+    expect(far).toBeGreaterThan(1_000);
+    expect(mesh.geometry.attributes.position).toBe(full.attributes.position);
+    expect(
+      mesh.skeleton.bones.every((b, i) => b.matrixWorld.equals(pose[i])),
+    ).toBe(true);
+
+    update(2);
+    expect(mesh.geometry).toBe(full);
+    Reflect.apply(mesh.onBeforeShadow, mesh, []);
+    expect(mesh.geometry.index!.count / 3).toBeLessThan(close / 4);
+    Reflect.apply(mesh.onAfterShadow, mesh, []);
+    expect(mesh.geometry.index!.count / 3).toBe(close);
+  },
+);

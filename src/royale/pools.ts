@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import * as T from "three";
 import { panoramaGLSL } from "./panorama";
 import { waterGLSL } from "./water";
@@ -141,7 +142,7 @@ const glacier = `
 export function makePools(scene: T.Scene, region: number) {
   const disc = new T.PlaneGeometry(2, 2, 40, 40).rotateX(-Math.PI / 2);
   const ice = region === 2;
-  const loader = new T.TextureLoader().setPath(
+  const loader = new SceneTextures().setPath(
     ice ? "/royale/frost/" : "/royale/beach/",
   );
   function tiled(file: string, srgb = true) {

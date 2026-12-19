@@ -1,3 +1,4 @@
+import { SceneTextures } from "../scene-textures";
 import * as THREE from "three";
 import { Batch, point } from "../valley/geometry";
 import { measureBeach } from "./ocean";
@@ -128,7 +129,7 @@ function reef(scene: THREE.Scene, random: Random, radius: number) {
   }
   g.computeVertexNormals();
 
-  const texture = new THREE.TextureLoader().load(
+  const texture = new SceneTextures().load(
     "/royale/beach/coast_land_rocks_01.webp",
   );
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -181,7 +182,7 @@ function raiseCliffs(
 }
 
 function makeCliffs() {
-  const map = new THREE.TextureLoader().load(
+  const map = new SceneTextures().load(
     "/royale/valley/rock_boulder_cracked.webp",
   );
   map.colorSpace = THREE.SRGBColorSpace;

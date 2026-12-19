@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { Vector3, SkinnedMesh } from "three";
+import { Vector3, SkinnedMesh, ShaderLib, WebGLRenderer } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { beforeAll, expect, it, vi } from "bun:test";
-import { loadDogs } from "../src/royale/dog";
+import { loadDogs, type Dog } from "../src/royale/dog";
 
 let createDog: Awaited<ReturnType<typeof loadDogs>>;
 beforeAll(async () => {
@@ -125,12 +125,17 @@ it("varies rival fur strand by strand without changing the hero or neighbouring 
   expect(ga.drawRange.count).toBe(low);
 });
 
+function getSkin(dog: Dog) {
+  const mesh = dog.root.getObjectByName("Shortstack");
+  if (!(mesh instanceof SkinnedMesh)) throw new Error("Missing dog skin");
+  return mesh;
+}
+
 it.each([-1, 0xee3366])(
   "keeps the neckwear choice %i on simplified distant rivals and restores the close model",
   (color) => {
     const dog = createDog(1, color, 0);
-    const mesh = dog.root.getObjectByName("Shortstack");
-    if (!(mesh instanceof SkinnedMesh)) throw new Error("Missing dog skin");
+    const mesh = getSkin(dog);
     const full = mesh.geometry;
     dog.updateCoat(0.06, 0, true);
     const reduced = mesh.geometry;
@@ -149,6 +154,136 @@ it.each([-1, 0xee3366])(
     dog.updateCoat(0.04, 0, true);
     expect(mesh.geometry).toBe(reduced);
     dog.updateCoat(0.04, 0, false);
+    expect(mesh.geometry.index!.count).toBeGreaterThan(reduced.index!.count);
+    expect(mesh.geometry.index!.count).toBeLessThan(full.index!.count / 5);
+    dog.updateCoat(0.6, 0, false);
     expect(mesh.geometry).toBe(full);
   },
 );
+
+function countTriangles(mesh: SkinnedMesh) {
+  const { drawRange, index } = mesh.geometry;
+  return Math.min(drawRange.count, index!.count - drawRange.start) / 3;
+}
+
+it("skips the hidden hero during first-person camera passes and restores the close model", () => {
+  const hero = createDog(0, -1, 0);
+  const mesh = getSkin(hero);
+  hero.setVisibility(0);
+  expect(mesh.visible).toBe(false);
+  expect(mesh.castShadow).toBe(false);
+
+  hero.setVisibility(0.2);
+  expect(mesh.visible).toBe(true);
+  expect(mesh.castShadow).toBe(false);
+  hero.setVisibility(1);
+  expect(mesh.visible).toBe(true);
+  expect(mesh.castShadow).toBe(true);
+});
+
+it.each([0.13, 0.06, 0.02])(
+  "does not stretch isolated seam vertices across the body at projected size %f",
+  (size) => {
+    const rival = createDog(1, 0x221155, 0);
+    rival.updateCoat(size, 0);
+    const { attributes, index } = getSkin(rival).geometry;
+    const vertices = index!.array;
+    const a = new Vector3();
+    const b = new Vector3();
+    let longest = 0;
+    for (let i = 0; i < vertices.length; i++) {
+      const next = i % 3 === 2 ? i - 2 : i + 1;
+      a.fromBufferAttribute(attributes.position, vertices[i]);
+      b.fromBufferAttribute(attributes.position, vertices[next]);
+      longest = Math.max(longest, a.distanceTo(b));
+    }
+    expect(longest).toBeLessThan(0.2);
+  },
+);
+
+it.each([-1, 0xee3366])(
+  "reduces the visible pack progressively without toggling at each small camera shake, scarf %i",
+  (color) => {
+    const rival = createDog(1, color, 3);
+    const mesh = getSkin(rival);
+    rival.updateCoat(0.7, 0);
+    const close = countTriangles(mesh);
+    expect(close).toBeGreaterThan(200_000);
+
+    rival.updateCoat(0.12, 0);
+    const medium = countTriangles(mesh);
+    expect(medium).toBeLessThan(50_000);
+    rival.updateCoat(0.06, 0);
+    const far = countTriangles(mesh);
+    expect(far).toBeLessThan(25_000);
+    expect(far).toBeLessThan(medium);
+
+    rival.updateCoat(0.02, 0);
+    const tiny = countTriangles(mesh);
+    expect(tiny).toBeLessThan(9_000);
+    expect(tiny).toBeLessThan(far);
+    for (let i = 0; i < 80; i++) {
+      const size = 0.02 + i / 1000;
+      rival.updateCoat(size, 0);
+      if (countTriangles(mesh) === tiny) continue;
+
+      rival.updateCoat(size - 0.0015, 0);
+      expect(countTriangles(mesh)).toBe(far);
+      break;
+    }
+    expect(countTriangles(mesh)).toBe(far);
+    rival.updateCoat(0.7, 0);
+    expect(countTriangles(mesh)).toBe(close);
+  },
+);
+
+it.each([0, 1])(
+  "uses the skinned silhouette for the shadow of dog %i and restores its visible groom",
+  (seat) => {
+    const dog = createDog(seat, seat ? -1 : 0xaa00ff, 1);
+    const mesh = getSkin(dog);
+    for (const size of [0.8, 0.37, 0.12, 0.02]) {
+      dog.updateCoat(size, 0);
+      const { index, attributes, drawRange } = mesh.geometry;
+      const range = { ...drawRange };
+      const visible = countTriangles(mesh);
+
+      Reflect.apply(mesh.onBeforeShadow, mesh, []);
+      expect(countTriangles(mesh)).toBeGreaterThan(5_000);
+      expect(countTriangles(mesh)).toBeLessThan(25_000);
+      expect(countTriangles(mesh)).toBeLessThanOrEqual(visible);
+      expect(mesh.geometry.attributes.skinWeight).toBe(attributes.skinWeight);
+      Reflect.apply(mesh.onAfterShadow, mesh, []);
+
+      expect(mesh.geometry.index).toBe(index);
+      expect(mesh.geometry.drawRange).toEqual(range);
+    }
+  },
+);
+
+function getCoatUniforms(dog: Dog) {
+  const { material } = getSkin(dog);
+  if (Array.isArray(material)) throw new Error("Expected one coat material");
+  const shader = {
+    ...ShaderLib.standard,
+    uniforms: { ...ShaderLib.standard.uniforms },
+  };
+  material.onBeforeCompile(shader, Object.create(WebGLRenderer.prototype));
+  return shader.uniforms;
+}
+
+it("fades subpixel fur before dropping detail samples while sharing one texture with the hero", () => {
+  const hero = getCoatUniforms(createDog(0, 0x221155, 0));
+  const rival = createDog(1, -1, 1);
+  const coat = getCoatUniforms(rival);
+  expect(coat.fibers.value).toBe(hero.fibers.value);
+
+  rival.updateCoat(0.02, 0);
+  expect(coat.fiberDetail.value).toBe(0);
+  rival.updateCoat(0.13, 0);
+  expect(coat.fiberDetail.value).toBeGreaterThan(0);
+  expect(coat.fiberDetail.value).toBeLessThan(1);
+  rival.updateCoat(0.35, 0);
+  expect(coat.fiberDetail.value).toBe(1);
+  expect(hero.fiberDetail.value).toBe(1);
+});

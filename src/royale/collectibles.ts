@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { elevationAt } from "./ground";
@@ -116,7 +117,7 @@ export function biscuit() {
 }
 
 function treats() {
-  const grain = new T.TextureLoader().load("/royale/beach/grain.webp");
+  const grain = new SceneTextures().load("/royale/beach/grain.webp");
   grain.wrapS = grain.wrapT = T.RepeatWrapping;
   grain.repeat.set(2.4, 2.4);
   return new T.InstancedMesh(

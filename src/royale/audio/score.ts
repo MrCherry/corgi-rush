@@ -1,10 +1,5 @@
 export type Scene =
-  | "lobby"
-  | "countdown"
-  | "battle"
-  | "dance"
-  | "end"
-  | "pause";
+  "lobby" | "countdown" | "battle" | "dance" | "end" | "pause";
 type Song = "lobby" | "flight" | "battle" | "chase" | "dance";
 
 // Compensate for the measured loudness of the different stereo masters.
@@ -30,8 +25,12 @@ export function channel(ctx: AudioContext, target: AudioNode, level: number) {
   return node;
 }
 
-export async function decode(ctx: AudioContext, file: string) {
-  const response = await fetch("/royale/audio/" + file);
+export async function decode(
+  ctx: AudioContext,
+  file: string,
+  signal?: AbortSignal,
+) {
+  const response = await fetch("/royale/audio/" + file, { signal });
   if (!response.ok) throw new Error("Missing audio " + file);
   return ctx.decodeAudioData(await response.arrayBuffer());
 }
@@ -55,7 +54,8 @@ function prepare(song: Song, buffer: AudioBuffer) {
 }
 
 export class Score {
-  private loaded = new Map<Song, Promise<AudioBuffer>>();
+  private loaded = new Map<Song, AudioBuffer>();
+  private pending?: AbortController;
   private target?: Song;
   private active?: {
     id: Song;
@@ -73,17 +73,22 @@ export class Score {
     private bus: GainNode,
   ) {}
 
-  private buffer(id: Song) {
-    let promise = this.loaded.get(id);
-    if (!promise) {
-      promise = decode(this.ctx, id + ".mp3").then((b) => prepare(id, b));
-      this.loaded.set(id, promise);
-      promise.catch((error) => {
-        if (this.loaded.get(id) === promise) this.loaded.delete(id);
-        console.warn("Corgi Rush music", error);
-      });
+  private async loadTrack(id: Song) {
+    const cached = this.loaded.get(id);
+    if (cached) return cached;
+
+    const controller = new AbortController();
+    this.pending = controller;
+    try {
+      const track = await decode(this.ctx, id + ".mp3", controller.signal);
+      if (controller.signal.aborted) return;
+      this.loaded.set(id, prepare(id, track));
+      return track;
+    } catch (error) {
+      if (!controller.signal.aborted) console.warn("Corgi Rush music", error);
+    } finally {
+      if (this.pending === controller) this.pending = undefined;
     }
-    return promise;
   }
 
   round() {
@@ -99,76 +104,73 @@ export class Score {
   }
 
   set(scene: Scene) {
-    const id =
-      scene === "countdown"
-        ? "flight"
-        : scene === "battle"
-          ? this.late
-            ? "chase"
-            : "battle"
-          : scene === "lobby" || scene === "dance"
-            ? scene
-            : undefined;
+    const id = this.selectSong(scene);
+    if (scene === "end") this.loaded.clear();
     if (this.target === id) return;
-    const now = this.ctx.currentTime;
+
+    this.pending?.abort();
     this.target = id;
-    this.requestedAt = now;
-    if (this.active) {
-      const current = this.active;
-      const rate = current.source.playbackRate.value;
-      const span = current.source.loopEnd - current.source.loopStart;
-      this.position.set(
-        current.id,
-        current.id === "dance" && scene !== "pause"
-          ? 8 * danceRate * (++this.phrase % 4)
-          : ((now - current.start) * rate) % span,
-      );
-      const fadeTime =
-        scene === "pause"
-          ? 0.012
-          : id === "dance" || current.id === "dance"
-            ? 0.057
-            : 0.32;
-      ease(current.fade, 0, fadeTime);
-      current.source.stop(now + fadeTime * 7);
-      this.active = undefined;
-    }
-    if (!id) {
-      if (scene === "end") this.loaded.clear();
-      return;
-    }
-    // Hold only the current long cue and the short dance break. A dance or
-    // pause resumes the interrupted performance in place.
+    this.requestedAt = this.ctx.currentTime;
+    this.fadeTrack(scene);
+    if (!id) return;
+
     if (id !== "dance") {
       for (const key of this.loaded.keys())
         if (key !== id && key !== "dance") this.loaded.delete(key);
     }
-    const play = this.buffer(id);
-    if (id === "lobby" || id === "flight") void this.buffer("dance");
-    void play.then(
-      (buffer) => {
-        if (this.target !== id || this.active) return;
-        const dance = id === "dance";
-        const rate = dance ? danceRate : 1;
-        const source = this.ctx.createBufferSource();
-        const fade = channel(this.ctx, this.bus, 0);
-        source.buffer = buffer;
-        source.loop = true;
-        source.loopStart = dance ? danceStart : 0;
-        source.loopEnd = dance ? danceStart + 32 * rate : buffer.duration;
-        source.playbackRate.value = rate;
-        source.connect(fade);
-        const at = this.ctx.currentTime;
-        const from = this.position.get(id) ?? 0;
-        const offset =
-          (from + (at - this.requestedAt) * rate) %
-          (source.loopEnd - source.loopStart);
-        source.start(at, source.loopStart + offset);
+    void this.startTrack(id);
+  }
 
-        ease(fade, trim[id], dance ? 0.009 : id === "flight" ? 0.16 : 0.41);
-        this.active = { id, source, fade, start: at - offset / rate };
-      },
-      () => {},
+  private selectSong(scene: Scene): Song | undefined {
+    if (scene === "countdown") return "flight";
+    if (scene === "battle") return this.late ? "chase" : "battle";
+    if (scene === "lobby" || scene === "dance") return scene;
+  }
+
+  private fadeTrack(scene: Scene) {
+    const current = this.active;
+    if (!current) return;
+
+    const now = this.ctx.currentTime;
+    const rate = current.source.playbackRate.value;
+    const span = current.source.loopEnd - current.source.loopStart;
+    const nextPhrase = current.id === "dance" && scene !== "pause";
+    this.position.set(
+      current.id,
+      nextPhrase
+        ? 8 * danceRate * (++this.phrase % 4)
+        : ((now - current.start) * rate) % span,
     );
+
+    const dance = scene === "dance" || current.id === "dance";
+    const fadeTime = scene === "pause" ? 0.012 : dance ? 0.057 : 0.32;
+    ease(current.fade, 0, fadeTime);
+    current.source.stop(now + fadeTime * 7);
+    this.active = undefined;
+  }
+
+  private async startTrack(id: Song) {
+    const buffer = await this.loadTrack(id);
+    if (!buffer || this.target !== id || this.active) return;
+
+    const dance = id === "dance";
+    const rate = dance ? danceRate : 1;
+    const source = this.ctx.createBufferSource();
+    const fade = channel(this.ctx, this.bus, 0);
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = dance ? danceStart : 0;
+    source.loopEnd = dance ? danceStart + 32 * rate : buffer.duration;
+    source.playbackRate.value = rate;
+    source.connect(fade);
+
+    const at = this.ctx.currentTime;
+    const from = this.position.get(id) ?? 0;
+    const offset =
+      (from + (at - this.requestedAt) * rate) %
+      (source.loopEnd - source.loopStart);
+    source.start(at, source.loopStart + offset);
+    ease(fade, trim[id], dance ? 0.009 : id === "flight" ? 0.16 : 0.41);
+    this.active = { id, source, fade, start: at - offset / rate };
   }
 }

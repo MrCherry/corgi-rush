@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import * as T from "three";
 import { elevationAt, incline } from "./ground";
 import { elevationGLSL, groundMap } from "./height-map";
@@ -196,7 +197,7 @@ const charcoal = 0x262b2c,
 let finish: T.MeshStandardMaterial | undefined;
 function surfaces() {
   if (finish) return finish;
-  const loader = new T.TextureLoader().setPath("/royale/toys/");
+  const loader = new SceneTextures().setPath("/royale/toys/");
   function grain(file: string) {
     const map = loader.load(file + ".webp");
     map.wrapS = map.wrapT = T.RepeatWrapping;

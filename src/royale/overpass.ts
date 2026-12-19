@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -672,7 +673,7 @@ function structure(region: number) {
 let scans: T.Texture[] | undefined;
 function deckMaterial(region: number) {
   if (!scans) {
-    const loader = new T.TextureLoader().setPath("/royale/toys/");
+    const loader = new SceneTextures().setPath("/royale/toys/");
     scans = ["rough_wood", "sandstone_cracks", "rough_linen"].map((name) => {
       const t = loader.load(name + ".webp");
       t.wrapS = t.wrapT = T.RepeatWrapping;

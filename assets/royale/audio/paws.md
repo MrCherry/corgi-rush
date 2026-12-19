@@ -1,6 +1,6 @@
 # Paw contacts and movement
 
-[The movement bank](../../../public/royale/audio/paws.flac) contains 73 clips in one 48 kHz mono FLAC file. The game uses local audio only. The source dogs include a Belgian Malinois and a small dog walking through leaves. None of the recordings identifies the dog as a Pembroke.
+[The movement bank](../../../public/royale/audio/paws/) contains 73 clips in 48 kHz mono FLAC files grouped by surface and movement. The game uses local audio only. The source dogs include a Belgian Malinois and a small dog walking through leaves. None of the recordings identifies the dog as a Pembroke.
 
 ## In play
 
@@ -27,4 +27,4 @@ These edits use [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) re
 
 ## Rebuild
 
-Run `python3 scripts/royale/audio/paws.py` from the project root after installing the [audio dependencies](README.md#rebuilding) and Bun 1.5. An optional first argument specifies an external download cache. The [builder](../../../scripts/royale/audio/paws.py) checks SHA-256 digests of the public high-quality Vorbis previews and the two OpenGameArt archives. It resamples, filters, fades, mixes and levels the cuts, then writes a 24-bit FLAC and formats the [cue sheet](../../../src/royale/audio/paws.ts) with `bun fmt`. A 32 ms gap separates adjacent cuts. The output format preserves the edited mix without another lossy encode.
+Run `python3 scripts/royale/audio/paws.py` from the project root after installing the [audio dependencies](README.md#rebuilding) and Bun 1.5. An optional first argument specifies an external download cache. Then run `bun scripts/split-audio.ts` to prepare the files for the game. The [builder](../../../scripts/royale/audio/paws.py) checks SHA-256 digests of the public high-quality Vorbis previews and the two OpenGameArt archives. It resamples, filters, fades, mixes and levels the cuts, then writes a 24-bit FLAC and formats the [cue sheet](../../../src/royale/audio/paws.ts) with `bun fmt`. A 32 ms gap separates adjacent cuts. The output format preserves the edited mix without another lossy encode.

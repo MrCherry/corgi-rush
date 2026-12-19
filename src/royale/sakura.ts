@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import { lightStreets, plantShallows } from "./sakura/festival";
 import { buildBanks } from "./sakura/banks";
 import * as T from "three";
@@ -306,14 +307,14 @@ export function makeSakura(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
 
-  const loader = new T.TextureLoader();
+  const loader = new SceneTextures();
   const { sky, follow } = sunset(scene, loader, radius);
   shrine(scene, radius);
   buildPagoda(scene, radius);
   lightStreets(scene);
 
   const rand = makeRandom();
-  const forest = new T.TextureLoader().setPath("/royale/valley/");
+  const forest = new SceneTextures().setPath("/royale/valley/");
   const botanic = forest.load("botanic.webp");
   botanic.colorSpace = T.SRGBColorSpace;
   botanic.anisotropy = 4;

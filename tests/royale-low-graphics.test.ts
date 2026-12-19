@@ -50,6 +50,7 @@ function prepareView(floatTargets = true) {
   }
   return {
     renderer,
+    graphics,
     select,
     draw,
     loadProbe,
@@ -163,3 +164,20 @@ it("keeps the lake visible without a mirror camera on Low and restores reflectio
   expect(surface.visible).toBe(true);
   expect(freed).toHaveBeenCalledOnce();
 });
+
+it.each([0, 1])(
+  "prepares lighting during countdown without switching the menu renderer at quality %i",
+  async (quality) => {
+    const { renderer, loadProbe, graphics } = prepareView();
+    graphics.resize(quality, 1920, 1080, 2);
+    const scene = new T.Scene();
+    const room = { scene, region: 4 };
+    renderer.shadowMap.enabled = false;
+    await graphics.prepareLighting(room);
+    expect(renderer.shadowMap.enabled).toBe(false);
+    await graphics.configure(room, []);
+    expect(loadProbe).toHaveBeenCalledTimes(quality);
+    if (quality)
+      expect(loadProbe).toHaveBeenCalledWith("/royale/lighting/sakura.hdr");
+  },
+);

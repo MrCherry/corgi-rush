@@ -4,6 +4,22 @@ import { makeCat } from "../src/royale/cat-model";
 import { swat } from "../src/royale/cat-swat";
 
 describe("house cat animation", () => {
+  it("fits each rigged cat vertex in 50 bytes without changing the fur and joint identifiers", () => {
+    const mesh = makeCat(0).root.children[0];
+    if (!(mesh instanceof SkinnedMesh)) throw new Error("Missing cat skin");
+    const attributes = mesh.geometry.attributes;
+    const bytes = Object.values(attributes).reduce(
+      (total, attribute) => total + attribute.array.byteLength,
+      0,
+    );
+    expect(bytes / attributes.position.count).toBeLessThanOrEqual(50);
+    expect(new Set(attributes.feature.array).size).toBe(8);
+    expect(new Set(attributes.region.array).size).toBe(6);
+    expect(new Set(attributes.skinIndex.array).size).toBe(
+      mesh.skeleton.bones.length,
+    );
+  });
+
   it("shares the coat geometry but poses each cat independently", () => {
     const a = makeCat(0),
       b = makeCat(1);

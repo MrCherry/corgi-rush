@@ -77,9 +77,18 @@ function openPage(search = "", saved = "Scout") {
   const connect = vi.fn((_: Profile, _callbacks: Callbacks) => ({ ...link }));
 
   const launch = vi.fn();
-  const lobby = openLobby(profile, connect, launch, vi.fn());
+  const prepare = vi.fn();
+  const lobby = openLobby(
+    profile,
+    connect,
+    launch,
+    vi.fn(),
+    undefined,
+    prepare,
+  );
   return {
     ...page,
+    prepare,
     link,
     connect,
     launch,
@@ -349,4 +358,17 @@ it("keeps an invitation through failed handshakes and attempts to join only once
   connect.mock.calls[3][1].rooms([room]);
   expect(link.join).toHaveBeenCalledExactlyOnceWith(room.id);
   lobby.close();
+});
+
+it("prepares only the joined arena during the countdown, once across roster changes", () => {
+  const { callbacks, prepare, lobby } = openPage();
+  cleanup.push(lobby.close);
+  callbacks.rooms([room, { ...room, id: "def", region: 2 }]);
+  callbacks.room(room, 0);
+  expect(prepare).not.toHaveBeenCalled();
+
+  const startsAt = Date.now() + 10000;
+  callbacks.room({ ...room, startsAt }, 0);
+  callbacks.room({ ...room, startsAt, players: [profile, profile] }, 0);
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(room.region);
 });

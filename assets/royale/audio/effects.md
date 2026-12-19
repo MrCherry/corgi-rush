@@ -1,6 +1,6 @@
 # Corgi Rush sound effects
 
-[effects.flac](../../../public/royale/audio/effects.flac) contains 35 mono effects, stored as lossless 24-bit audio at 48 kHz. The [cue sheet](../../../src/royale/audio/clips.ts) gives each start time and duration in seconds. There are 32 ms of silence between cues. The wind loop ends before this padding. Commentary, dog vocalizations and background music have separate files.
+[The effects library](../../../public/royale/audio/effects/) contains 35 mono effects, stored as lossless 24-bit audio at 48 kHz. The [cue sheet](../../../src/royale/audio/clips.ts) gives each start time and duration in seconds. The master has 32 ms of silence between cues. The game downloads each cue separately. The wind loop ends before this padding. Commentary, dog vocalizations and background music have separate files.
 
 ## Source recordings
 
@@ -30,10 +30,11 @@ The renderer applies a soft peak limiter at 4× oversampling and triangular dith
 
 ## Rebuild
 
-Run the following command at the repository root with `uv`, `curl` and `bsdtar` available. A writable cache directory may be supplied as the last argument to reuse the two source archives.
+Run the following command at the repository root with `uv`, `curl`, `bsdtar`, FFmpeg and Bun available. A writable cache directory may be supplied as the last argument to reuse the two source archives.
 
 ```sh
 uv run --no-project --python 3.12 --with numpy==2.5.5 --with scipy==1.18.1 --with soundfile==0.14.0 python -B scripts/royale/audio/clips.py
+bun scripts/split-audio.ts
 ```
 
-The command regenerates both the FLAC and TypeScript cue sheet and prints duration, active RMS, full RMS and estimated true peak for each effect.
+The first command regenerates both the FLAC and TypeScript cue sheet and prints duration, active RMS, full RMS and estimated true peak for each effect.

@@ -1,3 +1,4 @@
+import { SceneTextures } from "./scene-textures";
 import { footpaths } from "./valley/paths";
 import { groves } from "./groves";
 import { growForest } from "./frost/forest";
@@ -301,9 +302,9 @@ export function makeFrost(
     new T.HemisphereLight(0xabceff, 0xd4e1ff, 1.21),
   );
 
-  const loader = new T.TextureLoader().setPath("/royale/frost/");
+  const loader = new SceneTextures().setPath("/royale/frost/");
   const weather = bakeWinterLight(radius);
-  const valley = new T.TextureLoader().setPath("/royale/valley/");
+  const valley = new SceneTextures().setPath("/royale/valley/");
   const sky = winterSky(scene, loader, valley, random, weather, radius);
   const clock = sky.polarTime;
   const ground = addSnowfield(scene, radius, loader, sky, weather);

@@ -327,6 +327,7 @@ export function grass(
       taper*=1.-smoothstep(.06,.68,groundCover.r);
       vec2 surface=${heights ? "texture2D(heightField,p/" + (2 * edge + 3) + ".+.5).rg" : "vec2(elevationAt(" + region + ",p),.5)"};
       float soil=surface.x;
+      ${region === 1 ? "taper*=smoothstep(.2,.72,surface.y);" : ""}
       taper*=1.-smoothstep(8.,16.,cameraPosition.y-soil);
       // Keep ground-level orbits clear of blades crossing the near plane.
       taper*=smoothstep(.42,1.12,distance(cameraPosition,vec3(p.x,soil+.19,p.y)));
@@ -363,14 +364,16 @@ export function grass(
 // Beyond the individually bending blades a second, wider skirt carries the
 // heads of taller grasses and wildflowers. Both read the same growth field.
 // One draw for the whole ring, with continuous fade before wrapping a clump.
-function sedges(
+export function sedges(
   random: Random,
   atlas: THREE.Texture,
   heights: THREE.DataTexture,
   breeze: { value: number },
   player: { value: THREE.Vector2 },
+  region = 0,
 ) {
-  const paths = footpaths(0);
+  const paths = footpaths(region);
+  const edge = regions[region].size;
   const g = new THREE.InstancedBufferGeometry();
   const vertices: number[] = [],
     normals: number[] = [],
@@ -436,6 +439,7 @@ function sedges(
     vertexColors: true,
     side: THREE.DoubleSide,
   });
+  material.customProgramCacheKey = () => "sedges" + region;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.breeze = breeze;
     shader.uniforms.heightField = { value: heights };
@@ -453,11 +457,12 @@ function sedges(
         "#include <begin_vertex>",
         `
       vec2 p=seed.xy+80.*floor((cameraPosition.xz-seed.xy+40.)/80.);
-      vec2 soil=texture2D(heightField,p/${2 * meadowRadius + 3}.+.5).rg;
+      vec2 soil=texture2D(heightField,p/${2 * edge + 3}.+.5).rg;
       vec3 mask=texture2D(trails,p/${paths.span}.+.5).rgb;
       float d=distance(cameraPosition,vec3(p.x,soil.x,p.y));
       float taper=(1.-smoothstep(27.,39.8,d))*(1.-smoothstep(.06,.41,mask.r+.74*mask.g));
-      taper*=1.-smoothstep(${meadowRadius}.,${meadowRadius + 2}.,length(p));
+      taper*=1.-smoothstep(${edge}.,${edge + 2}.,length(p));
+      ${region === 1 ? "taper*=smoothstep(.22,.74,soil.y);" : ""}
       float meadow=smoothstep(.15,.83,soil.y);
       float tall=taper*(.27+meadow);
       float h=plant.x*tall;

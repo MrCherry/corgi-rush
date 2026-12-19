@@ -57,6 +57,14 @@ const air = `
   uniform sampler2D beachSky, cumulus;
   uniform vec3 sun;
   uniform float time;
+  vec3 openWater(vec3 ray) {
+    float altitude=smoothstep(14.,74.,cameraPosition.y);
+    float haze=1.-smoothstep(.0,.32,-ray.y);
+    float glare=pow(max(0.,dot(normalize(ray.xz),normalize(sun.xz))),9.);
+    vec3 surface=mix(vec3(.019,.142,.239),vec3(.18,.402,.57),altitude*haze);
+    surface+=vec3(.11,.12,.13)*glare*(.28+altitude*.72);
+    return mix(surface,vec3(.45,.65,.79),altitude*.74*(1.-smoothstep(.0,.082,-ray.y)));
+  }
   vec3 horizon(vec3 d, float blur){
     float angle=atan(d.x,-d.z)*.15915494;
     float altitude=atan(max(0.,d.y),length(d.xz))*.63661977;
@@ -72,6 +80,15 @@ const air = `
     return color;
   }
 `;
+
+export function measureBeach(x: number, z: number) {
+  const angle = Math.atan2(x, -z);
+  const cove =
+    0.58 * Math.sin(angle * 7 - 1.83 + Math.sin(angle * 3)) +
+    0.32 * Math.cos(angle * 15 + Math.sin(angle * 5)) +
+    0.1 * Math.sin(angle * 41);
+  return 6.8 + 16 * THREE.MathUtils.smoothstep(cove, -0.5, 0.84);
+}
 
 export function seaAndSky(
   scene: THREE.Scene,
@@ -93,6 +110,7 @@ export function seaAndSky(
     beachSky: { value: read("mondello") },
     cumulus: { value: read("sky") },
   };
+
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(1, 32, 16),
     new THREE.ShaderMaterial({
@@ -113,7 +131,7 @@ export function seaAndSky(
       void main(){
         vec3 d=normalize(ray);
         vec3 color=horizon(d,0.);
-        color=mix(vec3(.026,.159,.246),color,smoothstep(-.016,.002,d.y));
+        color=mix(openWater(d),color,smoothstep(-.013,.002,d.y));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,
@@ -122,12 +140,15 @@ export function seaAndSky(
   dome.frustumCulled = false;
   dome.renderOrder = 99;
   scene.add(dome);
+
   const extent = radius + 4,
     far = 680;
-  const geo = new THREE.RingGeometry(extent, far, 296, 96).rotateX(
+  const geo = new THREE.RingGeometry(extent, far, 448, 70).rotateX(
     -Math.PI / 2,
   );
   const pos = geo.getAttribute("position");
+  const margins = new THREE.BufferAttribute(new Float32Array(pos.count), 1);
+  geo.setAttribute("margin", margins);
   // Put most vertices close to the wave break where motion is visible.
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
@@ -135,23 +156,27 @@ export function seaAndSky(
       r = Math.hypot(x, z);
     const t = (r - extent) / (far - extent);
     const k = (extent + (far - extent) * t * (0.037 + 0.963 * t * t * t)) / r;
+    margins.setX(i, radius + measureBeach(x, z));
     pos.setXYZ(i, x * k, 0, z * k);
   }
+
   const ocean = new THREE.Mesh(
     geo,
     new THREE.ShaderMaterial({
       uniforms: {
         ...atmosphere,
         ripples: { value: ripples() },
-        shore: { value: radius + 5 },
         boats: { value: boats },
       },
       vertexShader: `
-      uniform float time,shore;
+      uniform float time;
+      attribute float margin;
+      varying float shore;
       varying vec3 world;
       varying vec2 gradient;
       void main(){
         world=position;
+        shore=margin;
         vec2 p=world.xz;
         float r=length(p)-shore;
         float a=r*1.56+time*2.35+sin(p.x*.44)+.28*cos(p.y*.82);
@@ -167,7 +192,7 @@ export function seaAndSky(
         `
       varying vec3 world;
       varying vec2 gradient;
-      uniform float shore;
+      varying float shore;
       uniform sampler2D ripples;
       uniform vec3 boats[4];
       void main(){
@@ -201,7 +226,8 @@ export function seaAndSky(
         // Beer-Lambert absorption leaves bright sand visible in the shallows.
         vec3 bottomTint=vec3(.83,.78,.54)*(1.+a.z*.22+b.z*.16);
         vec3 transmission=exp(-vec3(1.62,.36,.25)*(depth+.16)/max(.55,ndv));
-        vec3 scattering=mix(vec3(.002,.49,.5),vec3(.003,.084,.162),smoothstep(.2,5.3,depth));
+        float reef=.5+.24*sin(.041*p.x+.063*p.y+sin(.127*p.x))+.23*cos(.097*p.y-.043*p.x);
+        vec3 scattering=mix(vec3(.002,.56,.52),vec3(.003,.084,.162),smoothstep(.2,5.3+reef*3.,depth));
         vec3 sea=mix(scattering,bottomTint,transmission);
         float caustic=pow(max(0.,1.-abs(a.z+b.z*.58+c.z*.35)*7.),4.);
         sea+=vec3(.19,.27,.25)*caustic*exp(-depth);
@@ -216,8 +242,11 @@ export function seaAndSky(
         sea=mix(sea,vec3(.88,.965,1.02),bubbles);
         // Curving shelves of shallow turquoise water read from altitude.
         float lagoon=sin(p.x*.109+sin(p.y*.171))*cos(p.y*.092-p.x*.035)+.46*sin(p.y*.28+.124*p.x);
-        sea+=vec3(.008,.113,.1)*smoothstep(.42,1.21,lagoon)*smoothstep(21.,52.,cameraPosition.y)*(1.-smoothstep(23.,108.,r));
-        sea=mix(sea,vec3(.026,.159,.246),smoothstep(66.,305.,r));
+        float shelf=smoothstep(.15,.83,reef+lagoon*.29)*(1.-smoothstep(32.,118.,r));
+        sea+=vec3(.008,.185,.126)*shelf*smoothstep(2.,14.,r);
+        float haze=smoothstep(108.,405.,length(cameraPosition-world));
+        sea=mix(sea,vec3(.097,.268,.377),.69*haze);
+        sea=mix(sea,openWater(-eye),smoothstep(386.,512.,length(cameraPosition-world)));
         gl_FragColor=vec4(sea,1.);
         #include <colorspace_fragment>
       }`,

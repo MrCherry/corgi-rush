@@ -2,6 +2,7 @@ import { footpaths } from "../valley/paths";
 import { cabanas } from "./cabanas";
 import * as THREE from "three";
 import { elevationAt } from "../ground";
+import type { Tree } from "../groves";
 import { Batch, point, TAU } from "../valley/geometry";
 import { makeHorizon } from "./horizon";
 
@@ -10,121 +11,6 @@ const V = THREE.Vector3;
 const white = 0xfff8df;
 const trim = 0xe6b880;
 const colors = [0xd04c36, 0xe7ab3d, 0x188699, 0xd98883, 0x356490];
-
-function palm(wood: Batch, leaves: Batch, direction: number, random: Random) {
-  const height = 5.8 + random() * 3.2;
-  const lean = direction * (0.55 + random() * 0.54 + random() * 1.94);
-  const center = (t: number) =>
-    new V(lean * t * (1.82 - t), height * t - 0.09, 0.52 * t * t);
-  const trunk = new THREE.Color(0xd4b491);
-  const rings = 23;
-  for (let n = 0; n < rings; n++) {
-    const t = n / rings,
-      next = (n + 1) / rings;
-    const radius = 0.128 + 0.21 * Math.exp(-t * 7) + 0.031 * Math.sin(t * 7);
-    const p = center(t),
-      q = center(next);
-    wood.beam(
-      p,
-      q,
-      radius,
-      trunk
-        .clone()
-        .multiplyScalar(0.71 + random() * 0.45)
-        .getHex(),
-    );
-    wood.beam(p, p.clone().lerp(q, 0.14), radius * 1.04, 0x76513a);
-  }
-  const head = center(1);
-  for (let i = 0; i < 6; i++)
-    wood.ball(
-      head.clone().add(point(i * 1.25, 0.27, -0.32 + random() * 0.35)),
-      0.29 + random() * 0.12,
-      i % 3 ? 0xac932c : 0x879528,
-    );
-
-  // Each frond is a bowed central spine with tapered leaflets on either side.
-  for (let i = 0; i < 12; i++) {
-    const a = 2.4 * i + random() * 0.26;
-    const h = i / 11,
-      extension = 2.85 + 0.9 * random() - h * 0.45;
-    const rise = 1.5 + 2.9 * h,
-      fall = 4.3 - 1.6 * h;
-    const spine = (t: number) =>
-      head.clone().add(point(a, extension * t, rise * t - fall * t * t));
-    const color = new THREE.Color().lerpColors(
-      new THREE.Color(0x25591b),
-      new THREE.Color(0x8dae33),
-      h,
-    );
-    const leavesPerSide = 17;
-    for (let n = 0; n < leavesPerSide; n++) {
-      const t = n / leavesPerSide,
-        next = (n + 1) / leavesPerSide;
-      const p = spine(t),
-        q = spine(next);
-      const rib = point(a + Math.PI * 0.5, 0.033 - 0.019 * t);
-      leaves.face(0xadc347, p, q, q.clone().add(rib), p.clone().add(rib));
-      for (const s of [-1, 1]) {
-        const length =
-          (0.24 + Math.sin(Math.PI * t) * 0.46) * (0.8 + random() * 0.36);
-        const side = point(
-          a + s * 1.13,
-          length,
-          -length * (0.38 + random() * 0.53),
-        );
-        const reach = point(a, 0.27 + t * 0.32, 0.05);
-        const tip = p.clone().add(side).add(reach);
-        const edge = q
-          .clone()
-          .addScaledVector(side, 0.93)
-          .addScaledVector(reach, 0.83);
-        const tint = color
-          .clone()
-          .multiplyScalar(0.67 + 0.34 * t + random() * 0.5);
-        const mid = p.clone().lerp(tip, 0.57);
-        const heel = q.clone().lerp(edge, 0.57);
-        mid.y += 0.045;
-        heel.y += 0.032;
-        leaves.face(tint, p, q, heel, mid);
-        leaves.face(
-          tint.multiplyScalar(0.94),
-          mid,
-          heel,
-          edge.lerp(tip, 0.64),
-          tip,
-        );
-      }
-    }
-  }
-}
-
-function shrub(batch: Batch, random: Random) {
-  for (let i = 0; i < 24; i++) {
-    const angle = i * 2.39;
-    const length = 0.32 + random() * 0.86;
-    const middle = point(angle, length * 0.48, 0.6 + random() * 0.35);
-    const side = point(angle + 1.57, 0.14, 0.08);
-    const a = middle.clone().add(side),
-      b = middle.clone().sub(side);
-    const tip = point(angle, length, 0.45 + random() * 0.69);
-    batch.face(i % 3 ? 0x4c8f2f : 0x85b232, new V(), a, tip, b);
-  }
-  for (let i = 0; i < 5; i++) {
-    const bloom = point(random() * TAU, 0.6, 0.79 + random() * 0.26);
-    for (let j = 0; j < 5; j++) {
-      const direction = (TAU * j) / 5;
-      batch.face(
-        i % 2 ? 0xff5842 : 0xffae23,
-        bloom,
-        bloom.clone().add(point(direction - 0.56, 0.1, 0.036)),
-        bloom.clone().add(point(direction, 0.149, 0.084)),
-        bloom.clone().add(point(direction + 0.56, 0.1, 0.036)),
-      );
-    }
-    batch.ball(bloom.clone().add(new V(0, 0.077, 0)), 0.07, 0xffdf42);
-  }
-}
 
 function umbrella(batch: Batch, color: number) {
   batch.beam(new V(0, -0.08, 0), new V(0, 3.32, 0), 0.064, 0xecc78d);
@@ -206,47 +92,45 @@ function star(batch: Batch, random: Random) {
   }
 }
 
-export function makeResort(
-  scene: THREE.Scene,
-  radius: number,
-  random: Random,
-  boats: THREE.Vector3[],
-) {
-  const wood = new Batch(),
-    leaves = new Batch(),
-    furniture = new Batch(),
-    sand = new Batch();
-  const groves = 18;
-  const step = TAU / groves;
-  for (let i = 0; i < groves; i++) {
-    const angle = (i - 0.5) * step + (random() - 0.5) * 0.094;
-    for (let j = 0; j < (i % 3 === 0 ? 1 : 2); j++) {
-      const origin = point(angle + 0.051 * j, radius + 4.38 + random() * 0.76);
-      const scale = j ? 0.79 : 1;
-      wood.at(origin, -angle, scale);
-      leaves.at(origin, -angle, scale);
-      palm(wood, leaves, j ? 1 : -1, random);
-      leaves.at(origin, -angle, 0.83 + random() * 0.33);
-      shrub(leaves, random);
+function arrangeLoungers(furniture: Batch, radius: number, random: Random) {
+  const palms: Tree[] = [];
+  const beaches = [-0.06, 0.53, 1, 1.57, 2.52, 3.21, 3.81, 4.59, 4.93, 5.62];
+  for (const [i, center] of beaches.entries()) {
+    for (let j = 0; j < 4; j++) {
+      const angle = center + (j % 2 ? 1 : -1) * (0.059 + (j >> 1) * 0.025);
+      const p = point(angle, radius + 2.17 + random() * 1.25);
+      palms.push({
+        kind: "pine",
+        x: p.x,
+        z: p.z,
+        r: 0.21 + random() * 0.13,
+        height: 5.8 + random() * 3.26,
+      });
     }
-    if (i === 2 || i === 5 || i === 7) continue;
-    const placement = angle + (i % 2 ? 0.178 : -0.112);
-    const color = colors[i % colors.length];
-    const anchor = point(placement, radius + 5.25);
-    furniture.at(anchor, -placement);
-    umbrella(furniture, color);
-    chair(furniture, -0.91, color);
-    chair(furniture, 0.91, color);
-    const towel = 0x2fbebc;
-    furniture.box(-2, 0.008, 0.69, 0.89, 0.013, 1.8, towel);
-    for (const z of [-0.08, 0.04, 1.35, 1.47])
-      furniture.box(-2, 0.018, z, 0.89, 0.004, 0.046, white);
-  }
 
+    const color = colors[i % colors.length];
+    const count = 2 + (i % 2);
+    for (let j = 0; j < count; j++) {
+      const angle = center + 0.031 * (j - 0.5 * (count - 1));
+      const anchor = point(angle, radius + 4.77 + random() * 0.37);
+      furniture.at(anchor, Math.PI - angle + (random() - 0.5) * 0.24);
+      umbrella(furniture, color);
+      chair(furniture, -0.91, color);
+      chair(furniture, 0.91, color);
+      furniture.box(-2, 0.008, 0.69, 0.89, 0.013, 1.8, 0x2fbebc);
+      for (const z of [-0.08, 0.04, 1.35, 1.47])
+        furniture.box(-2, 0.018, z, 0.89, 0.004, 0.046, white);
+    }
+  }
+  return palms;
+}
+
+function scatterShells(scene: THREE.Scene, radius: number, random: Random) {
+  const sand = new Batch();
   const pebble = new THREE.OctahedronGeometry(1);
   for (let i = 0; i < 685; i++) {
     const angle = random() * TAU;
-    const r = (radius + 5) * Math.sqrt(random());
+    const r = radius + 4.4 - random() ** 1.45 * 23;
     const at = point(angle, r);
     if (footpaths(1).at(at.x, at.z) > 0.3) continue;
     sand.at(at, angle);
@@ -262,37 +146,6 @@ export function makeResort(
   }
   pebble.dispose();
 
-  cabanas(furniture, radius);
-  for (const batch of [wood, furniture]) {
-    const mesh = batch.mesh();
-    if (batch === wood) {
-      const bark = new THREE.TextureLoader().load(
-        "/royale/beach/palm_tree_bark.webp",
-      );
-      bark.colorSpace = THREE.SRGBColorSpace;
-      bark.wrapS = bark.wrapT = THREE.RepeatWrapping;
-      mesh.material.onBeforeCompile = (shader) => {
-        shader.uniforms.bark = { value: bark };
-        shader.vertexShader =
-          "varying vec3 trunkPosition;\n" +
-          shader.vertexShader.replace(
-            "#include <begin_vertex>",
-            `#include <begin_vertex>
-        trunkPosition=position;`,
-          );
-        shader.fragmentShader =
-          "uniform sampler2D bark; varying vec3 trunkPosition;\n" +
-          shader.fragmentShader.replace(
-            "#include <map_fragment>",
-            `#include <map_fragment>
-        vec2 st=vec2(trunkPosition.x+trunkPosition.z,trunkPosition.y)*vec2(.92,.56);
-        diffuseColor.rgb*=texture2D(bark,st).rgb*2.15;`,
-          );
-      };
-    }
-    mesh.castShadow = mesh.receiveShadow = true;
-    scene.add(mesh);
-  }
   const shells = sand.mesh();
   const vertices = shells.geometry.getAttribute("position");
   for (let i = 0; i < vertices.count; i++) {
@@ -302,25 +155,20 @@ export function makeResort(
   shells.geometry.computeVertexNormals();
   shells.receiveShadow = true;
   scene.add(shells);
-  const grove = leaves.mesh();
-  grove.castShadow = true;
-  const time = { value: 0 };
-  grove.material.onBeforeCompile = (shader) => {
-    shader.uniforms.seconds = time;
-    shader.vertexShader =
-      "uniform float seconds;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-      float rustle=sin(seconds*2.2+position.x*.82+position.z*.32)+.28*sin(position.y*3.1+seconds*4.);
-      transformed.xz+=vec2(.079,.045)*rustle*smoothstep(3.,7.,position.y);
-      transformed.y+=.036*rustle;`,
-      );
-  };
-  scene.add(grove);
-  const animate = makeHorizon(scene, random, boats, radius);
-  return (elapsed: number) => {
-    time.value = elapsed;
-    animate(elapsed);
-  };
+}
+
+export function makeResort(
+  scene: THREE.Scene,
+  radius: number,
+  random: Random,
+  boats: THREE.Vector3[],
+) {
+  const furniture = new Batch();
+  const palms = arrangeLoungers(furniture, radius, random);
+  cabanas(furniture, radius);
+  const mesh = furniture.mesh();
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+  scatterShells(scene, radius, random);
+  return { palms, animate: makeHorizon(scene, random, boats, radius) };
 }

@@ -8,6 +8,7 @@ import { rockHull, type Tree } from "../src/royale/groves";
 import { floorPlan } from "../src/royale/lofts";
 import { Structure } from "../src/royale/lodges/structure";
 import { shelters } from "../src/royale/shelters";
+import { footpaths } from "../src/royale/valley/paths";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -17,15 +18,31 @@ function stubTextures() {
   );
 }
 
-it("sweeps the harbour light beyond the shoreline and thins distant sand from the plane", () => {
+function buildBeach() {
   stubTextures();
   const scene = new T.Scene();
   const renderer = { shadowMap: {} } as T.WebGLRenderer;
   const coast = makeBeach(scene, renderer, 192);
+  return { scene, coast, renderer };
+}
+
+it("sweeps the harbour light beyond the shoreline and thins distant sand from the plane", () => {
+  const { scene, coast } = buildBeach();
 
   const lens = scene.getObjectByName("Harbour lens")!;
   expect(lens).toBeDefined();
   expect(Math.hypot(lens.position.x, lens.position.z)).toBeGreaterThan(192);
+
+  const approach = new T.Vector3(lens.position.x, 0, lens.position.z)
+    .normalize()
+    .multiplyScalar(194.55)
+    .setY(1.2);
+  const ray = new T.Raycaster(approach, new T.Vector3(0, -1, 0));
+  const [step] = ray.intersectObject(scene.getObjectByName("Harbour pier")!);
+  expect(step).toBeDefined();
+  expect(step.point.y).toBeGreaterThan(0.04);
+  expect(step.point.y).toBeLessThan(0.44);
+
   const sand = scene.getObjectByName("Bay shore")!;
   const count = () =>
     sand.children.reduce(
@@ -125,3 +142,150 @@ it.each([0, 1, 2])(
     }
   },
 );
+
+it("curves the surf around sandy headlands and keeps the playable ground dry", () => {
+  const { scene } = buildBeach();
+  const shore = scene.getObjectByName("Bay shore")!.children[0];
+  if (!(shore instanceof T.Mesh)) throw Error("No shoreline");
+  const vertices = shore.geometry.attributes.position;
+  let dry = Infinity;
+  const tide: number[] = [];
+  for (let i = 0; i < vertices.count; i++) {
+    const radius = Math.hypot(vertices.getX(i), vertices.getZ(i));
+    const height = vertices.getY(i);
+    if (radius <= 192) dry = Math.min(dry, height);
+    if (Math.abs(height + 0.31) < 0.04) tide.push(radius);
+  }
+
+  expect(dry).toBeGreaterThanOrEqual(0);
+  expect(Math.min(...tide)).toBeGreaterThan(192);
+  expect(Math.max(...tide) - Math.min(...tide)).toBeGreaterThan(12);
+});
+
+it("grows lawns on village slopes, clears the beach and hides blades above the canopy", () => {
+  const { scene, coast, renderer } = buildBeach();
+  const lawn = scene.children.find(
+    (part) => part instanceof T.Mesh && part.geometry.hasAttribute("blade"),
+  );
+  if (!(lawn instanceof T.Mesh)) throw Error("No lawn");
+
+  coast.update(0, 0, new T.Vector3(70, 2, -54));
+  expect(lawn.visible).toBe(true);
+  const shader = {
+    ...T.ShaderLib.lambert,
+    uniforms: {},
+  } as T.WebGLProgramParametersWithUniforms;
+  lawn.material.onBeforeCompile(shader, renderer);
+  const meadow = shader.uniforms.heightField.value;
+  if (!(meadow instanceof T.DataTexture)) throw Error("No heightfield");
+  expect(shader.uniforms.trails.value).toBe(footpaths(1).map);
+  checkLawns(meadow);
+  coast.update(1, 0, new T.Vector3(70, 100, -54));
+  expect(lawn.visible).toBe(false);
+});
+
+function checkLawns(map: T.DataTexture) {
+  const { data, width } = map.image;
+  const center = (width - 1) / 2;
+  const lawns = [0, 0, 0, 0];
+  let beach = 0;
+  let gap = 0;
+
+  for (let x = -192; x <= 192; x += 6) {
+    for (let z = -192; z <= 192; z += 6) {
+      const i = 2 * ((z + center) * width + x + center);
+      const growth = T.DataUtils.fromHalfFloat(data[i + 1]);
+      const radius = Math.hypot(x, z);
+      if (radius > 188) beach = Math.max(beach, growth);
+      if (growth < 0.65 || radius > 170) continue;
+      lawns[Number(x > 0) * 2 + Number(z > 0)]++;
+      const height = T.DataUtils.fromHalfFloat(data[i]);
+      gap = Math.max(gap, Math.abs(height - elevationAt(1, x, z)));
+    }
+  }
+  expect(Math.min(...lawns)).toBeGreaterThan(240);
+  expect(beach).toBeLessThan(0.2);
+  expect(gap).toBeLessThan(0.01);
+}
+
+it("sets the offshore cliffs into the sea bed beyond the moorings", () => {
+  const { scene } = buildBeach();
+  const islands = scene.getObjectByName("Outer islands");
+  expect(islands).toBeDefined();
+  const bounds = new T.Box3().setFromObject(islands!);
+  expect(bounds.min.y).toBeLessThan(-1);
+  expect(bounds.max.y).toBeGreaterThan(35);
+  expect(bounds.max.x).toBeGreaterThan(250);
+  expect(bounds.min.x).toBeLessThan(-250);
+});
+
+it("roots fern clumps beside the trees while keeping the lanes open", () => {
+  const { scene, coast } = buildBeach();
+  const plants = scene.getObjectByName("Dune ferns");
+  if (!(plants instanceof T.InstancedMesh)) throw Error("No shoreline ferns");
+
+  const matrix = new T.Matrix4();
+  const p = new T.Vector3();
+  const paths = footpaths(1);
+  for (const x of [-120, 0, 120]) {
+    coast.update(0, 0, new T.Vector3(x, 0, 0));
+    expect(plants.count).toBeGreaterThan(30);
+    let error = 0;
+    let wear = 0;
+    for (let i = 0; i < plants.count; i++) {
+      plants.getMatrixAt(i, matrix);
+      p.setFromMatrixPosition(matrix);
+      error = Math.max(error, Math.abs(p.y - elevationAt(1, p.x, p.z)));
+      wear = Math.max(wear, paths.at(p.x, p.z));
+    }
+    expect(error).toBeLessThan(0.06);
+    expect(wear).toBeLessThan(0.3);
+  }
+
+  coast.update(1, 0, new T.Vector3(0, 96, 0));
+  expect(plants.count).toEqual(0);
+});
+
+it("hangs the same enamel shop sign over both entrances clear of the doorway", () => {
+  const signs = new Set<number>();
+  for (const [index, home] of shelters(1).entries()) {
+    const b = new Structure(home.width, home.depth, home.height);
+    decorateLodge(b, home, index, 0x217277);
+    const { geo } = b.build();
+    const { position, uv, finish } = geo.attributes;
+    const fronts = new Map<number, number>();
+    for (let i = 0; i < position.count; i++) {
+      if (finish.getX(i) > -5) continue;
+      fronts.set(Math.sign(position.getZ(i)), finish.getX(i));
+      if (position.getY(i) < 2.5) throw Error("Sign obstructs the doorway");
+      if (uv.getY(i) < 0 || uv.getY(i) > 1)
+        throw Error("Sign extends outside its artwork");
+    }
+    expect(fronts.size).toBe(2);
+    expect(fronts.get(-1)).toEqual(fronts.get(1));
+    signs.add(fronts.get(1)!);
+  }
+  expect(signs.size).toBeGreaterThan(10);
+});
+
+it("culls palms behind the harbour while leaving the opposite shore intact", () => {
+  const { scene } = buildBeach();
+  const camera = new T.PerspectiveCamera(54, 16 / 9, 0.05, 520);
+  camera.position.set(0, 3, -170);
+  camera.lookAt(0, 7, -192);
+  camera.updateMatrixWorld();
+  const frustum = new T.Frustum().setFromProjectionMatrix(
+    camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse),
+  );
+
+  let visible = 0;
+  let total = 0;
+  for (const tree of scene.children) {
+    if (!(tree instanceof T.InstancedMesh) || tree.name !== "Date palms")
+      continue;
+    total += tree.count;
+    if (frustum.intersectsObject(tree)) visible += tree.count;
+  }
+  expect(visible).toBeGreaterThan(0);
+  expect(visible).toBeLessThan(total * 0.5);
+});

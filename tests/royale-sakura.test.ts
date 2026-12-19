@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "bun:test";
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { makeSakura } from "../src/royale/sakura";

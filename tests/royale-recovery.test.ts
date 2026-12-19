@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import R from "@dimforge/rapier3d-compat";
 import { Quaternion, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "bun:test";
 import { loadDogs } from "../src/royale/dog";
 import { createWorld, runner, step, Tumble } from "../src/royale/physics";
 import { Match } from "../src/royale/match";

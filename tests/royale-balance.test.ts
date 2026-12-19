@@ -1,7 +1,7 @@
 import { axes, fromLocal } from "../src/royale/ground";
 import { createWorld, runner, Tumble } from "../src/royale/physics";
 import R from "@dimforge/rapier3d-compat";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import { Match } from "../src/royale/match";
 import { Motion } from "../src/royale/motion";
 

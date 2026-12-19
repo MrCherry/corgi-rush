@@ -1,6 +1,6 @@
 import { decide } from "../src/royale/brain";
 import R from "@dimforge/rapier3d-compat";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import { Match, still, stormRadius } from "../src/royale/match";
 import { regions } from "../src/royale/regions";
 import { elevationAt } from "../src/royale/ground";

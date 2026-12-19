@@ -1,6 +1,6 @@
 import R from "@dimforge/rapier3d-compat";
 import { Vector3 } from "three";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import { FeatherTrail } from "../src/royale/collectibles";
 import { Match, still } from "../src/royale/match";
 import { Motion } from "../src/royale/motion";

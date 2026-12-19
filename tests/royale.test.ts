@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Match, ring, still } from "../src/royale/match";
 import { step } from "../src/royale/physics";

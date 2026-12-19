@@ -1,5 +1,5 @@
 import R from "@dimforge/rapier3d-compat";
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { afterEach, beforeAll, expect, it } from "bun:test";
 import { Match, still, type Command } from "../src/royale/match";
 import { CatView } from "../src/royale/cat-view";
 import { below } from "../src/royale/ground";

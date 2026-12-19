@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Match, still } from "../src/royale/match";
 import { Motion } from "../src/royale/motion";

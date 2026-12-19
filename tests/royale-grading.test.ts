@@ -1,5 +1,5 @@
 import R from "@dimforge/rapier3d-compat";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import {
   approach,
   elevationAt,

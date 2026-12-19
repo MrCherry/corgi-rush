@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import { Structure, light } from "../src/royale/lodges/structure";
 import { decorateLodge } from "../src/royale/moon/architecture";
 import { houseWorld, shelters } from "../src/royale/shelters";

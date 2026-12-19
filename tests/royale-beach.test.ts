@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import * as T from "three";
 import { decorateLodge } from "../src/royale/beach/architecture";
 import { plantCoast } from "../src/royale/beach/gardens";

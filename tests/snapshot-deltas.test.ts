@@ -1,4 +1,4 @@
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Match, still, type Command } from "../src/royale/match";
 import { createSession } from "../src/royale/online/sync";

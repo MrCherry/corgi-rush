@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { lightArena, probes } from "../src/royale/environment";
 import { regions } from "../src/royale/regions";
 

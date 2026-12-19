@@ -1,6 +1,6 @@
 import R from "@dimforge/rapier3d-compat";
 import { PerspectiveCamera, Vector3 } from "three";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import { readyLine } from "../src/royale/air/layout";
 import { doorsOpen } from "../src/royale/drop";
 import { FlightView } from "../src/royale/flight-view";

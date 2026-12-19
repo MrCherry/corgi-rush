@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import WebSocket from "ws";
 import { attachLobby, createLobby } from "../server/index.mjs";
 import { connect as connectSocket } from "../src/royale/online/link";

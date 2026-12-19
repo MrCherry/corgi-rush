@@ -1,5 +1,5 @@
 import R from "@dimforge/rapier3d-compat";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import { Match } from "../src/royale/match";
 import { createArenaPicker } from "../src/royale/menu";
 import { regions } from "../src/royale/regions";

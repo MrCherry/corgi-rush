@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { Match } from "../src/royale/match";
 import { step } from "../src/royale/physics";
 import { regions } from "../src/royale/regions";

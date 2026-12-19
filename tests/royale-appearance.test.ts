@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "bun:test";
 
 it("opens a low graphics invite without changing the saved preset until the player chooses one", async () => {
   const url = new URL("https://game.test/?room=abc&quality=low");

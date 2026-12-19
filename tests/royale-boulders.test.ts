@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "bun:test";
 import { TextureLoader, Texture, Scene, Raycaster, Vector3 } from "three";
 import { boulders } from "../src/royale/valley/boulders";
 import { groves } from "../src/royale/groves";

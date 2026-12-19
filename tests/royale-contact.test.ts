@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll } from "vitest";
+import { describe, expect, it, beforeAll } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Vector3 } from "three";
 import { biteContact, teeth, type Jaw } from "../src/royale/fangs";

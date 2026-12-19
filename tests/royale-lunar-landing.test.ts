@@ -1,4 +1,4 @@
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "bun:test";
 import * as T from "three";
 import { makeMoon } from "../src/royale/moon";
 import { heightField } from "../src/royale/ground";

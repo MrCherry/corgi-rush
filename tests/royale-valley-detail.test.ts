@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import * as T from "three";
 import { boulders } from "../src/royale/valley/boulders";
 import { terrainGrid, tiledFloor } from "../src/royale/valley/terrain";

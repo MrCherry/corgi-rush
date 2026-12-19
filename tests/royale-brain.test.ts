@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { covers, houseLocal, houseWorld } from "../src/royale/shelters";
 import { decide } from "../src/royale/brain";

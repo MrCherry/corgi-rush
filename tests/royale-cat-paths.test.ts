@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import { CatRoom } from "../src/royale/cat-hideouts";
 import { type Place } from "../src/royale/cat-paths";
 import { regions } from "../src/royale/regions";

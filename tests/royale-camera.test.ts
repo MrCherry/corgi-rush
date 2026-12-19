@@ -6,7 +6,7 @@ import {
   expect,
   it,
   vi,
-} from "vitest";
+} from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Vector3, Quaternion } from "three";
 import { Controls, restingPitch } from "../src/royale/input";

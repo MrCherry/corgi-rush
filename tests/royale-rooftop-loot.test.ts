@@ -1,4 +1,4 @@
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Mesh, Raycaster, Vector3 } from "three";
 import { decide } from "../src/royale/brain";

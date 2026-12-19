@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Quaternion, Vector3, SkinnedMesh } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "bun:test";
 import { loadDogs, type DogPose } from "../src/royale/dog";
 import type { Appearance } from "../src/royale/appearance";
 import { teeth } from "../src/royale/fangs";

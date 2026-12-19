@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "bun:test";
 import { Box3, Mesh, Scene, Texture, TextureLoader, Vector3 } from "three";
 import { makeRegolith } from "../src/royale/moon/regolith";
 import { makeOutpost } from "../src/royale/moon/outpost";

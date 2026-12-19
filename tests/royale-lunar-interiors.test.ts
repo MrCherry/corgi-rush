@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import { gallery } from "../src/royale/lodges/gallery";
 import { fittings } from "../src/royale/lodges/fittings";
 import { windowFrame } from "../src/royale/lodges/rooms";

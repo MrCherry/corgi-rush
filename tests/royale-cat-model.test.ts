@@ -1,5 +1,5 @@
 import { SkinnedMesh, Vector3 } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { makeCat } from "../src/royale/cat-model";
 import { swat } from "../src/royale/cat-swat";
 

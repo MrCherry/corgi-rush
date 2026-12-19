@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "bun:test";
 import { loadDogs } from "../src/royale/dog";
 
 let createDog: Awaited<ReturnType<typeof loadDogs>>;

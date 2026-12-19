@@ -1,4 +1,4 @@
-import { beforeAll, afterEach, expect, it } from "vitest";
+import { beforeAll, afterEach, expect, it } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Bone, Matrix4 } from "three";
 import { Match, still } from "../src/royale/match";

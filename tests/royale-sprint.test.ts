@@ -1,4 +1,4 @@
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import { Match, maxStamina, still, type Command } from "../src/royale/match";
 import { Controls } from "../src/royale/input";

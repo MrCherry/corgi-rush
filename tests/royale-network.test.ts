@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "bun:test";
 import R from "@dimforge/rapier3d-compat";
 import WebSocket from "ws";
 import { createLobby } from "../server/index.mjs";

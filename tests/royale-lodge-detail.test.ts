@@ -1,4 +1,4 @@
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "bun:test";
 import * as T from "three";
 import { shelters } from "../src/royale/shelters";
 import { makeLodges } from "../src/royale/lodges";

@@ -3,7 +3,7 @@ import * as T from "three";
 import { makeMesa } from "../src/royale/mesa";
 import { decorateLodge } from "../src/royale/mesa/architecture";
 import { plantDesert } from "../src/royale/mesa/vegetation";
-import { Structure, roof } from "../src/royale/lodges/structure";
+import { Structure, paint, roof } from "../src/royale/lodges/structure";
 import { shelters } from "../src/royale/shelters";
 import { elevationAt } from "../src/royale/ground";
 import { regions } from "../src/royale/regions";
@@ -53,10 +53,12 @@ it("keeps every frontier storefront above the doorway and off the walkable roof"
     const { geo, cut } = b.build();
     geo.computeBoundingBox();
     const box = geo.boundingBox!;
-    expect(box.min.y).toBeGreaterThan(2.6);
+    const halfDoor = home.width / 2 - home.walls[1].w;
     heights.add(Math.round((box.max.y - home.height) * 10));
     const pos = geo.getAttribute("position");
     for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) <= 2.6 && Math.abs(pos.getX(i)) < halfDoor)
+        throw new Error("Storefront blocks the door");
       if (pos.getY(i) > home.height && Math.abs(pos.getZ(i)) < home.depth / 2)
         throw new Error("Storefront covers the walkable roof");
     }
@@ -65,10 +67,48 @@ it("keeps every frontier storefront above the doorway and off the walkable roof"
     expect(skyline).toBeGreaterThan(0);
     cut(0, 2);
     expect(geo.drawRange.count).toBeGreaterThan(skyline);
-    cut(1 << roof, 2);
+    const entries = (1 << 3) | (1 << 4);
+    cut(entries, 2);
+    for (let i = 0; i < geo.drawRange.count; i++) {
+      if (pos.getY(geo.index!.getX(i)) <= 2.6)
+        throw new Error("Roof trim hangs below the doorway");
+    }
+    cut(entries | (1 << roof), 2);
     expect(geo.drawRange.count).toBe(0);
   }
   expect(heights.size).toBeGreaterThanOrEqual(3);
+});
+
+function checkEntry(geo: T.BufferGeometry, depth: number, side: number) {
+  const pos = geo.getAttribute("position");
+  const finish = geo.getAttribute("finish");
+  let ink = 0,
+    rails = 0;
+  for (let i = 0; i < geo.drawRange.count; i++) {
+    const k = geo.index!.getX(i);
+    if (pos.getZ(k) * side < depth / 2) throw Error("Detail inside house");
+    if (pos.getY(k) < 1) rails++;
+    if (Math.abs(pos.getX(k)) > 1.4 || finish.getX(k) !== paint) continue;
+    if (pos.getY(k) > 2.6 && pos.getY(k) < 3.6) ink++;
+  }
+  expect(ink).toBeGreaterThan(200);
+  expect(rails).toBeGreaterThan(0);
+}
+
+it("shows painted lettering and hitching rails on both approaches without clipping the camera", () => {
+  for (const [index, home] of shelters(3).entries()) {
+    const b = new Structure(home.width, home.depth, home.height);
+    decorateLodge(b, home, index, 0x86503b);
+    const { geo, cut, bounds } = b.build();
+    for (const side of [-1, 1]) {
+      cut((1 << roof) | (1 << (side > 0 ? 4 : 3)), 2);
+      checkEntry(geo, home.depth, side);
+
+      const eye = new T.Vector3(home.x, home.y + 2.18, home.z);
+      const dir = new T.Vector3(home.sin * side, 0, home.cos * side);
+      expect(bounds.limit(home, eye, dir, 10)).toBe(10);
+    }
+  }
 });
 
 it("anchors both kinds of desert tree and sandstone to their solid cover", () => {

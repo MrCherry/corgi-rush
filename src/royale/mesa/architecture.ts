@@ -230,6 +230,54 @@ function shadeWindows(b: Structure, h: Shelter, accent: number) {
   }
 }
 
+function addHitchingRail(b: Structure, x: number, span: number, color: number) {
+  b.box(x, 0.81, 0.046, span, 0.341, 0.085, color, plank);
+  b.box(x, 0.889, 0.166, span + 0.085, 0.129, 0.115, 0xd69555, cedar);
+  for (const edge of sides) {
+    const post = x + edge * (span / 2 - 0.158);
+    b.box(post, 0.534, 0.117, 0.14, 1.029, 0.132, walnut, plank);
+    b.box(post, 1.039, 0.117, 0.171, 0.072, 0.159, iron, metal);
+    b.box(post, 0.889, 0.227, 0.089, 0.135, 0.024, bronze, metal);
+  }
+  b.detail = true;
+  b.box(x, 0.884, 0.228, 0.139, 0.115, 0.049, iron, metal);
+  b.ring(x, 0.779, 0.264, 0.236, bronze);
+  b.detail = false;
+}
+
+function addJamb(b: Structure, jamb: number, color: number) {
+  b.box(jamb, 1.802, 0.073, 0.176, 3.596, 0.141, 0xbc844c, cedar);
+  b.box(jamb, 1.789, 0.146, 0.054, 3.328, 0.029, color);
+  for (const y of [0.24, 1.285, 2.441]) {
+    b.box(jamb, y, 0.095, 0.21, 0.116, 0.153, iron, metal);
+    b.box(jamb, y, 0.179, 0.056, 0.056, 0.025, bronze, metal, Math.PI / 4);
+  }
+}
+
+function dressEntrances(b: Structure, h: Shelter, word: string, color: number) {
+  const pier = h.walls[1].w;
+  const halfDoor = h.width / 2 - pier;
+  const width = 2 * halfDoor + 0.816;
+  const railSpan = Math.min(3.1, pier - 0.875);
+  const sill = halfDoor + pier / 2;
+
+  for (const side of sides) {
+    b.section = side > 0 ? 3 : 4;
+    const angle = side > 0 ? 0 : Math.PI;
+    const wall = (side * h.depth) / 2;
+    b.face(0, wall, angle);
+    for (const edge of sides) {
+      addJamb(b, edge * (halfDoor + 0.329), color);
+      addHitchingRail(b, edge * sill, railSpan, color);
+    }
+
+    b.box(0, 3.158, 0.131, width + 0.085, 1.057, 0.129, walnut, cedar);
+    b.box(0, 3.684, 0.169, width + 0.273, 0.076, 0.306, 0xdbac71, plank);
+    b.face(0, wall + side * 0.131, angle);
+    paintSign(b, word, width, 3.158, color);
+  }
+}
+
 export function decorateLodge(
   b: Structure,
   h: Shelter,
@@ -257,4 +305,5 @@ export function decorateLodge(
   paintSign(b, word, width - 0.47, y + 0.745, color);
   addMarqueeLights(b, width - 0.42, y + 1.326);
   if (h.style !== 1) shadeWindows(b, h, accent);
+  dressEntrances(b, h, word, color);
 }

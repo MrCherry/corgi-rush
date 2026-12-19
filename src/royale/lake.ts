@@ -5,20 +5,22 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 // objects outside the main view, including the sky behind the player.
 export function lake(scene: T.Scene, loader: T.TextureLoader, radius: number) {
   const water = new Reflector(new T.PlaneGeometry(1360, 1360), {
-    textureWidth: 1280,
-    textureHeight: 800,
+    textureWidth: 960,
+    textureHeight: 600,
     multisample: 0,
     clipBias: 0.00002,
   });
   water.rotation.x = -Math.PI / 2;
   water.position.y = 0.085;
   const m = water.material as T.ShaderMaterial;
+
   const bed = loader.load("/royale/mesa/cliff_side.webp");
   bed.wrapS = bed.wrapT = T.RepeatWrapping;
   bed.anisotropy = 8;
   bed.colorSpace = T.SRGBColorSpace;
   const grain = loader.load("/royale/beach/grain.webp");
   grain.wrapS = grain.wrapT = T.RepeatWrapping;
+
   const wakes = Array.from({ length: 10 }, () => new T.Vector3(0, 0, -10));
   Object.assign(m.uniforms, {
     clock: { value: 0 },
@@ -26,6 +28,7 @@ export function lake(scene: T.Scene, loader: T.TextureLoader, radius: number) {
     bed: { value: bed },
     wakes: { value: wakes },
   });
+
   m.vertexShader = `
     varying vec4 refl;
     varying vec3 world;
@@ -79,14 +82,17 @@ export function lake(scene: T.Scene, loader: T.TextureLoader, radius: number) {
       float basin=smoothstep(${radius + 2}.,${radius + 55}.,length(p));
       vec2 currents=texture2D(grain,p*.014+drift*.08).rg;
       deep=mix(deep,vec3(.012,.065,.09)+vec3(.03,.13,.115)*currents.x,basin*.87);
+      float shore=1.-smoothstep(0.,2.8,abs(length(p)-${radius}.+1.6*cap.r));
+      deep+=vec3(.04,.18,.13)*shore*caustic;
       vec3 color=mix(deep,reflection,clamp(fresnel+farFade*.25,0.,1.));
       color+=shine*vec3(3.,1.8,.73)+froth*vec3(.64,.74,1.);
-      color=mix(color,vec3(.595,.274,.296),smoothstep(85.,325.,d));
+      color=mix(color,vec3(.595,.274,.296),smoothstep(${radius * 0.62},${radius + 260}.,d));
       gl_FragColor=vec4(color,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`;
   scene.add(water);
+
   let current = 0,
     last = -1;
   const at = new T.Vector3(99, 99, 99);

@@ -8,8 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:bun": "bun test --parallel --timeout=30000 --timings=.cache/bun-test-times.json --update-timings",
     "start": "node server/index.mjs",
-    "host": "npm run build && npm start"
+    "host": "npm run build && npm start",
+    "host:bun": "bun --bun run build && bun server/index.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.19.0",
@@ -20,8 +22,8 @@
   "devDependencies": {
     "@types/three": "0.180.0",
     "prettier": "3.6.2",
-    "typescript": "5.9.2",
-    "vite": "7.3.6",
-    "vitest": "3.2.7"
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }

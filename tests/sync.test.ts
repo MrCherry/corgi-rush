@@ -1,0 +1,258 @@
+import { beforeAll, expect, it } from "vitest";
+import R from "@dimforge/rapier3d-compat";
+import { Match, still, type Command } from "../src/royale/match";
+import { createSession } from "../src/royale/online/sync";
+import { Motion } from "../src/royale/motion";
+import { elevationAt } from "../src/royale/ground";
+import { doorsOpen } from "../src/royale/drop";
+
+beforeAll(async () => {
+  await R.init();
+});
+
+function startRoom(humans: number, bots: boolean, fly = true) {
+  const matches = Array.from({ length: humans }, () => new Match(246, 1));
+  let peak = 0;
+
+  const sessions = matches.map((match, id) =>
+    createSession(
+      match,
+      id,
+      humans,
+      bots,
+      (to, data) => sessions[to].receive(id, data),
+      (data) => {
+        peak = Math.max(peak, data.byteLength);
+        for (const guest of sessions.slice(1)) guest.receive(id, data);
+      },
+    ),
+  );
+  if (fly) for (const m of matches) m.flyIn();
+
+  function tick(commands: Command[] = []) {
+    for (const m of matches) m.events.length = 0;
+    sessions.forEach((s, i) => s.advance(commands[i] ?? still));
+  }
+  return {
+    matches,
+    sessions,
+    tick,
+    peak: () => peak,
+    close: () => matches.forEach((m) => m.dispose()),
+  };
+}
+
+it.each([
+  [2, false],
+  [2, true],
+  [16, false],
+  [16, true],
+] as const)(
+  "gives %i players independent exits, chutes and local views with fill %s",
+  (humans, bots) => {
+    const room = startRoom(humans, bots);
+    const [host, guest] = room.matches;
+    try {
+      for (let i = 0; i < Math.ceil((doorsOpen + 1) * 60); i++) room.tick();
+      expect(host.alive).toBe(bots ? 16 : humans);
+      expect(host.flight!.seats.slice(0, humans).every((s) => s.aboard)).toBe(
+        true,
+      );
+
+      room.tick(room.matches.map(() => ({ ...still, jump: true })));
+      for (let i = 0; i < 120; i++) room.tick();
+      expect(
+        host.flight!.seats.slice(0, humans).every((s) => s.canDeploy),
+      ).toBe(true);
+
+      room.tick(room.matches.map((_, i) => ({ ...still, deploy: i !== 0 })));
+      for (let i = 0; i < 60; i++) room.tick();
+      for (const [id, m] of room.matches.entries()) {
+        expect(m.flight!.player.canopy).toBe(id ? 1 : 0);
+        expect(m.player.pos.x).toBeCloseTo(host.pups[id].pos.x, 1);
+      }
+
+      for (let i = 0; i < 180 && !host.done; i++) room.tick();
+      expect(guest.pups[1].alive).toBe(false);
+      expect(guest.player.alive).toBe(true);
+      expect(guest.done).toBe(!bots && humans === 2);
+      expect(room.peak()).toBeLessThan(4096);
+    } finally {
+      room.close();
+    }
+  },
+);
+
+it("applies guest bites once with player damage, remaps notices and shows the tumble", () => {
+  const room = startRoom(2, false, false);
+  const [host, guest] = room.matches;
+  try {
+    for (const [id, p] of host.pups.slice(0, 2).entries()) {
+      p.body.setTranslation(
+        {
+          x: 0,
+          y: elevationAt(host.region, 0, id * 1.25) + 0.52,
+          z: id * 1.25,
+        },
+        true,
+      );
+      p.facing = id ? Math.PI : 0;
+    }
+
+    room.tick([still, { ...still, bite: true }]);
+    const events = [];
+    for (let i = 0; i < 20; i++) {
+      room.tick();
+      events.push(...guest.events);
+    }
+
+    expect(host.player.hp).toBe(75);
+    expect(guest.pups[1].hp).toBe(75);
+    expect(guest.pups[1].tumble?.pose().length).toBeGreaterThan(1);
+    expect(events.filter((e) => e.kind === "hit")).toMatchObject([
+      { id: 1, source: 0, value: 25 },
+    ]);
+    expect(host.pups[1].cooldown).toBeLessThan(0.54);
+  } finally {
+    room.close();
+  }
+});
+
+it.each([false, true])(
+  "handles guest departure during the drop with fill %s",
+  (bots) => {
+    const room = startRoom(3, bots);
+    const [host, guest] = room.matches;
+    try {
+      room.sessions[0].departed(2);
+      for (let i = 0; i < 6; i++) room.tick();
+      for (const m of [host, guest]) {
+        expect(m.alive).toBe(bots ? 16 : 2);
+        expect(m.pups[2].human).toBe(false);
+        expect(m.flight!.seats[2].aboard).toBe(bots);
+      }
+      room.sessions[0].departed(1);
+      room.tick();
+      expect(host.done).toBe(!bots);
+    } finally {
+      room.close();
+    }
+  },
+);
+
+it("moves between snapshots and replicates loot, balls and cats", () => {
+  const room = startRoom(2, false, false);
+  const [host, guest] = room.matches;
+  try {
+    host.snacks[0].wait = 10;
+    host.snacks[0].pulled = { by: 1, time: 0 };
+    host.terrain.gifts[0].wait = 12;
+    host.balls[0].kicker = 1;
+    const run = [still, { x: 1, z: 0, sprint: true }];
+    for (let i = 0; i < 3; i++) room.tick(run);
+    expect(guest.snacks[0].pulled?.by).toBe(0);
+    for (let i = 3; i < 32; i++) room.tick(run);
+
+    expect(guest.balls[0].kicker).toBe(0);
+    expect(guest.snacks[0].pulled?.by).toBeUndefined();
+    expect(guest.snacks[0].wait).toBeTruthy();
+    expect(guest.terrain.gifts[0].wait).toBeTruthy();
+    expect(guest.cats.residents[0].x).toBeCloseTo(host.cats.residents[0].x, 1);
+    const motion = new Motion();
+    motion.capture(guest, true);
+    const before = guest.player.pos.x;
+    room.tick(run);
+    motion.capture(guest);
+    motion.sample(guest, 0.5);
+    expect(motion.dogs[0].at.x).toBeCloseTo((before + guest.player.pos.x) / 2);
+    const after = host.pups[1].pos.x;
+    expect(guest.player.pos.x).toBeGreaterThan(before);
+    expect(guest.player.pos.x).toBeLessThan(after);
+    room.tick(run);
+    room.tick(run);
+    expect(guest.player.pos.x).toBeCloseTo(after, 1);
+  } finally {
+    room.close();
+  }
+});
+
+it.each([
+  [2, false],
+  [2, true],
+  [16, false],
+  [16, true],
+] as const)(
+  "finishes a storm with %i humans and fill %s after host elimination",
+  (humans, bots) => {
+    const room = startRoom(humans, bots, false);
+    const [host] = room.matches;
+    try {
+      host.time = 1000;
+      for (const p of host.pups) if (p.alive) p.hp = p.id === 1 ? 100 : 1;
+      for (let i = 0; i < 120 && !host.done; i++) room.tick();
+      for (const [id, m] of room.matches.entries()) {
+        expect(m.done).toBe(true);
+        expect(m.alive).toBe(1);
+        expect(m.player.alive).toBe(id === 1);
+        expect(m.player.place).toBe(host.pups[id].place);
+      }
+    } finally {
+      room.close();
+    }
+  },
+);
+
+it("recovers a lost dance tap, notice and final frame without replaying duplicates", () => {
+  const host = new Match(246, 1),
+    guest = new Match(246, 1);
+  const inputs: ArrayBuffer[] = [],
+    frames: ArrayBuffer[] = [];
+
+  const sender = createSession(
+    host,
+    0,
+    2,
+    false,
+    () => {},
+    (data) => frames.push(data),
+  );
+  const receiver = createSession(
+    guest,
+    1,
+    2,
+    false,
+    (_, data) => inputs.push(data),
+    () => {},
+  );
+  try {
+    receiver.advance({ ...still, dance: true });
+    for (let i = 0; i < 5; i++) receiver.advance(still);
+    sender.receive(1, inputs[1]);
+    sender.receive(1, inputs[1]);
+    for (let i = 0; i < 6; i++) {
+      host.events.length = 0;
+      sender.advance(still);
+    }
+    expect(host.pups[1].dancing).toBeGreaterThan(0);
+
+    receiver.receive(0, frames[1]);
+    receiver.receive(0, frames[0]);
+    receiver.receive(0, frames[1]);
+    receiver.advance(still);
+    expect(guest.events.filter((e) => e.kind === "dance")).toMatchObject([
+      { id: 0 },
+    ]);
+
+    host.time = 1000;
+    host.player.hp = 1;
+    host.events.length = 0;
+    sender.advance(still);
+    for (const frame of frames.slice(3)) receiver.receive(0, frame);
+    receiver.advance(still);
+    expect(guest.done).toBe(true);
+    expect(guest.player.alive).toBe(true);
+  } finally {
+    host.dispose();
+    guest.dispose();
+  }
+});

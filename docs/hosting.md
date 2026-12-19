@@ -9,6 +9,15 @@ bun run host
 
 Open http://127.0.0.1:8080/. The host command builds the game and starts one process serving `dist/` and WebSocket upgrades at `/lobby`. Development and preview also attach a lobby at the same path.
 
+## Playing over Tailscale
+
+1. Install [Tailscale](https://tailscale.com/download) on each device. Use the same tailnet or [share the host machine](https://tailscale.com/docs/features/sharing) with specific guests. Allow guests to reach the host on TCP 443. Machine sharing can expose other services too, so check the access rules first.
+2. Run `bun run host` with the default loopback address. In another terminal run `tailscale serve 8080`. Follow the HTTPS setup prompt if needed. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) keeps access private to authorized devices.
+3. Everyone, including the host, opens the printed `https://…ts.net` URL. Choose **Play online**. Set a longer countdown for a large group, create a room and copy the invite. Anyone with access to the lobby can see available rooms.
+4. Keep the host tab open and the computer awake. Press Ctrl+C in both terminals when you finish.
+
+The host browser runs the simulation. If a direct WebRTC connection fails, the game relays traffic through the same HTTPS endpoint over WebSockets.
+
 ## Public hosting
 
 For a prebuilt release, deploy the matching `dist/`, `server/`, `package.json` and `bun.lock`. Run `bun install --frozen-lockfile --production` followed by `bun run start`. Keep the generated `.gz` files next to their originals. The server negotiates gzip for JavaScript, CSS and the corgi model. Hashed bundles are cached for a year and stable asset URLs are revalidated. Restart after replacing `dist/`.

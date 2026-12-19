@@ -36,7 +36,11 @@ On touchscreens, move with the stick and swipe to look around. On iPad, choose *
 
 ## Play with friends
 
-Follow the [LAN setup](docs/hosting.md#playing-on-a-lan) or [host a server](docs/hosting.md#public-hosting). Open the shared URL, choose **Play online**, enter a name and select **Create room**. Use **Copy invite** before the countdown ends. No accounts required.
+**Over the internet with Tailscale** — everyone connects to the same tailnet. After installing dependencies, run `bun run host` on one computer. In a second terminal run `tailscale serve 8080`. Open the printed HTTPS URL yourself and share it with your friends. Keep both terminals open. [Setup and access](docs/hosting.md#playing-over-tailscale)
+
+You can also [play on a LAN](docs/hosting.md#playing-on-a-lan) or [host a public server](docs/hosting.md#public-hosting).
+
+Choose **Play online**, enter a name and select **Create room**. Use **Copy invite** before the countdown ends. No game accounts required.
 
 Keep the host tab open. It runs the match, even after the host gets knocked out.
 

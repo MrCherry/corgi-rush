@@ -10,6 +10,8 @@ import {
   ranges,
 } from "./valley/terrain";
 import { grass } from "./valley/meadow";
+import { groves } from "./groves";
+import { plantGardens } from "./sakura/gardens";
 import { lake } from "./lake";
 
 const V = T.Vector3;
@@ -51,6 +53,7 @@ function sunset(scene: T.Scene, loader: T.TextureLoader, radius: number) {
   dome.frustumCulled = false;
   dome.renderOrder = -50;
   scene.add(dome);
+
   const key = new T.DirectionalLight(0xffce93, 3.98);
   key.position.set(-61, 24, -6);
   key.castShadow = true;
@@ -63,7 +66,7 @@ function sunset(scene: T.Scene, loader: T.TextureLoader, radius: number) {
     rim,
     new T.HemisphereLight(0xb2c5ff, 0xd59884, 1.13),
   );
-  scene.fog = new T.FogExp2(0xcc8e93, 0.0055);
+  scene.fog = new T.FogExp2(0xcc8e93, 0.00365);
   return landscapeLight(key, radius, scene.fog);
 }
 
@@ -109,6 +112,105 @@ function islands(scene: T.Scene, loader: T.TextureLoader, radius: number) {
   scene.add(tiledFloor(bank, 6));
 }
 
+function addPagodaRoof(batch: Batch, y: number, r: number) {
+  const edge = (u: number, t: number) =>
+    new V(r * u * t, y + 1.6 * (1 - t) ** 2 + 0.38 * t * u ** 4, r * t);
+  for (let i = -8; i < 8; i++) {
+    const a = i / 8,
+      b = (i + 1) / 8;
+    for (let j = 0; j < 4; j++) {
+      const t = j / 4,
+        s = t + 0.25;
+      batch.face(
+        i % 2 ? 0x384051 : 0x434956,
+        edge(a, s),
+        edge(b, s),
+        edge(b, t),
+        edge(a, t),
+      );
+      if (i % 4 === 0) batch.beam(edge(a, t), edge(a, s), 0.067, 0x646470);
+    }
+    batch.beam(edge(a, 1), edge(b, 1), 0.18, 0x241d29, false);
+    batch.beam(
+      edge(a, 1).add(new V(0, -0.17, 0)),
+      edge(b, 1).add(new V(0, -0.17, 0)),
+      0.15,
+      0xb33c1d,
+      false,
+    );
+  }
+}
+
+function addPagodaStorey(
+  batch: Batch,
+  y: number,
+  r: number,
+  batchSide: number,
+) {
+  const w = r - 1.42;
+  if (batchSide === 0) {
+    batch.box(0, y + 0.11, 0, 2 * r - 0.98, 0.22, 2 * r - 0.98, 0x41232a);
+    batch.box(0, y + 1.88, 0, w * 2, 3.6, w * 2, 0xffddb4);
+  }
+  for (let i = -3; i <= 3; i++) {
+    const x = (i * w) / 3;
+    batch.box(x, y + 1.83, w, 0.19, 3.66, 0.25, 0xad2818);
+    batch.box(x, y + 2.9, w + 0.21, 0.34, 0.34, 0.74, 0x7d231a);
+    batch.box(x, y + 3.1, w + 0.36, 0.59, 0.16, 0.78, 0xcc5023);
+    batch.box(x, y + 0.67, w + 0.82, 0.086, 1.05, 0.086, 0xb33923);
+    if (i === 3) continue;
+
+    const middle = x + w / 6;
+    batch.box(middle, y + 1.63, w + 0.02, w * 0.24, 1.72, 0.08, 0x421f20);
+    for (const s of [-1, 1])
+      batch.box(
+        middle + s * w * 0.053,
+        y + 1.7,
+        w + 0.075,
+        w * 0.085,
+        1.29,
+        0.04,
+        0xffa344,
+      );
+  }
+
+  for (const level of [0.57, 1.08])
+    batch.box(0, y + level, w + 0.82, 2 * w + 1.74, 0.092, 0.096, 0xa12719);
+  addPagodaRoof(batch, y + 3.44, r);
+}
+
+function buildPagoda(scene: T.Scene, radius: number) {
+  const batch = new Batch();
+  batch.box(0, -1.7, 0, 14, 5, 14, 0x635360);
+  batch.box(0, 0.84, 0, 14.4, 0.28, 14.4, 0xb09d96);
+  for (let floor = 0; floor < 5; floor++) {
+    for (let side = 0; side < 4; side++) {
+      batch.at(new V(), (side * Math.PI) / 2);
+      addPagodaStorey(batch, 1 + floor * 3.86, 6.42 - floor * 0.57, side);
+    }
+  }
+
+  batch.beam(new V(0, 20, 0), new V(0, 26, 0), 0.14, 0xe9a64a);
+  for (let i = 0; i < 9; i++)
+    batch.box(
+      0,
+      21.5 + i * 0.38,
+      0,
+      1.54 - i * 0.128,
+      0.097,
+      1.54 - i * 0.128,
+      0xbb8941,
+    );
+  batch.ball(new V(0, 25.39, 0), 0.58, 0xffc15c);
+
+  const tower = batch.mesh();
+  tower.name = "Sound pagoda";
+  tower.position.copy(point(-0.54, radius + 24));
+  tower.rotation.y = 0.54;
+  tower.castShadow = tower.receiveShadow = true;
+  scene.add(tower);
+}
+
 function shrine(scene: T.Scene, r: number) {
   const wood = new Batch(),
     lit = new Batch();
@@ -152,10 +254,12 @@ function shrine(scene: T.Scene, r: number) {
       wood.box(i * 0.36, 7.37 + bend * 0.42, 0, 0.4, 0.42, 1.02, shade, roll);
     }
   }
-  const lights = Math.ceil((TAU * r) / 3.6);
+
+  const lights = Math.ceil((TAU * r) / 5.2);
   for (let i = 0; i < lights; i++) {
     const a = (TAU * i) / lights,
       p = point(a, r + 4.1 + Math.sin(i * 173) * 0.68);
+    if (Math.sin(7 * a + 0.5 * Math.sin(13 * a)) < -0.21) continue;
     wood.at(p, -a);
     lit.at(p, -a);
     wood.box(0, 0.64, 0, 0.19, 1.51, 0.19, shade);
@@ -167,6 +271,7 @@ function shrine(scene: T.Scene, r: number) {
         wood.box(x, 1.6, z, 0.055, 0.73, 0.055, shade);
     lit.box(0, 1.59, 0, 0.53, 0.68, 0.53, 0xff9638);
   }
+
   const temple = wood.mesh();
   temple.castShadow = temple.receiveShadow = true;
   const lamps = new T.Mesh(
@@ -179,107 +284,24 @@ function shrine(scene: T.Scene, r: number) {
   scene.add(temple, lamps);
 }
 
-function grove(scene: T.Scene, loader: T.TextureLoader, r: number) {
+function makeRandom() {
   let seed = 47124;
-  const rand = () => {
+  return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
     return (seed >>> 0) / 4294967296;
   };
+}
+
+function plantOrchard(
+  scene: T.Scene,
+  loader: T.TextureLoader,
+  rand: () => number,
+) {
   const blooms = loader.load("/royale/sakura/blossoms.webp");
   blooms.colorSpace = T.SRGBColorSpace;
-  const treesCount = 64;
-  const clusters = new T.InstancedMesh(
-    new T.PlaneGeometry(1, 1),
-    new T.MeshLambertMaterial({
-      emissive: 0x55212e,
-      map: blooms,
-      alphaTest: 0.42,
-      alphaToCoverage: true,
-      side: T.DoubleSide,
-    }),
-    treesCount * 7 * 3 * 4,
-  );
-  const trunks = new Batch(),
-    tmp = new T.Object3D();
-  let count = 0;
-  const boulder = new T.DodecahedronGeometry(1, 1);
-  for (let i = 0; i < treesCount; i++) {
-    const a = (TAU * (i + rand())) / treesCount;
-    if (
-      Math.cos(a) > 0.95 ||
-      Math.abs(a - 5.73) < 0.13 ||
-      Math.abs(a - 1.26) < 0.12
-    )
-      continue;
-    const base = point(a, r + 10 + rand() * 6, -0.15);
-    const scale = 0.65 + rand() * 0.98;
-    for (let n = 0; n < 8; n++) {
-      const origin = base.clone().add(point(rand() * TAU, rand() * 3.5));
-      trunks.piece(
-        boulder,
-        origin,
-        new V(0.37 + rand() * 1.8, 0.4 + rand() * 1.6, 0.6 + rand()),
-        rand() < 0.52 ? 0x66505a : 0x433645,
-      );
-    }
-    const root = base
-      .clone()
-      .add(point(rand() * TAU, scale * 0.46, scale * 1.35));
-    const elbow = root
-      .clone()
-      .add(point(rand() * TAU, scale * 0.89, scale * 1.36));
-    trunks.beam(base, root, 0.39 * scale, 0x312128);
-    trunks.beam(root, elbow, 0.34 * scale, 0x342226);
-    for (let j = 0; j < 7; j++) {
-      const theta = (j + rand()) * 0.9;
-      const limb = elbow
-        .clone()
-        .add(
-          point(
-            theta,
-            scale * (0.44 + rand() * 2.2),
-            scale * (1 + rand() * 1.8),
-          ),
-        );
-      trunks.beam(elbow, limb, 0.19 * scale, 0x492833);
-      for (let k = 0; k < 3; k++) {
-        const end = limb
-          .clone()
-          .add(
-            point(
-              theta + rand() * 2 - 1,
-              scale * (rand() + 0.54),
-              scale * (rand() + 0.31),
-            ),
-          );
-        trunks.beam(limb, end, 0.075 * scale, 0x3c1b22);
-        for (let l = 0; l < 4; l++) {
-          const tint = 0.52 + rand() * 0.72;
-          tmp.position
-            .copy(end)
-            .add(
-              point(
-                rand() * TAU,
-                rand() * 1.15 * scale,
-                scale * (rand() - 0.36),
-              ),
-            );
-          tmp.rotation.set(rand() * 1.75 - 0.8, rand() * TAU, rand() - 0.5);
-          tmp.scale.set(3.9 * scale, 2.4 * scale, 1);
-          tmp.updateMatrix();
-          clusters.setMatrixAt(count, tmp.matrix);
-          clusters.setColorAt(
-            count++,
-            new T.Color(tint * 1.4, tint * 0.74, tint * (0.81 + rand() * 0.23)),
-          );
-        }
-      }
-    }
-  }
-  clusters.count = count;
-  const trees = trunks.mesh();
-  trees.castShadow = trees.receiveShadow = true;
-  scene.add(trees, clusters);
+  const updateGardens = plantGardens(scene, groves(4), blooms, rand);
+
+  const tmp = new T.Object3D();
   const petals = new T.InstancedMesh(
     new T.CircleGeometry(0.039, 6),
     new T.MeshStandardMaterial({
@@ -310,7 +332,7 @@ function grove(scene: T.Scene, loader: T.TextureLoader, r: number) {
         float id=float(gl_InstanceID);
         float h=mod(center.y-wind*(.5+.35*fract(id*.16)),8.);
         center.xz+=56.*floor((cameraPosition.xz-center.xz+28.)/56.);
-        center.y=h;
+        center.y=h+8.*floor((cameraPosition.y-h+5.)/8.);
         center.xz+=vec2(sin(wind+id)*.36-h*.33,cos(id+.7*wind)*.57);
         float a=wind*2.7+id;
         float fade=1.-smoothstep(15.,25.,length(center-cameraPosition));
@@ -321,7 +343,8 @@ function grove(scene: T.Scene, loader: T.TextureLoader, r: number) {
   };
   petals.frustumCulled = false;
   scene.add(petals);
-  return (time: number) => {
+  return (time: number, focus: T.Vector3) => {
+    updateGardens(focus);
     wind.value = time;
   };
 }
@@ -335,15 +358,20 @@ export function makeSakura(
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
+
   const loader = new T.TextureLoader();
   const follow = sunset(scene, loader, radius);
   islands(scene, loader, radius);
   shrine(scene, radius);
+
   const wind = { value: 0 },
-    turf = grass(Math.random, wind, 4);
+    rand = makeRandom(),
+    turf = grass(rand, wind, 4);
   turf.mesh.frustumCulled = false;
   scene.add(turf.mesh);
-  const flutter = grove(scene, loader, radius);
+
+  buildPagoda(scene, radius);
+  const flutter = plantOrchard(scene, loader, rand);
   const water = lake(scene, loader, radius);
   return {
     update(time: number, _dt: number, focus: T.Vector3) {
@@ -351,7 +379,7 @@ export function makeSakura(
       wind.value = time;
       turf.mesh.visible = focus.y < 18;
       turf.player.value.set(focus.x, focus.z);
-      flutter(time);
+      flutter(time, focus);
       water(time, focus);
     },
   };

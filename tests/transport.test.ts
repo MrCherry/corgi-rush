@@ -54,6 +54,7 @@ function openPlayer() {
 
 test("sixteen players share a seed, exchange snapshots and inputs and keep their slots after a departure", async () => {
   await listen();
+  const sockets = captureSockets();
   const [host, ...others] = Array.from({ length: 17 }, openPlayer);
   await vi.waitFor(() => expect(others.every((p) => p.state.rooms)).toBe(true));
 
@@ -77,7 +78,14 @@ test("sixteen players share a seed, exchange snapshots and inputs and keep their
     Array.from({ length: 15 }, (_, i) => i + 1),
   );
 
+  expect(host.state.round!.version).toBe(2);
+  expect(others.every((p) => p.state.round!.version === 2)).toBe(true);
+  const upload = vi.spyOn(sockets[0], "send");
   await exchangeBurst(host, others);
+
+  const frames = upload.mock.calls.map(([frame]) => frame.byteLength);
+  expect(frames.slice(0, -1)).toEqual(Array(20).fill(3003));
+  expect(frames.at(-1)).toBe(65537);
 
   others[0].link.close();
   await vi.waitFor(() =>
@@ -100,11 +108,11 @@ async function exchangeBurst(host: Player, others: Player[]) {
   host.link.broadcast(result, true);
   for (const p of others) {
     expect(p.state.round!.seed).toBe(host.state.round!.seed);
-    for (let i = 0; i < 30; i++) p.link.send(0, command);
+    for (let i = 0; i < 60; i++) p.link.send(0, command);
   }
   await vi.waitFor(
     () => {
-      expect(host.state.packet).toHaveBeenCalledTimes(450);
+      expect(host.state.packet).toHaveBeenCalledTimes(900);
       for (const p of others) expect(p.state.packet).toHaveBeenCalledTimes(21);
     },
     { timeout: 2500 },
@@ -148,40 +156,45 @@ test("rejects malformed profiles and limits lobby floods", async () => {
   await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
 });
 
+function capturePeers() {
+  const channels: TestPeer[] = [];
+
+  class TestPeer {
+    constructor(readonly config: RTCConfiguration) {}
+    localDescription?: { sdp: string };
+    onicecandidate?: (event: { candidate: null }) => void;
+    onconnectionstatechange?: () => void;
+    connectionState = "new";
+    channel = { send: vi.fn(), readyState: "connecting", bufferedAmount: 0 };
+    createDataChannel() {
+      channels.push(this);
+      return this.channel;
+    }
+    async setLocalDescription() {
+      this.localDescription = {
+        sdp: this.connectionState === "new" ? "offer" : "answer",
+      };
+      this.onicecandidate?.({ candidate: null });
+    }
+    async setRemoteDescription({ sdp, type }: { sdp: string; type: string }) {
+      if (sdp !== type) throw Error("Unexpected SDP");
+      this.connectionState = "connected";
+      this.channel.readyState = "open";
+    }
+    close() {
+      this.channel.readyState = "closed";
+    }
+  }
+
+  vi.stubGlobal("RTCPeerConnection", TestPeer);
+  return channels;
+}
+
 test.each([undefined, "stun:relay.example.org:3478"])(
   "negotiates with server STUN setting %s and relays failed channels and the final snapshot",
   async (stunUrl) => {
     await listen(stunUrl);
-    const channels: TestPeer[] = [];
-
-    class TestPeer {
-      constructor(readonly config: RTCConfiguration) {}
-      localDescription?: { sdp: string };
-      onicecandidate?: (event: { candidate: null }) => void;
-      onconnectionstatechange?: () => void;
-      connectionState = "new";
-      channel = { send: vi.fn(), readyState: "connecting", bufferedAmount: 0 };
-      createDataChannel() {
-        channels.push(this);
-        return this.channel;
-      }
-      async setLocalDescription() {
-        this.localDescription = {
-          sdp: this.connectionState === "new" ? "offer" : "answer",
-        };
-        this.onicecandidate?.({ candidate: null });
-      }
-      async setRemoteDescription({ sdp, type }: { sdp: string; type: string }) {
-        if (sdp !== type) throw Error("Unexpected SDP");
-        this.connectionState = "connected";
-        this.channel.readyState = "open";
-      }
-      close() {
-        this.channel.readyState = "closed";
-      }
-    }
-
-    vi.stubGlobal("RTCPeerConnection", TestPeer);
+    const channels = capturePeers();
     const host = openPlayer(),
       guest = openPlayer();
     host.link.create(0, true);
@@ -229,9 +242,9 @@ test.each([undefined, "stun:relay.example.org:3478"])(
 function captureSockets() {
   const sockets: CapturedSocket[] = [];
   class CapturedSocket extends WebSocket {
-    congested = false;
+    queued = 0;
     get bufferedAmount() {
-      return this.congested ? 2 ** 21 : super.bufferedAmount;
+      return this.queued || super.bufferedAmount;
     }
     constructor(url: string) {
       super(url);
@@ -241,6 +254,153 @@ function captureSockets() {
   vi.stubGlobal("WebSocket", CapturedSocket);
   return sockets;
 }
+
+async function startRoom(guests: number, host = openPlayer()) {
+  const others = Array.from({ length: guests }, openPlayer);
+  host.link.create(0, false);
+  await vi.waitFor(() => expect(host.state.room).toBeTruthy());
+  for (const guest of others) guest.link.join(host.state.room!.id);
+  await vi.waitFor(
+    () => expect(others.every((p) => p.state.round)).toBe(true),
+    {
+      timeout: 2500,
+    },
+  );
+  others.sort((a, b) => a.state.round!.slot - b.state.round!.slot);
+  return [host, ...others];
+}
+
+test("sends individual snapshots when the lobby omits support for a shared upload", async () => {
+  await listen();
+  const sockets = captureSockets();
+  const host = openPlayer();
+  const socket = sockets[0];
+  const receive = socket.onmessage!;
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    delete message.relayMask;
+    delete message.version;
+    receive({ data: JSON.stringify(message) });
+  };
+  const [, ...guests] = await startRoom(15, host);
+  expect(host.state.round!.version).toBeUndefined();
+
+  const send = socket.send.bind(socket);
+  const upload = vi.spyOn(socket, "send").mockImplementation((frame) => {
+    socket.queued += frame.byteLength;
+    send(frame);
+  });
+  const data = new Uint8Array(3000).buffer;
+  host.link.broadcast(data);
+  expect(upload).toHaveBeenCalledTimes(15);
+  await vi.waitFor(() => {
+    for (const guest of guests)
+      expect(guest.state.packet).toHaveBeenCalledExactlyOnceWith(0, data);
+  });
+});
+
+test("shares one snapshot upload between failed and congested channels without duplicating direct delivery", async () => {
+  await listen();
+  const sockets = captureSockets();
+  const peers = capturePeers();
+  const [host, first, second, third] = await startRoom(3);
+  await vi.waitFor(() => expect(host.link.routes().direct).toBe(3));
+  const [direct, failed, slow] = peers.filter(
+    (p) => p.localDescription?.sdp === "offer",
+  );
+  failed.channel.send.mockImplementationOnce(() => {
+    throw Error("Channel closed");
+  });
+  slow.channel.bufferedAmount = 32768;
+
+  const upload = vi.spyOn(sockets[0], "send");
+  const data = new Uint8Array(65536).fill(35).buffer;
+  host.link.broadcast(data);
+  const result = new Uint8Array([9]).buffer;
+  host.link.broadcast(result, true);
+  await vi.waitFor(() => {
+    for (const guest of [first, second, third])
+      expect(guest.state.packet).toHaveBeenLastCalledWith(0, result);
+  });
+
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(direct.channel.send).toHaveBeenCalledWith(data);
+  expect(first.state.packet).toHaveBeenCalledTimes(1);
+  for (const guest of [second, third]) {
+    expect(guest.state.packet).toHaveBeenCalledTimes(2);
+    expect(guest.state.packet).toHaveBeenNthCalledWith(1, 0, data);
+  }
+});
+
+test("rejects forged or invalid recipient lists and skips stale frames while the host queue drains", async () => {
+  await listen();
+  const sockets = captureSockets();
+  const [host, first, second] = await startRoom(2);
+  const received = vi.fn();
+  for (const socket of sockets.slice(1)) {
+    socket.on("message", (_, binary) => {
+      if (binary) received();
+    });
+  }
+  sockets[1].send(new Uint8Array([254, 0, 4, 33]));
+  sockets[1].send(new Uint8Array([0, 8]));
+  await vi.waitFor(() => expect(host.state.packet).toHaveBeenCalled());
+
+  for (const bytes of [
+    [254, 0, 6],
+    [254, 0, 7, 44],
+    [254, 0, 12, 55],
+  ])
+    sockets[0].send(new Uint8Array(bytes));
+
+  sockets[0].queued = 32768;
+  host.link.broadcast(new Uint8Array([3]).buffer);
+  sockets[0].queued = 0;
+  sockets[0].send(new Uint8Array([254, 0, 4, 77]));
+  const result = new Uint8Array([5]).buffer;
+  host.link.broadcast(result, true);
+  await vi.waitFor(() => {
+    for (const guest of [first, second])
+      expect(guest.state.packet).toHaveBeenLastCalledWith(0, result);
+  });
+  expect(first.state.packet).toHaveBeenCalledTimes(1);
+  expect(received).toHaveBeenCalledTimes(3);
+  expect(second.state.packet).toHaveBeenNthCalledWith(
+    1,
+    0,
+    new Uint8Array([77]).buffer,
+  );
+});
+
+test("counts every relayed copy against the host's traffic limit", async () => {
+  await listen();
+  const sockets = captureSockets();
+  const [host] = await startRoom(2);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  cleanup.push(() => vi.useRealTimers());
+  for (let i = 0; i < 376; i++) sockets[0].send(new Uint8Array([254, 0, 6, 3]));
+  await vi.waitFor(() => expect(host.state.closed).toHaveBeenCalled());
+});
+
+test("asks an unversioned guest to reload before joining an updated host", async () => {
+  await listen();
+  const guest = await openSocket(location.host);
+  await register(guest);
+  const host = openPlayer();
+  host.link.create(0, false);
+  await vi.waitFor(() => expect(host.state.room).toBeTruthy());
+
+  const response = vi.fn();
+  guest.on("message", (data) => response(JSON.parse(data.toString())));
+  guest.send(JSON.stringify({ type: "join", id: host.state.room!.id }));
+  await vi.waitFor(() =>
+    expect(response).toHaveBeenCalledWith({
+      type: "error",
+      message: "Game updated. Reload this tab.",
+    }),
+  );
+  expect(host.state.room!.players).toHaveLength(1);
+});
 
 test("only the host can send one result, even if its ordinary queue is full", async () => {
   await listen();
@@ -267,7 +427,7 @@ test("only the host can send one result, even if its ordinary queue is full", as
   await vi.waitFor(() => expect(second.state.packet).toHaveBeenCalled());
   expect(received).toHaveBeenCalledTimes(1);
 
-  sockets[0].congested = true;
+  sockets[0].queued = 2 ** 21;
   const result = new Uint8Array([8]).buffer;
   host.link.broadcast(result, true);
   sockets[0].send(new Uint8Array([255, 9]));

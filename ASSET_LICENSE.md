@@ -1,6 +1,6 @@
 # Corgi Rush licensing
 
-Copyright © 2026 Fedor Cherashev
+Copyright © 2026 Ted Cherashev
 
 ## Code
 
@@ -10,7 +10,7 @@ and animate models.
 
 ## Original models, artwork and branding
 
-Fedor Cherashev reserves all rights in the original Corgi Rush models,
+Ted Cherashev reserves all rights in the original Corgi Rush models,
 meshes, rigs, textures, artwork, name and logo to the extent protected by law.
 These materials are outside the MIT grant, including when a model is stored
 as data in source code or reproduced by a generator.
@@ -19,7 +19,7 @@ You may download and make local copies of these assets as needed to build,
 run, play and test Corgi Rush and your local changes. This includes converting
 assets to the formats required by the build. For any further use of these
 assets, including redistribution in a public build or reuse in another game,
-obtain permission from Fedor Cherashev unless otherwise permitted by law or
+obtain permission from Ted Cherashev unless otherwise permitted by law or
 applicable platform terms.
 
 You may refer to Corgi Rush by name to identify the project. No permission

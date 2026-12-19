@@ -48,6 +48,6 @@ Built with TypeScript, Three.js and Rapier. Run `bun run test` for the test suit
 
 ## License
 
-The **code** is available under the [MIT License](LICENSE). Fedor Cherashev reserves rights to the [original models, artwork, Corgi Rush name and logo](ASSET_LICENSE.md). You can build and play locally. Check the asset terms before publishing a fork or hosting a public copy.
+The **code** is available under the [MIT License](LICENSE). Ted Cherashev reserves rights to the [original models, artwork, Corgi Rush name and logo](ASSET_LICENSE.md). You can build and play locally. Check the asset terms before publishing a fork or hosting a public copy.
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) cover libraries, music, sounds, fonts and textures. In the game, open **Settings → Licenses**.

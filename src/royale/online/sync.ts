@@ -22,9 +22,12 @@ const inputSize = 11;
 const inputSequenceStep = 2;
 
 function shouldSendImmediately(previous: Command, next: Command) {
-  if (previous.x !== next.x || previous.z !== next.z) return true;
-  if (previous.aim !== next.aim || !!previous.sprint !== !!next.sprint)
-    return true;
+  if (!!previous.sprint !== !!next.sprint) return true;
+  const wasMoving = !!(previous.x || previous.z);
+  const moving = !!(next.x || next.z);
+  if (wasMoving !== moving) return true;
+  if (Math.hypot(previous.x - next.x, previous.z - next.z) > 0.05) return true;
+  if (Math.abs((previous.aim ?? 0) - (next.aim ?? 0)) > 0.05) return true;
   return actions.some((key) => next[key]);
 }
 
@@ -91,7 +94,7 @@ function createHost(
   compact: boolean,
 ) {
   const history = compact ? new HostHistory(humans) : undefined;
-  const writer = new SnapshotWriter();
+  const writer = new SnapshotWriter(compact);
   const commands: Command[] = Array(humans).fill(still);
   const held = commands.slice();
   const startedMoving = new Set<number>();

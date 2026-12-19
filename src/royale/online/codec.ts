@@ -4,6 +4,7 @@ import type { Jumper } from "../drop";
 import type R from "@dimforge/rapier3d-compat";
 
 const leanScale = 256;
+const separateEffects = 8;
 const signals: Signal[] = [
   "jump",
   "bite",
@@ -94,6 +95,12 @@ type Point = { x: number; y: number; z: number };
 export class SnapshotWriter {
   private view = new DataView(new ArrayBuffer(65536));
   private offset = 0;
+  private extras?: SnapshotWriter;
+
+  constructor(split = false) {
+    if (split) this.extras = new SnapshotWriter();
+  }
+
   private byte(n: number) {
     this.view.setUint8(this.offset++, n);
   }
@@ -150,10 +157,14 @@ export class SnapshotWriter {
       0,
     );
     this.uint(active);
+    const details = this.extras ?? this;
     for (const key of effects)
-      if (p[key] !== effectDefault(key)) this.float(p[key]);
+      if (p[key] !== effectDefault(key)) details.float(p[key]);
     if (seat) this.writeSeat(seat);
 
+    details.writeTumble(p);
+  }
+  private writeTumble(p: Pup) {
     this.byte(p.tumble?.links.length ?? 0);
     if (!p.tumble) return;
     this.float(p.tumble.duration);
@@ -208,7 +219,14 @@ export class SnapshotWriter {
     this.uint(tick);
     this.writeTime(m.time);
     this.byte(m.alive);
-    this.byte(+m.done + 2 * +m.storm + 4 * +m.final);
+    const flags = +m.done + 2 * +m.storm + 4 * +m.final;
+    this.byte(flags | (this.extras ? separateEffects : 0));
+    const boundary = this.offset;
+    if (this.extras) {
+      this.word(0);
+      this.extras.offset = 0;
+    }
+
     this.byte(m.event + 1);
     this.float(m.eventLeft);
     if (m.flight) {
@@ -222,7 +240,17 @@ export class SnapshotWriter {
     this.uint(previousTick);
     this.writeNotices(previous);
     this.writeNotices(events);
-    return this.view.buffer.slice(0, this.offset);
+    if (!this.extras) return this.view.buffer.slice(0, this.offset);
+
+    // Keep variable-length timers and ragdolls from shifting every dog and prop in a delta.
+    this.view.setUint16(boundary, this.offset);
+    const frame = new Uint8Array(this.offset + this.extras.offset);
+    frame.set(new Uint8Array(this.view.buffer, 0, this.offset));
+    frame.set(
+      new Uint8Array(this.extras.view.buffer, 0, this.extras.offset),
+      this.offset,
+    );
+    return frame.buffer;
   }
 
   private writeWorld(m: Match) {
@@ -250,12 +278,13 @@ function readFields<K extends string, V extends number | boolean>(
 
 export class SnapshotReader {
   private offset = 0;
-  private view: DataView;
+  private view: DataView<ArrayBuffer>;
   constructor(
     data: ArrayBuffer,
     private slot: number,
+    start = 0,
   ) {
-    this.view = new DataView(data);
+    this.view = new DataView(data, start);
   }
   private byte() {
     return this.view.getUint8(this.offset++);
@@ -318,13 +347,13 @@ export class SnapshotReader {
     const links = Array.from({ length: count }, () => this.readBody());
     return { duration, remaining, links };
   }
-  private readPup(flying: boolean) {
+  private readPup(flying: boolean, details: SnapshotReader) {
     if (!this.byte()) return;
     const pos = this.readPoint(),
       velocity = this.readPoint(),
       facing = this.float(),
       lean = this.signed() / leanScale;
-    const fields = this.readStats();
+    const fields = this.readStats(details);
     const seat = flying ? this.readSeat() : undefined;
     return {
       pos,
@@ -333,11 +362,11 @@ export class SnapshotReader {
       lean,
       fields,
       seat,
-      tumble: this.readTumble(),
+      tumble: details.readTumble(),
     };
   }
 
-  private readStats() {
+  private readStats(details: SnapshotReader) {
     const bits = this.byte();
     const state = readFields(flags, (i) => !!(bits & (1 << i)));
     const place = this.byte(),
@@ -351,7 +380,7 @@ export class SnapshotReader {
 
     const mask = this.uint();
     const timers = readFields(effects, (i) =>
-      mask & (1 << i) ? this.float() : effectDefault(effects[i]),
+      mask & (1 << i) ? details.float() : effectDefault(effects[i]),
     );
     return {
       ...state,
@@ -414,6 +443,11 @@ export class SnapshotReader {
       time = this.readTime(),
       alive = this.byte(),
       bits = this.byte();
+    const split = !!(bits & separateEffects);
+    const boundary = split ? this.word() : this.view.byteLength;
+    const details = split
+      ? new SnapshotReader(this.view.buffer, this.slot, boundary)
+      : this;
     const event = this.byte() - 1,
       eventLeft = this.float();
     const fields = {
@@ -428,7 +462,7 @@ export class SnapshotReader {
     const flight = m.flight
       ? { time: this.float(), lastLanding: this.float(), grounded: this.byte() }
       : undefined;
-    const pups = m.pups.map(() => this.readPup(!!flight));
+    const pups = m.pups.map(() => this.readPup(!!flight, details));
     [pups[this.slot], pups[0]] = [pups[0], pups[this.slot]];
     const { balls, cats } = this.readWorld(m);
     const loot = this.readLoot(m);
@@ -436,7 +470,7 @@ export class SnapshotReader {
     const previousTick = this.uint();
     const previous = this.readNotices();
     const events = this.readNotices();
-    if (this.offset !== this.view.byteLength)
+    if (this.offset !== boundary || details.offset !== details.view.byteLength)
       throw new RangeError("Invalid snapshot size");
     return {
       tick,

@@ -170,3 +170,21 @@ it("resumes full snapshots for a stalled guest and compresses again after depart
     room.close();
   }
 });
+
+it("keeps an effect on one dog from resending the rest of the pack and arena", () => {
+  const room = openRoom();
+  try {
+    const first = room.publish();
+    for (const slot of [1, 2]) room.deliver(slot, first);
+    room.games[0].player.bubble = 5;
+    const update = room.publish();
+    expect(update.byteLength).toBeLessThan(first.byteLength / 3);
+    room.deliver(1, update);
+    const guest = room.games[1];
+    expect(guest.pups[1].bubble).toBeCloseTo(room.games[0].player.bubble, 4);
+    expect(guest.player.bubble).toBe(0);
+    expect(guest.pups[15].pos.z).toBeCloseTo(room.games[0].pups[15].pos.z, 1);
+  } finally {
+    room.close();
+  }
+});

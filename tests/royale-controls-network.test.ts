@@ -115,3 +115,15 @@ it("refreshes idle controls without sending on every simulation step", () => {
   expect(packets.length).toBeGreaterThan(0);
   expect(packets.length).toBeLessThanOrEqual(30);
 });
+
+it("coalesces slight aim adjustments but sends a sudden reversal on the same step", () => {
+  const { send, packets, advanceHost } = startPair();
+  for (let i = 0; i < 60; i++) {
+    const aim = i * 0.006;
+    send({ x: Math.cos(aim), z: Math.sin(aim), aim });
+  }
+  expect(packets.length).toBeLessThanOrEqual(31);
+  advanceHost();
+  send({ x: -1, z: 0 });
+  expect(advanceHost().x).toBe(-1);
+});

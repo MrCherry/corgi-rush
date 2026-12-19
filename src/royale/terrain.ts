@@ -1,3 +1,4 @@
+import { distanceToWash } from "./mesa/wash";
 import { regions } from "./regions";
 
 export const axes = [0.18, 1.14, -0.64, -1.34, 0.57, -0.29];
@@ -84,13 +85,21 @@ export function elevationAt(region: number, x: number, z: number) {
     const radius = Math.sqrt(dx * dx + dz * dz);
     height += h * (1 - smooth(r * 0.21, r, radius));
   }
+
   const rise = [4.35, 2.5, 3.65, 4.2, 3.3, 2.45][region];
   const ripples =
     1.7 +
     1.05 * Math.cos(0.081 * x + 0.025 * z) +
     0.64 * Math.sin(0.126 * z - 0.051 * x);
   const relief = [1, 0.32, 0.94, 0.79, 0.55, 0.52][region];
-  const land = height * rise + ripples * relief;
+  let land = height * rise + ripples * relief;
+
+  if (region === 3) {
+    const channel = 1 - smooth(1, 12, distanceToWash(x, z));
+    const incision = (2.3 * land * channel) / (2 + land);
+    land = Math.max(0, land - incision);
+  }
+
   const bank = region === 4 ? smooth(10, 48, Math.abs(p.z)) : 1;
   return (
     land * bank * smooth(23, 54, radius) * (1 - smooth(size - 23, size, radius))

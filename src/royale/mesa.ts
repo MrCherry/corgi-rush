@@ -1,3 +1,4 @@
+import { distanceToWash } from "./mesa/wash";
 import { footpaths } from "./valley/paths";
 import { groves } from "./groves";
 import { plantDesert } from "./mesa/vegetation";
@@ -10,7 +11,6 @@ import {
   terrainBlendEnd,
   terrainGrid,
   landscapeLight,
-  ranges,
 } from "./valley/terrain";
 import { canyon } from "./mesa/canyon";
 import { ranch } from "./mesa/ranch";
@@ -73,6 +73,7 @@ function makeGround(radius: number, half: number) {
   const land = terrainGrid(radius, half);
   const position = land.attributes.position;
   const colors = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
+
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
       z = position.getZ(i),
@@ -80,22 +81,22 @@ function makeGround(radius: number, half: number) {
     const dunes = T.MathUtils.smoothstep(r, radius + 6, radius + 25);
     const y =
       elevationAt(3, x, z) +
-      ranges(x, z, radius + 69) * 20 +
       dunes *
         (1.34 +
           0.87 * Math.sin(0.28 * x + 0.16 * z) +
           0.61 * Math.cos(0.18 * x - 0.27 * z));
     position.setY(i, y);
-    const wind =
-      0.86 +
-      0.11 * Math.cos(0.35 * x + 0.12 * z) +
-      0.09 * Math.sin(0.41 * z - 0.16 * x) +
-      0.046 * Math.sin(0.7 * x + 0.43 * z);
-    const tracks =
-      0.19 * Math.exp(-((Math.abs(r - radius * 0.72) - 0.64) ** 2) * 13);
-    const value = (wind - tracks) * (1 - 0.32 * dunes);
-    colors.setXYZ(i, value * 1.35, value * 0.93, value * 0.86);
+
+    const light =
+      0.95 +
+      0.105 * Math.sin(0.104 * x + 0.079 * z + Math.sin(0.14 * z)) +
+      0.055 * Math.cos(0.27 * z - 0.113 * x) -
+      0.29 * dunes;
+    const wash = 1 - T.MathUtils.smoothstep(distanceToWash(x, z), 1, 11);
+    const bluff = T.MathUtils.smoothstep(y, 2, 9);
+    colors.setXYZ(i, light, wash, bluff);
   }
+
   land.setAttribute("color", colors);
   land.computeVertexNormals();
   return land;
@@ -120,7 +121,7 @@ function createDesert(
   const material = new T.MeshStandardMaterial({
     map,
     normalMap,
-    normalScale: new T.Vector2(0.29, 0.29),
+    normalScale: new T.Vector2(0.48, 0.48),
     vertexColors: true,
     roughness: 0.97,
   });
@@ -129,6 +130,7 @@ function createDesert(
     shader.uniforms.sand = { value: sand };
     shader.uniforms.viewer = viewer;
     shader.uniforms.trails = { value: paths.map };
+
     shader.vertexShader =
       `uniform vec3 viewer;
        attribute vec3 far_position,far_normal,far_color;
@@ -152,29 +154,34 @@ function createDesert(
           "vec3 objectNormal=mix(normal,far_normal,morph);",
         )
         .replace("#include <begin_vertex>", "vec3 transformed=canyonPoint;");
+
     shader.fragmentShader =
       "varying vec3 canyonPoint; uniform sampler2D sand,trails;\n" +
       shader.fragmentShader.replace(
-        "#include <map_fragment>",
+        "#include <color_fragment>",
         `
-      #include <map_fragment>
       vec2 p=vMapUv;
-      vec3 dust=texture2D(sand,p*.64).rgb*vec3(1.77,2.01,2.09);
-      vec2 swale=texture2D(sand,p.yx*.137).rg;
-      float wash=.54+.16*sin(p.x*1.26+p.y*1.08)+.15*sin(p.x*3.33-p.y*.61)+.14*(swale.x-.24);
-      dust*=.94+.49*swale.y;
+      vec2 wind=texture2D(sand,p.yx*.124).rg;
       vec2 grain=texture2D(map,p.yx*1.72).rg-vec2(.21);
-      vec3 trail=texture2D(trails,(canyonPoint.xz+grain*.69)/${paths.span}.+.5).rgb;
-      float packedSoil=smoothstep(.04,.88,trail.r);
-      vec3 clay=diffuseColor.rgb*vec3(1.22,.84,.62);
+      vec3 trail=texture2D(trails,(canyonPoint.xz+grain*.78)/${paths.span}.+.5).rgb;
+      float wash=smoothstep(.27,.88,vColor.g+1.9*(wind.x-.196)+grain.x*.83);
+      float drift=smoothstep(.13,.241,wind.x+grain.y*.15+.045*wash-.042*vColor.b);
+      vec3 dust=texture2D(sand,p*.64).rgb;
+      vec3 clay=diffuseColor.rgb*mix(vec3(1.12,.76,.62),vec3(1.26,.55,.31),vColor.b);
+      vec3 soil=mix(clay,dust*vec3(1.93,2.1,1.94),drift);
+      soil=mix(soil,clay*vec3(1.48,1.85,2.4),wash);
+      soil*=vColor.r*clamp(.77+2.03*wind.y,.7,1.21);
+
+      float edge=smoothstep(.018,.53,trail.r);
+      float rut=1.-smoothstep(.035,.22,abs(trail.r-.55));
+      vec3 road=mix(dust*vec3(2.45,3.26,2.47),diffuseColor.rgb*vec3(1.72,1.41,1.12),.41);
+      soil=mix(soil,road*(1.-.32*rut),edge);
       float baked=1.;
       #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
         vec2 edgeUV=abs(vDirectionalShadowCoord[0].xy-.5);
         baked=smoothstep(.34,.495,max(edgeUV.x,edgeUV.y));
       #endif
-      vec3 soil=mix(clay,dust,wash*(1.-packedSoil*.88));
-      soil*=mix(vec3(1.),vec3(.77,.71,.64),packedSoil);
-      diffuseColor.rgb=soil*(1.-.195*trail.g)*(1.-.51*trail.b*baked);
+      diffuseColor.rgb=soil*(1.-.36*trail.g)*(1.-.51*trail.b*baked);
     `,
       );
   };
@@ -273,20 +280,20 @@ export function makeMesa(
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
-  const key = new T.DirectionalLight(0xffcd86, 4.41);
+  const key = new T.DirectionalLight(0xffdb9f, 4.28);
   key.position.set(-25, 37, -61);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  const fill = new T.DirectionalLight(0xffdfca, 1.14);
+  const fill = new T.DirectionalLight(0xdcdeff, 1.35);
   fill.position.set(1, 2, 4);
   scene.add(
     key,
     key.target,
     fill,
-    new T.HemisphereLight(0xc3e0ff, 0xe29d81, 1.44),
+    new T.HemisphereLight(0xb9dbff, 0xf0ac86, 1.69),
   );
-  scene.fog = new T.FogExp2(0xe59a81, 0.00354);
-  const follow = landscapeLight(key, radius, scene.fog);
+  scene.fog = new T.FogExp2(0xe2a397, 0.00285);
+  const follow = landscapeLight(key, radius, scene.fog, 0.32);
 
   const loader = new T.TextureLoader().setPath("/royale/mesa/");
   const textures = new Map<string, T.Texture>();
@@ -308,7 +315,7 @@ export function makeMesa(
   cliffs.name = "Redrock cliffs";
   scene.add(floor, cliffs);
   plantDesert(scene, groves(3), load);
-  const animate = ranch(scene, radius, random);
+  const animate = ranch(scene, radius, random, load("../valley/botanic"));
   dust(scene, radius, random, clock);
 
   return {

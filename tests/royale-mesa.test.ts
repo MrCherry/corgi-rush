@@ -6,6 +6,8 @@ import { plantDesert } from "../src/royale/mesa/vegetation";
 import { Structure, paint, roof } from "../src/royale/lodges/structure";
 import { shelters } from "../src/royale/shelters";
 import { elevationAt } from "../src/royale/ground";
+import { groves } from "../src/royale/groves";
+import { footpaths } from "../src/royale/valley/paths";
 import { regions } from "../src/royale/regions";
 
 function getPlants(scene: T.Scene, name: string) {
@@ -146,4 +148,113 @@ it("keeps the high canyon walls visible on the wider horizon", () => {
   if (!(cliffs instanceof T.Mesh)) throw Error("Missing canyon cliffs");
   cliffs.geometry.computeBoundingBox();
   expect(cliffs.geometry.boundingBox!.max.y).toBeGreaterThan(35);
+});
+
+it("keeps the saguaros below two-storey eaves and rooted on their solid trunks", () => {
+  const { scene } = createRedrock();
+  const trees = groves(3).filter((t) => t.kind === "pine");
+  const eaves = Math.min(
+    ...shelters(3)
+      .filter((h) => h.loft)
+      .map((h) => h.height),
+  );
+
+  const transform = new T.Matrix4();
+  const root = new T.Vector3();
+  let checked = 0;
+  scene.traverse((mesh) => {
+    if (!(mesh instanceof T.InstancedMesh) || mesh.name !== "Saguaro") return;
+    mesh.geometry.computeBoundingBox();
+    const crown = mesh.geometry.boundingBox!.max.y;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, transform);
+      root.setFromMatrixPosition(transform);
+      const trunk = trees.find(
+        (t) => Math.hypot(t.x - root.x, t.z - root.z) < 0.001,
+      )!;
+      expect(root.y).toBeCloseTo(elevationAt(3, trunk.x, trunk.z), 4);
+      expect(crown * transform.elements[5]).toBeCloseTo(trunk.height, 3);
+      expect(trunk.height).toBeLessThan(eaves);
+      checked++;
+    }
+  });
+
+  expect(checked).toBeGreaterThan(0);
+  expect(checked).toBe(trees.length);
+});
+
+it.each([
+  [-80, -39],
+  [120, 58],
+])("cuts a walkable dry wash through the plateau at %i,%i", (x, z) => {
+  const bed = elevationAt(3, x, z);
+  for (const side of [-1, 1]) {
+    let previous = bed;
+    for (let d = 1; d <= 10; d++) {
+      const y = elevationAt(3, x, z + d * side);
+      expect(Math.abs(y - previous)).toBeLessThan(0.44);
+      previous = y;
+    }
+    expect(previous - bed).toBeGreaterThan(0.8);
+  }
+});
+
+it("leaves a path through desert scrub even at the edge of town", () => {
+  const { scene, update } = createRedrock();
+  const scrub = getPlants(scene, "Sagebrush");
+  const paths = footpaths(3);
+  const transform = new T.Matrix4();
+  for (const [x, z] of [
+    [-115, -76],
+    [92, 107],
+    [5, 62],
+  ]) {
+    update(0, 0, new T.Vector3(x, elevationAt(3, x, z), z));
+    expect(scrub.count).toBeGreaterThan(0);
+    for (let i = 0; i < scrub.count; i++) {
+      scrub.getMatrixAt(i, transform);
+      const root = new T.Vector3().setFromMatrixPosition(transform);
+      expect(paths.at(root.x, root.z)).toBeLessThan(0.26);
+      expect(root.y).toBeCloseTo(elevationAt(3, root.x, root.z), 1);
+    }
+  }
+});
+
+it("frames the landing zone with high mesas without blocking the outer ranches", () => {
+  const { scene } = createRedrock();
+  const cliffs = scene.getObjectByName("Redrock cliffs");
+  if (!(cliffs instanceof T.Mesh)) throw Error("Missing canyon cliffs");
+  const pos = cliffs.geometry.getAttribute("position");
+  const skyline = [0, 0, 0, 0];
+  let nearest = Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      z = pos.getZ(i);
+    const quadrant = (x > 0 ? 2 : 0) + (z > 0 ? 1 : 0);
+    skyline[quadrant] = Math.max(skyline[quadrant], pos.getY(i));
+    nearest = Math.min(nearest, Math.hypot(x, z));
+  }
+  expect(nearest).toBeGreaterThan(regions[3].size + 10);
+  expect(Math.min(...skyline)).toBeGreaterThan(65);
+});
+
+it("distinguishes all the frontier shops even on identical buildings", () => {
+  const signs = new Set<string>();
+  const homes = shelters(3);
+  const home = homes[0];
+  for (const index of homes.keys()) {
+    const b = new Structure(home.width, home.depth, home.height);
+    decorateLodge(b, home, index, 0x86503b);
+    const { geo } = b.build();
+    const { position, finish } = geo.attributes;
+    const lettering: number[] = [];
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i) - home.height;
+      if (finish.getX(i) === paint && y > 0.72 && y < 1.53)
+        lettering.push(position.getX(i));
+    }
+    expect(lettering.length).toBeGreaterThan(0);
+    signs.add(lettering.join());
+  }
+  expect(signs.size).toBe(homes.length);
 });

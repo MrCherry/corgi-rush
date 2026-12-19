@@ -1,4 +1,5 @@
-import { footpaths } from "../valley/paths";
+import { createMine } from "./mines";
+import { scatterDesert } from "./vegetation";
 import * as T from "three";
 import { elevationAt, fromLocal } from "../ground";
 import { Batch, point, TAU } from "../valley/geometry";
@@ -9,7 +10,6 @@ const boards = 0xaa6335,
   ivory = 0xffe6ba,
   roof = 0x583f3b,
   steel = 0x536069;
-const rock = new T.IcosahedronGeometry(1, 0);
 
 function barn(b: Batch) {
   b.box(0, 2, 0, 9, 4, 6, 0xa73425);
@@ -130,79 +130,7 @@ function windmill(scene: T.Scene, angle: number, r: number) {
   return (time: number) => spin.rotation.set(0, -angle, -time * 0.86, "YXZ");
 }
 
-function saguaro(b: Batch, random: () => number) {
-  const h = 3 + random() * 1.5;
-  const green = 0x387652;
-  b.beam(new V(), new V(0, h, 0), 0.235, green);
-  b.ball(new V(0, h, 0), 0.431, green);
-  for (let j = 0; j < 5; j++) {
-    const rib = point((j * TAU) / 5, 0.205);
-    b.beam(rib, rib.clone().setY(h), 0.034, 0x719649);
-  }
-  for (const s of [-1, 1]) {
-    const y = h * (0.26 + random() * 0.29);
-    const top = new V(s * 0.78, y + 0.74 + random() * 0.8, 0);
-    const trail = [
-      new V(0, y, 0),
-      new V(s * 0.56, y, 0),
-      new V(s * 0.78, y + 0.29, 0),
-      top,
-    ];
-    for (let i = 1; i < trail.length; i++) {
-      b.beam(trail[i - 1], trail[i], 0.17, green);
-      b.ball(trail[i], 0.337, green);
-    }
-    if (random() < 0.66)
-      b.ball(top.clone().add(new V(0.06, 0.172, 0.03)), 0.201, 0xfc4931);
-  }
-}
-
-function scrub(scene: T.Scene, r: number, random: () => number) {
-  const plants = new Batch();
-  for (let i = 0; i < 78; i++) {
-    const a = random() * TAU;
-    plants.at(point(a, r + 4.4 + random() * 8.6), -a, 0.55 + random() * 0.79);
-    saguaro(plants, random);
-  }
-  const growth = plants.mesh();
-  growth.castShadow = true;
-  scene.add(growth);
-  const litter = new Batch();
-  for (let i = 0; i < 1110; i++) {
-    const dist =
-      random() < 0.49 ? Math.sqrt(random()) * r : r + 1.5 + random() * 12;
-    const origin = point(random() * TAU, dist);
-    origin.y = elevationAt(3, origin.x, origin.z) - 0.027;
-    if (footpaths(3).at(origin.x, origin.z) > 0.3) continue;
-    const size = (dist < r ? 0.35 : 1.75) * (0.31 + random());
-    litter.at(origin, random() * TAU, size);
-    if (i % 3) {
-      litter.piece(
-        rock,
-        new V(),
-        new V(0.33, 0.19, 0.26),
-        [0x8c4d36, 0xb47448, 0xb45426][i % 3],
-      );
-      continue;
-    }
-    for (let j = 0; j < 17; j++) {
-      const a = TAU * random();
-      const cut = point(a, 0.091, 0.14);
-      const tip = point(a, 0.26 + random() * 0.31, 0.18 + random() * 0.46);
-      const edge = point(a + TAU * 0.25, 0.052);
-      litter.face(
-        j % 2 ? 0xa4a456 : 0xc9a351,
-        new V(),
-        cut.clone().add(edge),
-        tip,
-        cut.clone().sub(edge),
-      );
-    }
-  }
-  scene.add(litter.mesh());
-}
-
-function tumbleweeds(scene: T.Scene, radius: number, random: () => number) {
+function makeTumbleweed(random: () => number) {
   const branches: number[] = [];
   for (let i = 0; i < 44; i++) {
     const turn = new T.Quaternion().setFromEuler(
@@ -222,25 +150,35 @@ function tumbleweeds(scene: T.Scene, radius: number, random: () => number) {
       p = q;
     }
   }
+
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(branches, 3));
-  const bunch = new T.LineSegments(
+  return new T.LineSegments(
     geometry,
     new T.LineBasicMaterial({ color: 0x743c1f }),
   );
-  const moving = Array.from({ length: 5 }, () => bunch.clone());
+}
+
+function scatterTumbleweeds(
+  scene: T.Scene,
+  radius: number,
+  random: () => number,
+) {
+  const bunch = makeTumbleweed(random);
+  const moving = Array.from({ length: 9 }, () => bunch.clone());
   scene.add(...moving);
   const axis = fromLocal(3, 1, 0);
   const rotation = new V(axis.z, 0, -axis.x);
   return (time: number) => {
     for (let i = 0; i < moving.length; i++) {
-      const travel = time * (2.1 + 0.23 * i) + i * 21;
+      const travel = time * (2.1 + 0.23 * i) + i * 77;
       const along = (travel % (radius * 2.35)) - radius * 1.175;
       const at = fromLocal(
         3,
         along,
-        (-1) ** i * (4.7 + 9.2 * i) + Math.sin(travel * 0.36),
+        (-1) ** i * (4.7 + radius * 0.081 * i) + Math.sin(travel * 0.36),
       );
+
       const clump = moving[i];
       clump.position.set(
         at.x,
@@ -265,11 +203,12 @@ function tumbleweeds(scene: T.Scene, radius: number, random: () => number) {
 export function ranch(scene: T.Scene, radius: number, random: () => number) {
   const buildings = new Batch();
   for (const a of [-0.76, 1.15, 3.28, 4.52]) {
-    buildings.at(point(a, radius + 12), -a);
+    buildings.at(point(a, radius + 9), -a);
     barn(buildings);
-    buildings.at(point(a + 0.275, radius + 11), -a - 0.16);
+    buildings.at(point(a + 15 / radius, radius + 8), -a - 15 / radius);
     tank(buildings);
   }
+
   const posts = Math.ceil((TAU * (radius + 4.53)) / 2.49);
   for (let i = 0; i < posts; i++) {
     if (i % 19 < 4) continue;
@@ -280,14 +219,19 @@ export function ranch(scene: T.Scene, radius: number, random: () => number) {
     for (const y of [0.48, 1.01])
       buildings.box(1.24, y, 0.035, 2.56, 0.142, 0.08, boards);
   }
+
   const homes = buildings.mesh();
   homes.castShadow = homes.receiveShadow = true;
   scene.add(homes);
   const west = windmill(scene, 0.43, radius + 8.8);
   const east = windmill(scene, 2.63, radius + 9);
-  scrub(scene, radius, random);
-  const roll = tumbleweeds(scene, radius, random);
-  return (time: number) => {
+  const mine = createMine(scene, radius);
+  const scatter = scatterDesert(scene, radius, random);
+  const roll = scatterTumbleweeds(scene, radius, random);
+
+  return (time: number, focus: T.Vector3) => {
+    mine(time);
+    scatter(focus, time);
     west(time);
     east(time + 0.92);
     roll(time);

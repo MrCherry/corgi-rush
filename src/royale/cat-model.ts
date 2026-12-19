@@ -5,7 +5,7 @@ import { sampleSwat, swat } from "./cat-swat";
 const { sin, cos, PI, abs, sqrt } = Math;
 const { lerp, smoothstep, clamp } = T.MathUtils;
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
-const { Color } = T;
+const Color = T.Color;
 const tau = 2 * PI;
 const gallopLength = 2.5;
 const stance = 0.155;

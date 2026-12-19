@@ -1,8 +1,10 @@
 import { defineConfig } from "vite";
+import { precompressGame } from "./scripts/precompress";
 import { attachLobby } from "./server/index.mjs";
 
 export default defineConfig({
   plugins: [
+    precompressGame(),
     {
       name: "corgi-lobby",
       configureServer({ httpServer }) {

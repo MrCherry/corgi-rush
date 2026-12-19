@@ -299,10 +299,21 @@ function readStunUrl() {
   return url;
 }
 
-export function createLobby(countdown) {
+export function createLobby(countdown, directory = "dist") {
   const server = createServer(
-    existsSync("dist")
-      ? sirv("dist")
+    existsSync(directory)
+      ? sirv(directory, {
+          gzip: true,
+          etag: true,
+          maxAge: 0,
+          setHeaders(response, path) {
+            if (path.startsWith("/assets/"))
+              response.setHeader(
+                "Cache-Control",
+                "public,max-age=31536000,immutable",
+              );
+          },
+        })
       : (_, res) => res.writeHead(503).end("Build the game first."),
   );
 

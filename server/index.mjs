@@ -1,0 +1,282 @@
+import { existsSync } from "node:fs";
+import { createServer } from "node:http";
+import { randomBytes, randomInt } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import sirv from "sirv";
+import { WebSocketServer, WebSocket } from "ws";
+
+const capacity = 16,
+  maxPacket = 65536,
+  maxQueue = 1024 * 1024;
+function inRange(value, min, max) {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+function readProfile(value) {
+  const { name, coat, bandana, sex, ears } = value ?? {};
+  if (typeof name !== "string") return;
+  if (!name.trim() || name.length > 40 || /\p{Cc}/u.test(name)) return;
+  if (!inRange(coat, 0, 5) || !inRange(bandana, 0, 8)) return;
+  if (
+    !["male", "female"].includes(sex) ||
+    !["up", "left", "right"].includes(ears)
+  )
+    return;
+  return { name: name.trim(), coat, bandana, sex, ears };
+}
+function send(client, message) {
+  if (client.socket.readyState !== WebSocket.OPEN) return;
+  if (client.socket.bufferedAmount > maxQueue) {
+    if (!Buffer.isBuffer(message)) client.socket.terminate();
+    return;
+  }
+  client.socket.send(
+    Buffer.isBuffer(message) ? message : JSON.stringify(message),
+  );
+}
+function reject(client, message = "Invalid request.") {
+  send(client, { type: "error", message });
+}
+function findPeer(client, to) {
+  const game = client.game;
+  if (!game?.started || !inRange(to, 0, capacity - 1)) return;
+  if ((client.slot === 0) === (to === 0)) return;
+  return game.members[to];
+}
+function relay(client, data) {
+  const peer = findPeer(client, data[0]);
+  if (!peer || data.length < 2) return;
+  data[0] = client.slot;
+  send(peer, data);
+}
+function signal(client, { to, sdp }) {
+  const peer = findPeer(client, to);
+  if (!peer || typeof sdp !== "string" || client.signalled.has(to)) return;
+  if (!sdp || Buffer.byteLength(sdp) > 12000) return;
+  client.signalled.add(to);
+  send(peer, { type: "signal", from: client.slot, sdp });
+}
+
+function createRooms(clients, countdown) {
+  const waiting = new Map();
+  let refresh;
+
+  function list(client) {
+    send(client, {
+      type: "rooms",
+      rooms: Array.from(waiting.values(), (game) => game.room),
+    });
+  }
+
+  function publish() {
+    if (refresh) return;
+    refresh = setTimeout(() => {
+      refresh = undefined;
+      for (const client of clients)
+        if (client.profile && !client.game) list(client);
+    }, 50);
+  }
+
+  function start(game) {
+    game.started = true;
+    waiting.delete(game.room.id);
+    const seed = randomInt(1, 2 ** 31);
+    for (const client of game.members)
+      send(client, { type: "start", room: game.room, slot: client.slot, seed });
+    publish();
+  }
+
+  function update(game) {
+    const { room, members } = game;
+    room.players = members.map((member) => member.profile);
+    if (!room.bots && members.length === 1) {
+      clearTimeout(game.timer);
+      room.startsAt = 0;
+    } else if (!room.startsAt) {
+      room.startsAt = Date.now() + countdown;
+      game.timer = setTimeout(() => start(game), countdown);
+    }
+    members.forEach((member, slot) => {
+      member.slot = slot;
+      send(member, { type: "room", room, slot });
+    });
+    publish();
+  }
+
+  function enter(client, game) {
+    if (!game || game.members.length >= capacity)
+      return reject(client, "Room full or no longer available.");
+    game.members.push(client);
+    client.game = game;
+    client.signalled.clear();
+    update(game);
+  }
+
+  function create(client, { region, bots }) {
+    if (!inRange(region, -1, 5) || typeof bots !== "boolean")
+      return reject(client);
+    const id = randomBytes(9).toString("base64url");
+    const room = {
+      id,
+      region: region === -1 ? randomInt(6) : region,
+      bots,
+      players: [],
+      startsAt: 0,
+    };
+    const game = { room, members: [], started: false };
+    waiting.set(id, game);
+    enter(client, game);
+  }
+
+  function reset(client) {
+    client.game = null;
+    send(client, { type: "room", room: null, slot: -1 });
+    list(client);
+  }
+
+  function dissolve(game) {
+    clearTimeout(game.timer);
+    waiting.delete(game.room.id);
+    for (const guest of game.members.slice(1)) {
+      if (!guest) continue;
+      if (game.started) {
+        guest.game = null;
+        guest.socket.close(1000, "Host left");
+      } else reset(guest);
+    }
+    publish();
+  }
+
+  function leave(client) {
+    const { game, slot } = client;
+    if (!game) return;
+    if (!slot) dissolve(game);
+    else if (game.started) {
+      game.members[slot] = null;
+      for (const peer of game.members)
+        if (peer) send(peer, { type: "departed", slot });
+    } else {
+      game.members.splice(slot, 1);
+      update(game);
+    }
+    reset(client);
+  }
+
+  function register(client, msg) {
+    if (msg?.type !== "hello") return reject(client);
+
+    const profile = readProfile(msg?.profile);
+    if (
+      !profile ||
+      typeof msg.id !== "string" ||
+      !/^[a-f0-9]{32}$/.test(msg.id)
+    )
+      return reject(client);
+    client.profile = profile;
+    client.id = msg.id;
+    return list(client);
+  }
+
+  function handle(client, msg) {
+    if (!client.profile) return register(client, msg);
+    if (msg?.type === "leave") return leave(client);
+    if (msg?.type === "signal") return signal(client, msg);
+    if (client.game) return reject(client, "Leave your room first.");
+    switch (msg?.type) {
+      case "list":
+        return list(client);
+      case "create":
+        return create(client, msg);
+      case "join":
+        return enter(client, waiting.get(msg.id));
+      default:
+        return reject(client);
+    }
+  }
+  return { handle, leave };
+}
+
+function receive(client, rooms, data, binary) {
+  if (Date.now() >= client.resetAt) {
+    client.resetAt = Date.now() + 1000;
+    client.controls = client.frames = client.bytes = 0;
+  }
+
+  const host = client.game?.started && client.slot === 0;
+  client.bytes += data.length;
+  if (client.bytes > (host ? 32 * 1024 * 1024 : 256 * 1024))
+    return client.socket.terminate();
+  if (binary) {
+    if (++client.frames > (host ? 750 : 100)) return client.socket.terminate();
+    return relay(client, data);
+  }
+  if (++client.controls > 40 || data.length > 16384)
+    return client.socket.terminate();
+
+  let message;
+  try {
+    message = JSON.parse(data.toString());
+  } catch {
+    return reject(client);
+  }
+  rooms.handle(client, message);
+}
+
+export function createLobby(countdown = 15000) {
+  const server = createServer(
+    existsSync("dist")
+      ? sirv("dist")
+      : (_, res) => res.writeHead(503).end("Build the game first."),
+  );
+
+  const clients = new Set();
+  const rooms = createRooms(clients, countdown);
+  const sockets = new WebSocketServer({
+    server,
+    path: "/lobby",
+    maxPayload: maxPacket + 1,
+    verifyClient({ origin, req }) {
+      if (clients.size >= 256) return false;
+      if (!origin) return true;
+      return (
+        origin === "https://" + req.headers.host ||
+        origin === "http://" + req.headers.host
+      );
+    },
+  });
+
+  sockets.on("connection", (socket) => {
+    const client = { socket, alive: true, resetAt: 0, signalled: new Set() };
+    clients.add(client);
+    socket.on("pong", () => (client.alive = true));
+    socket.on("message", (data, binary) =>
+      receive(client, rooms, data, binary),
+    );
+    socket.on("error", () => socket.terminate());
+    socket.on("close", () => {
+      clients.delete(client);
+      rooms.leave(client);
+    });
+  });
+
+  const heartbeat = setInterval(() => {
+    for (const client of clients) {
+      if (!client.alive || !client.profile) client.socket.terminate();
+      else {
+        client.alive = false;
+        client.socket.ping();
+      }
+    }
+  }, 15000);
+  server.on("close", () => clearInterval(heartbeat));
+  return server;
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  createLobby().listen(
+    Number(process.env.PORT ?? 8080),
+    process.env.HOST ?? "127.0.0.1",
+  );
+}

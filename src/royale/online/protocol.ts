@@ -1,0 +1,37 @@
+export interface Profile {
+  name: string;
+  coat: number;
+  bandana: number;
+  sex: "male" | "female";
+  ears: "up" | "left" | "right";
+}
+export interface Room {
+  id: string;
+  region: number;
+  bots: boolean;
+  players: Profile[];
+  startsAt: number;
+}
+export interface Round {
+  room: Room;
+  slot: number;
+  seed: number;
+}
+export interface Link {
+  list(): void;
+  create(region: number, bots: boolean): void;
+  join(id: string): void;
+  leave(): void;
+  close(): void;
+  send(to: number, data: ArrayBuffer): void;
+  broadcast(data: ArrayBuffer): void;
+}
+export interface Callbacks {
+  rooms(rooms: Room[]): void;
+  room(room: Room | null, slot: number): void;
+  start(round: Round): void;
+  packet(from: number, data: ArrayBuffer): void;
+  departed(slot: number): void;
+  error(message: string): void;
+  closed(): void;
+}

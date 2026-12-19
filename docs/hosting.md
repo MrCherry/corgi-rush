@@ -1,0 +1,35 @@
+# Hosting Corgi Rush
+
+Use Node 24 LTS and npm from the repository root.
+
+```sh
+npm ci
+npm run host
+```
+
+Open http://127.0.0.1:8080/. The host command builds the game and starts one Node process serving both `dist/` and WebSocket upgrades at `/lobby`. For a prebuilt release run `npm start` with the matching dist, server, package files and production dependencies installed via `npm ci --omit=dev`. Restart after replacing dist. Vite preview alone has no lobby.
+
+Set `HOST` and `PORT` to change the listening address. Keep the loopback default behind a local TLS reverse proxy. For example, replace the domain in this Caddyfile with your DNS name.
+
+```caddyfile
+play.example.org {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Serve the game at the origin root. Preserve the public Host including any nonstandard port, the browser Origin and the WebSocket upgrade. Allow idle connections for at least 60 seconds. HTTPS clients use WSS automatically. Run a single instance per lobby. Rooms live in memory and disappear at restart. Limit connection bursts at the proxy and disable access logs if you need to avoid retaining addresses and invite URLs.
+
+## Session and wire format
+
+The browser generates a random 128-bit tab ID, saved in session storage when available and otherwise held in memory. The server keeps it private for the connection. There are no accounts, analytics or persistent server records. Names and looks in waiting rooms are public. An invite URL such as `/?room=abc` selects a public room. Peers may learn network addresses through WebRTC.
+
+- Send JSON text `hello` with lowercase hex `id` and `profile` as defined in `src/royale/online/protocol.ts`. All control messages use a `type` field. Receive `rooms` on registration and changes while browsing. Use `list` to refresh, `create` with region 0–5 or −1 for random and boolean bots, `join` with id, or `leave`. Invalid controls produce `error` with a message.
+- `room` updates include the roster and local slot. The 15-second countdown starts with bots enabled or at two humans. It resets if the second human leaves without bots. `startsAt` uses Unix milliseconds or zero while waiting. At `start`, all participants get one seed and fixed slots. The creator runs the simulation in slot zero. Guests leaving trigger `departed`. Host departure returns waiting guests to the list or closes active connections.
+- Each host–guest pair starts on relay. The host offers a negotiated unordered WebRTC data channel with ID zero and no retransmission. Each side sends one `signal` with destination `to` and SDP after ICE gathering. The server replaces the destination with `from`. No external STUN or TURN service is used. Expect relay across many NATs. A failed, unavailable or congested direct channel automatically uses WebSocket. Keep the socket open even when direct.
+- Binary relay frames prefix 1–65536 game bytes with one destination byte. The server validates the host–guest direction and replaces that byte with the sender slot. Game code must tolerate loss and reordering and validate payloads from other players. The host controls outcomes. There is no host migration or anti-cheat service.
+
+## Operating limits and checks
+
+One process accepts up to 256 sockets and 16 participants per room. Every 15 seconds it checks registration and pongs. Per socket per second, allow up to 40 controls of at most 16 KiB each, 100 guest or 750 host binary frames, and 256 KiB total inbound for guests or 32 MiB for active hosts. Excess traffic disconnects the sender. Relay queues above 1 MiB drop game frames. Size bandwidth for a fully relayed room at 15 copies of each host snapshot, typically 20 snapshots per second.
+
+Run `npm test -- tests/transport.test.ts` for loopback integration checks. These use real WebSockets and a test peer for WebRTC state transitions. To check a browser deployment, join from two devices, confirm the same countdown and arena, and inspect the data channel in browser WebRTC diagnostics. Repeat with UDP blocked to verify relay. Disconnect the host to check guest recovery.

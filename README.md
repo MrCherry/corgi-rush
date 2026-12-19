@@ -36,13 +36,19 @@ On touchscreens, move with the stick and swipe to look around. On iPad, choose *
 
 ## Play with friends
 
-**Over the internet with Tailscale** — everyone connects to the same tailnet. After installing dependencies, run `bun run host` on one computer. In a second terminal run `tailscale serve 8080`. Open the printed HTTPS URL yourself and share it with your friends. Keep both terminals open. [Setup and access](docs/hosting.md#playing-over-tailscale)
+**Share a link.** Only the host needs [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) (`brew install cloudflared` on macOS). Once the game dependencies are installed, run the following command.
 
-You can also [play on a LAN](docs/hosting.md#playing-on-a-lan) or [host a public server](docs/hosting.md#public-hosting).
+```sh
+bun run share
+```
+
+Open the printed HTTPS link and send it to your friends. They only need a browser. **Anyone with the link can join.** Press Ctrl+C to close the tunnel. Each run creates a new URL.
 
 Choose **Play online**, enter a name and select **Create room**. Use **Copy invite** before the countdown ends. No game accounts required.
 
 Keep the host tab open. It runs the match, even after the host gets knocked out.
+
+[Private Tailscale setup](docs/hosting.md#playing-over-tailscale) · [LAN](docs/hosting.md#playing-on-a-lan) · [Public server](docs/hosting.md#public-hosting)
 
 ## Development
 

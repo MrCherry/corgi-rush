@@ -9,6 +9,19 @@ bun run host
 
 Open http://127.0.0.1:8080/. The host command builds the game and starts one process serving `dist/` and WebSocket upgrades at `/lobby`. Development and preview also attach a lobby at the same path.
 
+## Temporary public link
+
+Run `bun run share` after installing [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/). The command builds an isolated copy and points a temporary public URL at a free loopback port. Use the HTTPS URL on every device. Anyone with the link can see and join waiting rooms. Press Ctrl+C to stop.
+
+In a 60-second Sakura Sound test, 16 simulated clients on one Mac used the game protocol without rendering. All 15 guests used the WebSocket relay. Both the host and guests used the public Cloudflare URL in the tunnel run. Each run recorded 900 guest round trips.
+
+| Route | Median RTT | 95th percentile | Longest gap between updates |
+| --- | ---: | ---: | ---: |
+| Local loopback | 1.8 ms | 3.4 ms | 63 ms |
+| Cloudflare Quick Tunnel | 37.9 ms | 123.1 ms | 434 ms |
+
+All 18,000 expected snapshot deliveries arrived in each run. Late updates can still cause visible stutter. Performance across different networks, devices and direct WebRTC links will vary.
+
 ## Playing over Tailscale
 
 1. Install [Tailscale](https://tailscale.com/download) on each device. Use the same tailnet or [share the host machine](https://tailscale.com/docs/features/sharing) with specific guests. Allow guests to reach the host on TCP 443. Machine sharing can expose other services too, so check the access rules first.

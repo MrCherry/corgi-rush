@@ -10,7 +10,6 @@ import { makePools } from "./pools";
 import { makeToys } from "./toys";
 import { makeLodges } from "./lodges";
 import { regions } from "./regions";
-import { lightArena } from "./environment";
 
 export function makeArena(region: number, renderer: T.WebGLRenderer) {
   const scene = new T.Scene();
@@ -22,8 +21,10 @@ export function makeArena(region: number, renderer: T.WebGLRenderer) {
     makeSakura,
     makeMoon,
   ][region];
-  const landscape = factory(scene, renderer, regions[region].size);
-  const lightingReady = lightArena(scene, region, renderer);
+  const landscape: ReturnType<typeof makeValley> & {
+    setReflections?: (enabled: boolean) => void;
+  } = factory(scene, renderer, regions[region].size, false);
+
   const interior = new T.Scene();
   scene.add(interior);
   const bridge = makeOverpass(interior, region);
@@ -31,9 +32,11 @@ export function makeArena(region: number, renderer: T.WebGLRenderer) {
   const lodges = makeLodges(interior, region);
   const pools =
     region === 1 || region === 2 ? makePools(interior, region) : undefined;
+
   return {
     scene,
-    lightingReady,
+    region,
+    setReflections: landscape.setReflections,
     interior,
     bridge,
     lodges,

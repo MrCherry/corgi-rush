@@ -16,13 +16,14 @@ export async function lightArena(
   scene: T.Scene,
   region: number,
   renderer: T.WebGLRenderer,
+  isCurrent = () => true,
 ) {
-  // PMREM needs a renderable half-float target, even on the Smooth preset.
   if (
     !renderer.extensions.has("EXT_color_buffer_float") &&
     !renderer.extensions.has("EXT_color_buffer_half_float")
   )
     return;
+
   const { file, intensity, hemisphere, fill } = probes[region];
   const url = `/royale/lighting/${file}.hdr`;
   let sky: T.DataTexture;
@@ -33,6 +34,11 @@ export async function lightArena(
     console.warn(`Missing light probe ${url}`, error);
     return;
   }
+  if (!isCurrent()) {
+    sky.dispose();
+    return;
+  }
+
   sky.mapping = T.EquirectangularReflectionMapping;
   sky.wrapS = T.RepeatWrapping;
   sky.name = file;

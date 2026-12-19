@@ -232,6 +232,14 @@ export class Lighting {
     this.uniforms.night.value = Number(surface === 2 || surface === 5);
     pools.forEach((p, i) => this.uniforms.pools.value[i].set(p.x, p.z, p.r));
   }
+  dispose() {
+    this.full.dispose();
+    this.bounce.dispose();
+    this.surface.geometry.dispose();
+    this.high.dispose();
+    this.ultra.dispose();
+    this.mix.dispose();
+  }
   draw(
     renderer: T.WebGLRenderer,
     scene: T.Scene,
@@ -241,10 +249,6 @@ export class Lighting {
     focus: boolean,
     disco: boolean,
   ) {
-    if (!quality || !renderer.extensions.has("EXT_color_buffer_float")) {
-      renderer.render(scene, camera);
-      return;
-    }
     const { x, y } = renderer.getDrawingBufferSize(this.dims);
     const u = this.uniforms;
     u.time.value = time;

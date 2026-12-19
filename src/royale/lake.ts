@@ -21,7 +21,7 @@ export const soundGLSL = `
 
 // Clip the mirrored camera at the waterline. The reflected scene includes
 // objects outside the main view, including the sky behind the player.
-export function lake(
+function makeMirror(
   scene: T.Scene,
   loader: T.TextureLoader,
   radius: number,
@@ -132,7 +132,7 @@ export function lake(
   let current = 0,
     last = -1;
   const at = new T.Vector3(99, 99, 99);
-  return (time: number, feet: T.Vector3) => {
+  function update(time: number, feet: T.Vector3) {
     m.uniforms.clock.value = time;
     const moving = feet.distanceToSquared(at) > 0.2;
     if (time - last > (moving ? 0.077 : 0.82) && feet.y < 0.14) {
@@ -141,5 +141,62 @@ export function lake(
       at.copy(feet);
       wakes[current].set(feet.x + (current % 2 ? 0.18 : -0.18), feet.z, time);
     }
+  }
+  return { water, update };
+}
+
+export function lake(
+  scene: T.Scene,
+  loader: T.TextureLoader,
+  radius: number,
+  sky: T.Texture,
+  reflections = true,
+) {
+  const clock = { value: 0 };
+  const surface = new T.Mesh(
+    new T.PlaneGeometry(1360, 1360),
+    new T.ShaderMaterial({
+      uniforms: { clock },
+      vertexShader: `
+        varying vec3 world;
+        void main() {
+          world = (modelMatrix * vec4(position, 1.)).xyz;
+          gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);
+        }`,
+      fragmentShader: `
+        uniform float clock;
+        varying vec3 world;
+        void main() {
+          vec3 view = cameraPosition - world;
+          float ripple = sin(world.z * 5. + sin(world.x * 2. + clock) + clock * 1.4);
+          float drift = ripple * (1. - smoothstep(4., 25., length(view)));
+          float glare = 1. - clamp(normalize(view).y + .04 * drift, 0., 1.);
+          vec3 lake = mix(vec3(.032,.21,.23), vec3(.67,.35,.37), glare * glare);
+          gl_FragColor = vec4(lake + .018 * drift, 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }),
+  );
+  surface.rotation.x = -Math.PI / 2;
+  surface.position.y = 0.085;
+  scene.add(surface);
+
+  let mirror: ReturnType<typeof makeMirror> | undefined;
+  function setReflections(enabled: boolean) {
+    surface.visible = !enabled;
+    if (enabled) mirror ??= makeMirror(scene, loader, radius, sky);
+    if (!mirror) return;
+    if (!enabled && mirror.water.visible)
+      mirror.water.getRenderTarget().dispose();
+    mirror.water.visible = enabled;
+  }
+  setReflections(reflections);
+  return {
+    setReflections,
+    update(time: number, feet: T.Vector3) {
+      if (surface.visible) clock.value = time;
+      else mirror?.update(time, feet);
+    },
   };
 }

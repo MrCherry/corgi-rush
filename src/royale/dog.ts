@@ -56,7 +56,7 @@ export interface Dog {
   readonly pawStrikes: number;
   pose(state: DogPose): void;
   setVisibility(weight: number): void;
-  updateCoat(projectedSize: number, indoors: number): void;
+  updateCoat(projectedSize: number, indoors: number, low?: boolean): void;
 }
 
 const { sin, cos, PI, min, max } = Math;
@@ -392,6 +392,7 @@ function progressiveGroom(mesh: THREE.BufferGeometry) {
       strands.push(i);
     else indices.push(a, b, c);
   }
+
   const base = indices.length;
   // Interleave regions of the authored groom to avoid growing a whole
   // patch of hair at once. Every rival shares this one immutable buffer.
@@ -401,7 +402,72 @@ function progressiveGroom(mesh: THREE.BufferGeometry) {
       indices.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
     }
   const order = new THREE.Uint32BufferAttribute(indices, 1);
-  return { order, base, extra: strands.length };
+  const distant = simplifyCoat(mesh, counts);
+  return { order, base, extra: strands.length, distant };
+}
+
+function shareCoat(
+  geometry: THREE.BufferGeometry,
+  indices: THREE.BufferAttribute,
+) {
+  const mesh = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(geometry.attributes))
+    mesh.setAttribute(name, attribute);
+  mesh.setIndex(indices);
+  return mesh;
+}
+
+// The artist exports the scarf last. Share the original buffers and omit
+// its contiguous indices when the player chooses a natural coat.
+function makeBareCoat(geometry: THREE.BufferGeometry) {
+  const flags = geometry.getAttribute("_coatmask"),
+    indices = geometry.index!;
+  let end = indices.count;
+  while (end >= 3 && flags.getW(indices.getX(end - 3)) === 0) end -= 3;
+  const bare = shareCoat(geometry, indices);
+  bare.setDrawRange(0, end);
+  return bare;
+}
+
+function clusterVertices(geometry: THREE.BufferGeometry, counts: Uint16Array) {
+  const { position, skinIndex, _coatmask } = geometry.attributes;
+  const cells = new Map<number, number>();
+  const vertices = new Uint32Array(position.count);
+  const cellsPerMeter = 48;
+  for (let i = 0; i < position.count; i++) {
+    if (counts[i] === 1) {
+      vertices[i] = i;
+      continue;
+    }
+    const x = Math.round(position.getX(i) * cellsPerMeter);
+    const y = Math.round(position.getY(i) * cellsPerMeter);
+    const z = Math.round(position.getZ(i) * cellsPerMeter);
+    const piece = skinIndex.getX(i) * 2 + _coatmask.getW(i);
+    const key = ((piece * 256 + x) * 256 + y) * 256 + z;
+    const first = cells.get(key) ?? i;
+    if (first === i) cells.set(key, i);
+    vertices[i] = first;
+  }
+
+  return vertices;
+}
+
+function simplifyCoat(geometry: THREE.BufferGeometry, counts: Uint16Array) {
+  const vertices = clusterVertices(geometry, counts);
+  const order = [];
+  const source = geometry.index!;
+  for (let i = 0; i < source.count; i += 3) {
+    const a = vertices[source.getX(i)];
+    const b = vertices[source.getX(i + 1)];
+    const c = vertices[source.getX(i + 2)];
+    if (counts[a] === 1 && counts[b] === 1 && counts[c] === 1) continue;
+    if (a !== b && b !== c && c !== a) order.push(a, b, c);
+  }
+  const dressed = shareCoat(
+    geometry,
+    new THREE.Uint32BufferAttribute(order, 1),
+  );
+  return { dressed, bare: makeBareCoat(dressed) };
 }
 
 function shapeBuild(skeleton: THREE.Skeleton, sex: Appearance["sex"]) {
@@ -430,6 +496,7 @@ export async function loadDogs(): Promise<
     texture.anisotropy = 8;
     return texture;
   }
+
   const [{ scene: model }, headCoat, bodyCoat] = await Promise.all([
     new GLTFLoader().loadAsync("/royale/dog/shortstack.glb"),
     loadCoat("ruff"),
@@ -439,28 +506,19 @@ export async function loadDogs(): Promise<
   const geometry = (model.getObjectByName("Shortstack") as THREE.SkinnedMesh)
     .geometry;
   const groom = progressiveGroom(geometry);
-  // The artist exports the scarf last. Share the original buffers and omit
-  // its contiguous indices when the player chooses a natural coat.
-  const bare = new THREE.BufferGeometry();
-  for (const [name, attribute] of Object.entries(geometry.attributes))
-    bare.setAttribute(name, attribute);
-  bare.setIndex(geometry.index);
-  const flags = geometry.getAttribute("_coatmask"),
-    indices = geometry.index!;
-  let end = indices.count;
-  while (end >= 3 && flags.getW(indices.getX(end - 3)) === 0) end -= 3;
-  bare.setDrawRange(0, end);
+  const bare = makeBareCoat(geometry);
+
   return (id, color, coat, look = defaultAppearance) => {
     const root = clone(model) as THREE.Group;
     const mesh = root.getObjectByName("Shortstack") as THREE.SkinnedMesh;
     const rival = id !== 0 && color >= 0;
     if (rival) {
-      mesh.geometry = new THREE.BufferGeometry();
-      for (const [name, attribute] of Object.entries(geometry.attributes))
-        mesh.geometry.setAttribute(name, attribute);
-      mesh.geometry.setIndex(groom.order);
+      mesh.geometry = shareCoat(geometry, groom.order);
       mesh.geometry.setDrawRange(0, groom.base);
     } else mesh.geometry = color < 0 ? bare : geometry;
+    const close = mesh.geometry;
+    const distant = color < 0 ? groom.distant.bare : groom.distant.dressed;
+
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.64, 0), 2.6);
     const skylight = { value: 1 };
@@ -474,9 +532,11 @@ export async function loadDogs(): Promise<
       skylight,
     );
     mesh.material = material;
+
     shapeBuild(mesh.skeleton, look.sex);
     const animate = animator(mesh.skeleton.bones, id, root, look.ears);
     let pawStrikes = 0;
+
     return {
       root,
       body: mesh.skeleton.getBoneByName("body")!,
@@ -493,8 +553,14 @@ export async function loadDogs(): Promise<
         material.opacity = weight;
         mesh.castShadow = weight > 0.5;
       },
-      updateCoat(projectedSize, indoors) {
+      updateCoat(projectedSize, indoors, low = false) {
         skylight.value = 1 - 0.38 * indoors;
+        if (low && id !== 0 && projectedSize < 0.12) {
+          mesh.geometry = distant;
+          return;
+        }
+
+        mesh.geometry = close;
         if (!rival) return;
         const coverage = smoothstep(projectedSize, 0.17, 0.57);
         mesh.geometry.setDrawRange(

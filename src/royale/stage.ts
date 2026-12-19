@@ -7,9 +7,9 @@ import { loadDogs, type Dog } from "./dog";
 import { makeArena } from "./arena";
 import { below } from "./ground";
 import { stanceSlope } from "./locomotion";
-import { Lighting } from "./rays";
+import { Graphics } from "./graphics";
+import type { Patch } from "./regions";
 import { Props, pawShadow } from "./props";
-import { SunShadows } from "./sun-shadows";
 import { packSize, scarves, type Match, type Notice } from "./match";
 import { prefs, el } from "./menu";
 import { Tracks } from "./tracks";
@@ -27,13 +27,14 @@ const smooth = (a: number, b: number, dt: number, rate = 10) =>
 export class Stage {
   private renderer = new T.WebGLRenderer({
     canvas: el("game") as HTMLCanvasElement,
-    antialias: true,
+    antialias: prefs.quality !== 0,
     powerPreference: "high-performance",
   });
   private actors = new T.Group();
   private arenas: ReturnType<typeof makeArena>[] = [];
   private arena!: ReturnType<typeof makeArena>;
-  private lighting = new Lighting();
+  private graphics = new Graphics(this.renderer);
+  private pools: Patch[] = [];
   private disco = false;
   camera = new T.PerspectiveCamera(54, 1, 0.05, 520);
   private title = new TitleScene();
@@ -52,7 +53,6 @@ export class Stage {
   private biteCamera = new BiteCamera();
   private focus = new Int16Array(packSize);
   private groundHeight?: (x: number, z: number, y: number) => number;
-  private sunShadows = new SunShadows();
   private contacts = Array.from({ length: packSize }, () =>
     pawShadow(1.37, 2.24, 0.094),
   );
@@ -138,23 +138,13 @@ export class Stage {
     this.actors.add(dog.root);
   }
   resize() {
-    if (this.arena)
-      this.sunShadows.configure(
-        this.arena.scene,
-        prefs.quality,
-        this.renderer.capabilities.maxTextureSize,
-      );
     const width = innerWidth,
       height = innerHeight;
-    const pixels = [1400000, 2700000, 4900000][prefs.quality];
-    this.renderer.setPixelRatio(
-      Math.min(
-        devicePixelRatio,
-        [0.95, 1.3, 2][prefs.quality],
-        Math.sqrt(pixels / width / height),
-      ),
-    );
-    this.renderer.setSize(width, height, false);
+    this.graphics.resize(prefs.quality, width, height, devicePixelRatio);
+    const low = prefs.quality === 0;
+    this.props.setReducedEffects(low);
+    if (low) this.tracks.reset();
+
     this.camera.clearViewOffset();
     this.camera.aspect = width / height;
     if (this.dress) {
@@ -169,6 +159,7 @@ export class Stage {
       );
     }
     this.camera.updateProjectionMatrix();
+    if (this.arena) return this.graphics.configure(this.arena, this.pools);
   }
   start(match?: Match) {
     const wardrobe = !match;
@@ -182,16 +173,18 @@ export class Stage {
     this.camera.up.set(0, 1, 0);
     this.indoors = this.shoulder = 0;
     this.groundHeight = (x, z, y) => below(region, x, z, y);
+
     this.arena = this.arenas[region] ??= makeArena(region, this.renderer);
     this.arena.interior.visible = !wardrobe;
     this.arena.scene.add(this.actors);
     this.renderer.toneMapping = this.arena.toneMapping;
     this.renderer.toneMappingExposure = this.arena.exposure;
-    this.lighting.terrain(region, match?.terrain.pools ?? []);
+    this.pools = match?.terrain.pools ?? [];
     this.dancing = false;
     this.disco = false;
     this.dress = wardrobe;
-    this.resize();
+    const ready = this.resize();
+
     this.props.reset();
     this.hits.reset();
     this.tracks.reset();
@@ -201,13 +194,14 @@ export class Stage {
     this.camera.fov = 55;
     this.center.set(portraitX, 0, 0);
     if (match) this.center.copy(match.player.pos);
+
     for (const [i, dog] of this.dogs.entries()) {
       this.shadows[i].visible = dog.root.visible = !wardrobe || !i;
       this.shadows[i].quaternion.identity();
       dog.setVisibility(1);
       dog.root.rotation.set(0, 0, 0, "YXZ");
     }
-    return this.arena.lightingReady;
+    return ready;
   }
   async loadTitle(progress: (ratio: number) => void) {
     const manager = T.DefaultLoadingManager;
@@ -225,13 +219,13 @@ export class Stage {
         resolve();
       };
     });
-    this.enterTitle();
-    await Promise.all([done, this.arena.lightingReady]);
+    await Promise.all([done, this.enterTitle()]);
     this.lobby(0.016);
   }
   enterTitle() {
-    this.start();
+    const ready = this.start();
     this.title.reset();
+    return ready;
   }
   lobby(dt: number) {
     this.time += dt;
@@ -301,7 +295,7 @@ export class Stage {
         this.shake = Math.min(0.15, 0.05 + e.value! * 0.002);
       if (e.kind === "crash") this.shake = 0.18;
     }
-    if (e.contact || e.kind === "snap")
+    if (prefs.quality !== 0 && (e.contact || e.kind === "snap"))
       this.hits.snap(e, this.motion.dogs[e.source ?? e.id].heading);
     if (e.contact && prefs.blood) this.hits.emit(e.contact);
     this.props.event(e);
@@ -371,6 +365,7 @@ export class Stage {
           (1 - T.MathUtils.smoothstep(angle, 0, 1.49));
       }
     }
+
     this.shoulder = smooth(this.shoulder, framing, dt, 5);
     const frame =
       this.shoulder *
@@ -388,6 +383,7 @@ export class Stage {
       : 0;
     const focus = Math.abs(overShoulder);
     const pitch = restingPitch + this.elevation + 0.2 * frame - 0.125 * focus;
+
     const portrait = Math.max(0, 1.2 - this.camera.aspect);
     const outside = (5.05 + 0.9 * portrait - 1.3 * this.face) * this.zoom;
     const inside = (2.42 + 0.48 * portrait) * Math.min(1.24, this.zoom);
@@ -430,6 +426,7 @@ export class Stage {
       (speedUp ? 6 : player.fury ? 3 : 0) -
       5 * focus * (1 - this.indoors);
     this.camera.fov = smooth(this.camera.fov, fov, dt);
+
     this.flight.update(
       match,
       this.motion,
@@ -458,7 +455,15 @@ export class Stage {
     }
     this.camera.lookAt(this.aim);
     this.camera.updateProjectionMatrix();
-    this.cats.update(match.cats, match.region, this.time);
+
+    const lowQuality = prefs.quality === 0;
+    this.cats.update(
+      match.cats,
+      match.region,
+      this.time,
+      lowQuality ? this.camera.position : undefined,
+    );
+
     for (const p of match.pups) {
       const i = p.id,
         dog = this.dogs[i],
@@ -468,6 +473,7 @@ export class Stage {
       const age = p.alive ? 0 : match.time - p.death + finish;
       s.visible = dog.root.visible = age < 1.6;
       if (!s.visible) continue;
+
       const land = below(match.region, point.x, point.z, point.y - 0.16);
       const dy = point.y - 0.52 - land;
       const contact =
@@ -497,6 +503,7 @@ export class Stage {
         29,
       );
       dog.root.rotation.z = smooth(dog.root.rotation.z, roll * contact, dt, 22);
+
       const visibility = 1 - T.MathUtils.smoothstep(age, 1.18, 1.6);
       // Shorten the transition from a shoulder view to first person next
       // to walls. Looking up from ground level needs extra room for the tail.
@@ -517,7 +524,9 @@ export class Stage {
       dog.updateCoat(
         this.camera.projectionMatrix.elements[5] / Math.max(clearance, 0.1),
         room,
+        lowQuality,
       );
+
       view.pose.time = this.time;
       view.pose.dt = dt;
       const seat = match.flight?.seats[i];
@@ -558,14 +567,14 @@ export class Stage {
       }
       this.focus[i] = target;
       view.pose.attentive = target >= 0;
+
       dog.pose(view.pose);
       if (seat?.flying && seat.canopy < 1)
         this.flight.attach(seat.id, dog, seat.canopy);
       this.normal.set(-dx, 1, -dz).normalize();
       s.quaternion.setFromUnitVectors(this.up, this.normal);
       if (!i) this.cursor.quaternion.copy(s.quaternion);
-      // Only local occlusion should disappear on takeoff. The sun still
-      // projects the actual airborne silhouette onto whatever is below.
+
       const shade =
         visibility * nearEye * (1 - T.MathUtils.smoothstep(dy, 0.025, 1.05));
       s.visible = shade > 0.001;
@@ -580,9 +589,12 @@ export class Stage {
           );
         s.position.set(point.x, land + lift, point.z);
         s.rotateY(dog.root.rotation.y);
-        const detail = 1 - T.MathUtils.smoothstep(clearance, 13, 23);
+        const detail = lowQuality
+          ? 0
+          : 1 - T.MathUtils.smoothstep(clearance, 13, 23);
         this.contacts[i].update(dog.paws, shade, detail);
       }
+
       if (p.fury > 0 && Math.random() < dt * 22)
         this.props.burst(
           point.x,
@@ -592,6 +604,7 @@ export class Stage {
           [0xff531e, 0xffd020],
         );
     }
+
     this.cursor.position.set(
       pos.x,
       below(match.region, pos.x, pos.z, pos.y - 0.16) + 0.107,
@@ -602,6 +615,7 @@ export class Stage {
     this.cursor.material.color.setHex(
       player.fury ? 0xff391e : player.dancing ? 0x49fffe : 0xffea48,
     );
+
     this.paws.copy(this.dogs[player.id].root.position);
     const hiddenLanding = this.arena.lodges.update(
       this.paws,
@@ -620,8 +634,16 @@ export class Stage {
       hiddenLanding,
       this.camera.position,
     );
-    this.tracks.update(match, this.dogs, this.time);
-    this.hits.update(match, this.motion, this.time, dt, prefs.blood);
+
+    if (!lowQuality) this.tracks.update(match, this.dogs, this.time);
+    this.hits.update(
+      match,
+      this.motion,
+      this.time,
+      dt,
+      prefs.blood,
+      lowQuality,
+    );
     this.props.update(
       match,
       this.time,
@@ -642,24 +664,29 @@ export class Stage {
       dt,
       previous < exposure ? 2.8 : 5,
     );
+
     if (this.dress) {
+      const low = prefs.quality === 0;
       for (const [i, dog] of this.dogs.entries()) {
         if (!dog.root.visible) continue;
         const distance = this.camera.position.distanceTo(dog.root.position);
-        dog.updateCoat(this.camera.projectionMatrix.elements[5] / distance, 0);
-        this.contacts[i].update(dog.paws);
+        dog.updateCoat(
+          this.camera.projectionMatrix.elements[5] / distance,
+          0,
+          low,
+        );
+        this.contacts[i].update(dog.paws, 1, low ? 0 : 1);
       }
     }
+
     this.arena.landscape.update(
       this.time,
       dt,
       this.dress ? this.center : this.paws,
     );
-    this.lighting.draw(
-      this.renderer,
+    this.graphics.draw(
       this.arena.scene,
       this.camera,
-      prefs.quality,
       this.time,
       this.dress && !this.title.root.visible,
       this.disco,

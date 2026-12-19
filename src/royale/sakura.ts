@@ -299,6 +299,7 @@ export function makeSakura(
   scene: T.Scene,
   renderer: T.WebGLRenderer,
   radius: number,
+  reflections = true,
 ) {
   renderer.toneMapping = T.NeutralToneMapping;
   renderer.toneMappingExposure = 1.04;
@@ -321,15 +322,16 @@ export function makeSakura(
   const stones = boulders(scene, forest, rand, 4);
   const flutter = plantOrchard(scene, loader, rand, botanic);
   const flowers = plantShallows(scene, radius, rand);
-  const water = lake(scene, loader, radius, sky);
+  const water = lake(scene, loader, radius, sky, reflections);
   return {
+    setReflections: water.setReflections,
     update(time: number, _dt: number, focus: T.Vector3) {
       follow(focus);
       turf(time, focus);
       stones(focus);
       flowers(focus);
       flutter(time, focus);
-      water(time, focus);
+      water.update(time, focus);
     },
   };
 }

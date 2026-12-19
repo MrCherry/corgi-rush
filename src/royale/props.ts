@@ -205,6 +205,7 @@ export class Props extends T.Group {
     v: new T.Vector3(),
     life: 0,
   }));
+  private sparkLimit = this.sparks.length;
   private next = 0;
   private waves = Array.from(
     { length: 6 },
@@ -241,9 +242,17 @@ export class Props extends T.Group {
     this.waves.forEach((w) => (w.visible = false));
     this.sparks.forEach((s) => (s.life = 0));
   }
+  setReducedEffects(low: boolean) {
+    const limit = low ? Math.ceil(this.sparks.length / 4) : this.sparks.length;
+    if (limit === this.sparkLimit) return;
+    this.sparkLimit = limit;
+    this.sparks.forEach((s) => (s.life = 0));
+    this.pieces.count = this.next = 0;
+  }
   burst(x: number, y: number, z: number, count: number, colors = confetti) {
-    for (let i = 0; i < count; i++) {
-      const index = this.next++ % this.sparks.length;
+    const amount = Math.ceil((count * this.sparkLimit) / this.sparks.length);
+    for (let i = 0; i < amount; i++) {
+      const index = this.next++ % this.sparkLimit;
       const s = this.sparks[index];
       const a = Math.random() * tau,
         speed = 1 + Math.random() * 4;
@@ -306,6 +315,7 @@ export class Props extends T.Group {
     this.wall.material.uniforms.region.value = match.region;
     this.wall.material.uniforms.terrainHeights.value = groundMap(match.region);
     this.wall.material.uniforms.radius.value = r;
+
     for (const p of match.pups) {
       const bubble = this.bubbles[p.id];
       bubble.visible = p.alive && p.bubble > 0;
@@ -332,6 +342,7 @@ export class Props extends T.Group {
           .multiplyScalar(1 + 0.012 * Math.sin(4 * time));
       }
     }
+
     for (const [i, ball] of motion.balls.entries()) {
       const mesh = this.balls[i]!;
       mesh.position.copy(ball.at);
@@ -350,9 +361,18 @@ export class Props extends T.Group {
       wave.scale.addScalar(dt * 6.3);
       wave.visible = wave.material.opacity > 0;
     }
+    this.updateSparks(match, time, dt, camera);
+  }
+
+  private updateSparks(
+    match: Match,
+    time: number,
+    dt: number,
+    camera: T.Vector3,
+  ) {
     const o = this.object;
     let count = 0;
-    for (let i = 0; i < this.sparks.length; i++) {
+    for (let i = 0; i < this.sparkLimit; i++) {
       const s = this.sparks[i];
       s.life -= dt;
       if (s.life <= 0) o.scale.setScalar(0);
@@ -376,6 +396,7 @@ export class Props extends T.Group {
       o.updateMatrix();
       this.pieces.setMatrixAt(i, o.matrix);
     }
+
     this.pieces.count = count;
     this.pieces.instanceMatrix.needsUpdate = true;
   }

@@ -243,7 +243,7 @@ export function settings() {
     "Settings",
     `
    <section id="options">${(["music", "effects", "dogs", "voice"] as const).map((k) => `<label>${k === "dogs" ? "Barks" : k === "voice" ? "Announcer" : k}<input type="range" min="0" max="100" step="1" data-option="${k}" value="${prefs[k]}"><output>${prefs[k]}</output></label>`).join("")}
-   <label>Graphics<select data-option="quality">${["Smooth", "High · Ray tracing", "Ultra · Ray tracing"].map((name, i) => `<option value="${i}" ${prefs.quality === i ? "selected" : ""}>${name}</option>`).join("")}</select></label>
+   <label>Graphics<select data-option="quality">${["Low · Fast", "High", "Ultra"].map((name, i) => `<option value="${i}" ${prefs.quality === i ? "selected" : ""}>${name}</option>`).join("")}</select></label>
    <label>Mouse look<input type="checkbox" data-option="mouse" ${prefs.mouse ? "checked" : ""}></label>
    <label>Look speed<input type="range" min="30" max="200" step="5" data-option="sensitivity" value="${prefs.sensitivity}"><output>${prefs.sensitivity}%</output></label>
    <label>Keep horizon level<input type="checkbox" data-option="levelHorizon" ${prefs.levelHorizon ? "checked" : ""}></label>

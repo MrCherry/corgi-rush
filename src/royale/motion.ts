@@ -1,6 +1,7 @@
 import { Vector3, Quaternion, MathUtils } from "three";
 import { biteDuration } from "./fangs";
 import { step } from "./physics";
+import type { Airlift } from "./drop";
 import type { Match, Pup } from "./match";
 import type { Tumble } from "./physics";
 import type { DogPose } from "./dog";
@@ -34,10 +35,12 @@ class Snapshot {
   dance = 0;
   limp = 0;
   parts?: Parts;
-  read(p: Pup, row: number) {
-    this.row = row;
+  read(p: Pup, flight?: Airlift) {
+    const seat = flight?.seats[p.id];
+    this.row = seat?.row ?? 0;
+    this.at.copy(flight && seat?.onDeck ? flight.getDeckPosition(seat) : p.pos);
+
     const v = p.velocity;
-    this.at.copy(p.pos);
     this.heading = p.facing;
     this.verticalSpeed = v.y;
     this.clearance = this.at.y - p.floor - 0.52;
@@ -74,12 +77,13 @@ class DogMotion {
     speed: 0,
     airborne: false,
   };
-  capture(p: Pup, reset: boolean, row: number, attacker?: Pup) {
+  capture(p: Pup, reset: boolean, flight?: Airlift, attacker?: Pup) {
     const prev = this.before;
     this.before = this.after;
     this.after = prev;
-    this.after.read(p, row);
-    if (reset) this.before.read(p, row);
+    this.after.read(p, flight);
+    if (reset) this.before.read(p, flight);
+
     // A hit cancels the gameplay timer instantly. Hand the actual pose
     // to the ragdoll instead of fast-forwarding a whole bite in one tick.
     if (!reset && p.tumble && this.after.limp < 1 && !p.bite)
@@ -88,6 +92,7 @@ class DogMotion {
     // slow-motion finish, when physics still advances but match.time stops.
     if (reset || !p.connected || !p.bite) this.contact = undefined;
     if (p.connected && p.bite) this.contact ??= this.after.bite;
+
     // A hard landing also updates lastHurt, but has no sideways impulse.
     if (reset || p.sore > 0) this.hurtTicks = Infinity;
     else if (p.lastHurt > this.hurtStamp) {
@@ -170,6 +175,8 @@ class DogMotion {
 // Keep exactly one tick of history. Camera, nametags, shadows and meshes all
 // sample the same simulation instant even when display and physics rates differ.
 export class Motion {
+  private previousFlightTime = 0;
+  private flightTime = 0;
   dogs: DogMotion[] = [];
   balls: {
     from: Vector3;
@@ -180,14 +187,13 @@ export class Motion {
     q: Quaternion;
   }[] = [];
   capture(m: Match, reset = false) {
+    const time = m.flight?.time ?? 0;
+    this.previousFlightTime = reset ? time : this.flightTime;
+    this.flightTime = time;
+
     for (const p of m.pups) {
       const dog = (this.dogs[p.id] ??= new DogMotion());
-      dog.capture(
-        p,
-        reset,
-        m.flight?.seats[p.id].row ?? 0,
-        m.pups[p.lastAttacker],
-      );
+      dog.capture(p, reset, m.flight, m.pups[p.lastAttacker]);
     }
     m.balls.forEach(({ body }, i) => {
       const ball = (this.balls[i] ??= {
@@ -208,12 +214,15 @@ export class Motion {
       }
     });
   }
+  getFlightTime(t: number) {
+    return lerp(this.previousFlightTime, this.flightTime, t);
+  }
   sample(m: Match, t: number) {
+    const clock = this.getFlightTime(t);
     for (const p of m.pups) {
       const seat = m.flight?.seats[p.id];
       const dog = this.dogs[p.id];
       dog.sample(p, t, seat?.onDeck ? seat.walk : undefined);
-      const clock = (m.flight?.time ?? 0) - (1 - t) * step;
       dog.pose.pushOff =
         seat?.onDeck && !seat.aboard
           ? Math.max(0, (clock - seat.exited) / seat.windup)

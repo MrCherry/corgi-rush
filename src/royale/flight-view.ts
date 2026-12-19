@@ -3,7 +3,6 @@ import { readyLine, transportScale as scale } from "./air/layout";
 import { makeAircraft, makeChute } from "./aircraft";
 import { scarves, packSize, type Match } from "./match";
 import { restingPitch } from "./input";
-import { step } from "./physics";
 import { letterbox, floorContact, wingVortices } from "./air/cinema";
 import { unfold, doorsOpen } from "./drop";
 import type { Motion } from "./motion";
@@ -103,7 +102,8 @@ export class FlightView {
     const flight = match.flight;
     this.group.visible = !!flight?.active;
     if (!flight || !this.group.visible) return;
-    const t = max(0, flight.time - (1 - alpha) * step);
+
+    const t = motion.getFlightTime(alpha);
     const z = flight.z + flight.speed * (flight.time - t);
     const high = flight.altitude;
     const plane = this.aircraft.root;
@@ -117,6 +117,7 @@ export class FlightView {
         : 0.92 + 0.08 * unfold(t / 2.75);
       this.aircraft.update(t, ramp, t >= doorsOpen);
     }
+
     this.vapor.trail.visible = match.region !== 5;
     this.vapor.time.value = t;
     const player = flight.player;
@@ -124,6 +125,7 @@ export class FlightView {
       camera.aspect,
       cinematic && player.aboard ? 1 - unfold((t - 4.61) / 0.92) : 0,
     );
+
     this.shade.start(z);
     for (let i = 0; i < flight.seats.length; i++) {
       if (match.pups[i].absent)
@@ -135,6 +137,7 @@ export class FlightView {
     const patch = this.shade.patch;
     patch.visible = plane.visible && patch.count > 0;
     patch.instanceMatrix.needsUpdate = patch.visible;
+
     if (!player.flying) return;
     if (cinematic && player.aboard && t < rampCut) {
       flyby(t, high, z, camera, aim);

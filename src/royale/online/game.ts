@@ -27,9 +27,9 @@ export function createOnlineRound(
   const { room, slot, seed } = round;
   const match = new Match(seed, room.region);
   let sentResult = false;
-  function broadcast(frame: ArrayBuffer) {
+  function broadcast(frame: ArrayBuffer, recipients?: number) {
     if (sentResult) return;
-    link.broadcast(frame, match.done);
+    link.broadcast(frame, match.done, recipients);
     sentResult = match.done;
   }
 
@@ -41,6 +41,7 @@ export function createOnlineRound(
     link.send,
     broadcast,
     round.version === 2,
+    link.getDirectMask,
   );
   match.flyIn();
 

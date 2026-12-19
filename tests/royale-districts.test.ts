@@ -67,3 +67,20 @@ function checkVillages(region: number, size: number) {
     expect(below(region, p.x, p.z, top + 0.5)).toBeCloseTo(top);
   }
 }
+
+it("spreads lunar equipment beyond the central compound in every direction", () => {
+  const equipment = groves(5).filter((item) => item.kind !== "rock");
+  const sectors = Array<number>(8).fill(0);
+  let central = 0;
+  for (const { x, z } of equipment) {
+    const radius = Math.hypot(x, z);
+    if (radius < 48) central++;
+    if (radius < 96) continue;
+    const bearing = Math.atan2(x, z) + Math.PI;
+    sectors[Math.floor((bearing * 4) / Math.PI) % sectors.length]++;
+  }
+
+  expect(Math.min(...sectors)).toBeGreaterThanOrEqual(8);
+  expect(central).toBeLessThan(equipment.length / 5);
+  expect(equipment.length).toBeLessThan(groves(0).length / 3);
+});

@@ -171,10 +171,8 @@ it("grows lawns on village slopes, clears the beach and hides blades above the c
 
   coast.update(0, 0, new T.Vector3(70, 2, -54));
   expect(lawn.visible).toBe(true);
-  const shader = {
-    ...T.ShaderLib.lambert,
-    uniforms: {},
-  } as T.WebGLProgramParametersWithUniforms;
+  const uniforms: Record<string, T.IUniform> = {};
+  const shader = { ...T.ShaderLib.lambert, uniforms };
   lawn.material.onBeforeCompile(shader, renderer);
   const meadow = shader.uniforms.heightField.value;
   if (!(meadow instanceof T.DataTexture)) throw Error("No heightfield");

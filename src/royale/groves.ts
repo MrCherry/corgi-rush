@@ -98,22 +98,27 @@ function growCover(region: number) {
     }
   }
 
-  const clusters = [84, 88, 102, 72, 95, 14][region];
+  const clusters = [84, 88, 102, 72, 95, 37][region];
+  const lunar = region === 5;
+  const core = lunar ? 2 : 8;
+  const start = lunar ? 0 : 4;
+
   for (let i = 0; i < clusters; i++) {
     const a = 2.39996 * i;
     const d =
-      i < 8
+      i < core
         ? 13 + i * 3.9
-        : Math.sqrt((i - 4) / (clusters - 4)) * (radius - 11);
+        : Math.sqrt((i - start) / (clusters - start)) * (radius - 11);
     const cx = Math.sin(a) * d,
       cz = Math.cos(a) * d;
     const variety = [0.62, 0.31, 0.16, 0.5, 0.69, 0.42][region];
     const deciduous =
       random() <
       variety - (region === 0 ? 0.061 * elevationAt(region, cx, cz) : 0);
-    const count = Math.floor(10 + random() * 20);
+    const count = Math.floor(lunar ? 4 + random() * 7 : 10 + random() * 20);
     const across = 9 + random() * 14;
     const orient = random() * Math.PI;
+
     for (let j = 0; j < count; j++) {
       const b = random() * Math.PI * 2;
       const offset = across * Math.sqrt(random());

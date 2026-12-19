@@ -18,7 +18,7 @@ Open the local URL printed by Vite. Run `npm test` for the simulation and rig te
 Run `npm run host` to build the game and serve it alongside the lobby on `http://127.0.0.1:8080/`. Development and preview also include a lobby. For a public URL use the [hosting instructions](docs/hosting.md). Each server has its own room list. A loopback link works only on the same computer.
 
 1. Choose **Play online**, enter a display name and use **My corgi** to adjust your look. No account is required.
-2. Select a room or create one. Choose a map or Random, a 15-second, one-minute or three-minute countdown and optional bot fill. With fill enabled the countdown starts immediately. Otherwise it starts with the second player.
+2. Select a room or create one. Choose a map or Random and decide whether to fill empty slots with bots. The countdown defaults to 10 seconds. You can also choose 15 seconds, 1 minute or 3 minutes. With bot fill enabled the countdown starts immediately. Otherwise it starts with the second player.
 3. Share **Copy invite** before the countdown ends. The room is also visible in the public directory. First-time visitors can enter their name and select **Join invite**. Players with a remembered name join directly.
 4. Keep the host tab open. Pause shows the direct and relayed connection counts. The simulation continues during online pause and after elimination. A departing guest hands their seat to a bot if fill is enabled. If the host leaves, the match ends.
 

@@ -129,7 +129,7 @@ it("recovers from a disconnect and shares a newly created room", () => {
   const current = connect.mock.calls[1][1];
   current.rooms([]);
   find("Create room").onclick!();
-  expect(link.create).toHaveBeenCalledWith(-1, false, 15);
+  expect(link.create).toHaveBeenCalledWith(-1, false, 10);
 
   current.room(room, 0);
   find("Copy invite").onclick!();
@@ -199,6 +199,36 @@ async function openLocalLobby(
   cleanup.push(lobby.close);
   return page;
 }
+
+it.each([10, 15])(
+  "starts a bot room with a %i-second countdown",
+  async (seconds) => {
+    const { body, find } = await openLocalLobby(createLobby(), "Scout");
+    await vi.waitFor(() => expect(find("● Online")).toBeDefined());
+
+    const controls = body.listVisible();
+    const countdown = controls.find((node) =>
+      node.children.includes(find("Countdown · 15 sec")),
+    )!;
+    expect(countdown.children.map((option) => option.textContent)).toEqual([
+      "Countdown · 10 sec",
+      "Countdown · 15 sec",
+      "Countdown · 1 min",
+      "Countdown · 3 min",
+    ]);
+    expect(countdown.value).toBe("10");
+    if (seconds !== 10) countdown.value = String(seconds);
+
+    const fill = controls.find((node) =>
+      node.children.includes(find("Fill empty slots with bots")),
+    )!;
+    fill.children[0].checked = true;
+    find("Create room").onclick!();
+    await vi.waitFor(() =>
+      expect(find(`Starting in ${seconds}s`)).toBeDefined(),
+    );
+  },
+);
 
 it("recovers on the same origin when a static preview is replaced by the game server", async () => {
   const preview = createServer((_, response) =>

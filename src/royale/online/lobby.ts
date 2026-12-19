@@ -1,3 +1,4 @@
+import countdowns from "../../../server/countdowns.json";
 import { coats } from "../coats";
 import { scarves } from "../match";
 import { regions } from "../regions";
@@ -47,16 +48,13 @@ function buildPortrait(player: Profile) {
 function buildCountdown() {
   const delay = make("select");
   delay.setAttribute("aria-label", "Countdown");
-  for (const seconds of [15, 60, 180]) {
-    const option = make(
-      "option",
-      "",
-      "Countdown · " + (seconds === 15 ? "15 sec" : seconds / 60 + " min"),
-    );
+  for (const seconds of countdowns) {
+    const label = seconds < 60 ? seconds + " sec" : seconds / 60 + " min";
+    const option = make("option", "", "Countdown · " + label);
     option.value = String(seconds);
     delay.append(option);
   }
-  delay.value = "15";
+  delay.value = String(countdowns[0]);
   return delay;
 }
 

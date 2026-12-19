@@ -5,6 +5,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import sirv from "sirv";
 import { WebSocketServer, WebSocket } from "ws";
+import countdowns from "./countdowns.json" with { type: "json" };
 
 const capacity = 16,
   heartbeatMs = 15000,
@@ -160,7 +161,7 @@ function createRooms(clients, countdown, stunUrl) {
   }
 
   function create(client, { region, bots, seconds }) {
-    if (seconds !== undefined && ![15, 60, 180].includes(seconds))
+    if (seconds !== undefined && !countdowns.includes(seconds))
       return reject(client);
     if (!inRange(region, -1, 5) || typeof bots !== "boolean")
       return reject(client);
@@ -298,7 +299,7 @@ function readStunUrl() {
   return url;
 }
 
-export function createLobby(countdown = 15000) {
+export function createLobby(countdown) {
   const server = createServer(
     existsSync("dist")
       ? sirv("dist")
@@ -309,7 +310,7 @@ export function createLobby(countdown = 15000) {
   return server;
 }
 
-export function attachLobby(server, countdown = 15000) {
+export function attachLobby(server, countdown = countdowns[0] * 1000) {
   const clients = new Set();
   const rooms = createRooms(clients, countdown, readStunUrl());
   const sockets = new WebSocketServer({

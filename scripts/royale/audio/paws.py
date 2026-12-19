@@ -132,7 +132,7 @@ def save(groups):
     sf.write(dest, np.concatenate(pieces), SR, subtype="PCM_24", compression_level=.91)
     path = ROOT / "src/royale/audio/paws.ts"
     path.write_text("\n".join(sheet) + "\n")
-    subprocess.run([ROOT / 'node_modules/.bin/prettier', '--write', path], check=True)
+    subprocess.run(["bun", "fmt", path], cwd=ROOT, check=True)
     print(f"{count} takes · {offset / SR:.2f} s · {dest.stat().st_size} bytes")
 
 

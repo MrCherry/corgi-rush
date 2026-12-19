@@ -67,6 +67,7 @@ it("starts from the saved Low setting without HDR, shadow maps or extra passes",
   vi.stubGlobal("localStorage", {
     getItem: () => JSON.stringify({ quality: 0 }),
   });
+  vi.resetModules();
   const { settings, prefs } = await import("../src/royale/menu");
   settings();
   expect(modal.innerHTML).toContain('<option value="0" selected>Low');

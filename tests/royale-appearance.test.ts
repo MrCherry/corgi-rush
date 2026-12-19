@@ -15,6 +15,7 @@ it("opens a low graphics invite without changing the saved preset until the play
   });
 
   try {
+    vi.resetModules();
     const menu = await import("../src/royale/menu");
     expect(menu.prefs.quality).toBe(0);
     menu.save();
@@ -40,6 +41,7 @@ it("keeps saved colours when adding sex and ear choices to an older wardrobe", a
     setItem: (key: string, value: string) => saved.set(key, value),
   });
   try {
+    vi.resetModules();
     const menu = await import("../src/royale/menu");
     expect(menu.prefs).toMatchObject({ sex: "male", ears: "up" });
     menu.selectLook("sex-female");

@@ -55,6 +55,15 @@ const controls = new Controls(
   () => prefs.levelHorizon,
 );
 
+controls.onChange = () => {
+  if (!online?.submit || pause || !playing()) return;
+  const m = online.match;
+  const command = controls.peek(m.player.descending, m.flight!.player.onDeck);
+  online.submit(command, () =>
+    respond(m, { kind: "bite", id: 0, ...m.player.pos }),
+  );
+};
+
 function mix() {
   if (prefs.muted || document.hidden) sound.volume(0, 0, 0);
   else
@@ -524,6 +533,7 @@ function playFrame(m: Match, dt: number) {
       ui.result(m.player.place || 1, m.player.kos, m.time, reason, !!online);
     }
   }
+
   if (document.hidden) return;
   const p = m.player,
     v = p.velocity;
@@ -536,7 +546,8 @@ function playFrame(m: Match, dt: number) {
   }
   sound.update(dt, p.fury > 0 && screen === "battle", m.region);
   sound.air(m.flight!.player.onDeck, m.player.descending, v.y);
-  stage.show(m, controls, dt, finish, acc / step);
+
+  stage.show(m, controls, dt, finish, acc / step, online?.preview);
   if (screen === "battle")
     sound.steps.update(
       m,
@@ -567,12 +578,15 @@ function measure(now: number, elapsed: number) {
   frames.sort((a, b) => a - b);
   const p95 = frames[Math.floor(frames.length * 0.95)];
   const fps = (1000 * frames.length) / (now - sampleStart);
+
+  const ping = online?.connection().pingMs;
   stats.textContent =
     Math.round(fps) +
     " FPS · p95 " +
     p95.toFixed(1) +
     " ms · " +
-    sound.outputLevel();
+    sound.outputLevel() +
+    (ping === undefined ? "" : " · Ping " + Math.round(ping) + " ms");
   sampleStart = 0;
 }
 let prev = performance.now();

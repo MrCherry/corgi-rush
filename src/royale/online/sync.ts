@@ -15,6 +15,7 @@ import {
   GuestHistory,
   HostHistory,
 } from "./delta";
+import { GuestResponse, encodeBite, isProbe } from "./response";
 import type R from "@dimforge/rapier3d-compat";
 
 const actions = ["bite", "jump", "deploy", "dance", "rage"] as const;
@@ -90,6 +91,7 @@ function createHost(
   match: Match,
   humans: number,
   bots: boolean,
+  send: (to: number, data: ArrayBuffer) => void,
   broadcast: (data: ArrayBuffer) => void,
   compact: boolean,
 ) {
@@ -100,6 +102,7 @@ function createHost(
   const startedMoving = new Set<number>();
   const sequences = new Uint32Array(humans);
   const seen = new Uint32Array(humans);
+  const nextProbe = new Uint32Array(humans);
   let events: Notice[] = [],
     previous: Notice[] = [];
   let previousTick = 0;
@@ -123,6 +126,11 @@ function createHost(
     sequences[from] = seq;
     seen[from] = tick;
     queueCommand(from, command);
+
+    if (compact && isProbe(seq) && tick >= nextProbe[from]) {
+      nextProbe[from] = tick + 20;
+      send(from, data.slice(0, 4));
+    }
   }
 
   function queueCommand(from: number, command: Command) {
@@ -162,8 +170,18 @@ function createHost(
     for (let i = 1; i < humans; i++)
       commands[i] = tick - seen[i] >= 30 ? still : held[i];
 
+    if (compact && !match.done) confirmBites();
     events.push(...match.events);
     if (tick % cadence === 0 || match.done) publish();
+  }
+
+  function confirmBites() {
+    for (const event of match.events) {
+      if (event.kind !== "bite" || !isGuest(event.id)) continue;
+      const dog = match.pups[event.id];
+      if (!dog.human || !dog.bite) continue;
+      send(event.id, encodeBite(tick, dog.bite, dog.cooldown));
+    }
   }
 
   function publish() {
@@ -181,7 +199,14 @@ function createHost(
     history?.remove(id);
     leaving.add(id);
   }
-  return { advance, receive, departed };
+  return {
+    advance,
+    receive,
+    departed,
+    submit: undefined,
+    preview: undefined,
+    ping: undefined,
+  };
 }
 
 type PupFrame = NonNullable<Snapshot["pups"][number]>;
@@ -286,6 +311,9 @@ function createGuest(
   send: (to: number, data: ArrayBuffer) => void,
   compact: boolean,
 ) {
+  const response = new GuestResponse(m);
+  let submitted: Command | undefined;
+  let coalesce = false;
   const history = compact ? new GuestHistory() : undefined;
   let remaining = 0;
   let sequence = 0;
@@ -305,6 +333,7 @@ function createGuest(
 
   function receive(from: number, data: ArrayBuffer) {
     if (from !== 0 || data.byteLength < 4 || data.byteLength > 65536) return;
+    if (compact && response.receive(data, target?.tick ?? 0)) return;
     if (inbox.length >= 8) inbox.shift();
     inbox.push(data);
   }
@@ -319,10 +348,9 @@ function createGuest(
         const next = new SnapshotReader(bytes, slot).decode(m);
         if (!next.fields.done) history?.remember(tick, bytes);
         remaining = !target || next.fields.done ? 1 : cadence;
-        if (next.previousTick > (target?.tick ?? 0))
-          m.events.push(...next.previous);
+        if (next.previousTick > (target?.tick ?? 0)) deliver(next.previous);
         target = next;
-        m.events.push(...next.events);
+        deliver(next.events);
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
       }
@@ -331,21 +359,62 @@ function createGuest(
     if (target) applyLoot(m, target.loot);
   }
 
+  function deliver(notices: Notice[]) {
+    for (const event of notices)
+      if (response.accept(event)) m.events.push(event);
+  }
+
+  function transmit(command: Command) {
+    sequence += inputSequenceStep;
+    previous = encodeCommand(sequence, command, previous, history);
+    if (compact) response.record(sequence);
+    lastInput = command;
+    ticksSinceSend = 0;
+    send(0, previous.buffer);
+  }
+
+  function submit(command: Command, bark: () => void) {
+    if (m.done || !m.player.alive) return;
+    if (coalesce || submitted) return;
+    if (!shouldSendImmediately(lastInput, command)) return;
+    submitted = command;
+    transmit(command);
+    response.predict(command, bark);
+  }
+
   function advance(command: Command) {
     if (m.done) return;
     if (inbox.length) readSnapshots();
     m.player.input = command;
-    if (++ticksSinceSend >= 2 || shouldSendImmediately(lastInput, command)) {
-      sequence += inputSequenceStep;
-      previous = encodeCommand(sequence, command, previous, history);
-      send(0, previous.buffer);
-      lastInput = command;
-      ticksSinceSend = 0;
+    coalesce = false;
+    if (submitted) {
+      const updated = { ...command };
+      for (const key of actions) if (submitted[key]) updated[key] = false;
+      submitted = undefined;
+      if (shouldSendImmediately(lastInput, updated)) {
+        coalesce = true;
+        transmit(updated);
+      }
+    } else if (
+      ++ticksSinceSend >= 2 ||
+      shouldSendImmediately(lastInput, command)
+    ) {
+      transmit(command);
     }
 
-    if (target && remaining > 0) applySnapshot(m, target, 1 / remaining--);
+    if (target && remaining > 0) {
+      applySnapshot(m, target, 1 / remaining--);
+      response.reconcile(target.tick);
+    }
   }
-  return { advance, receive, departed(_slot: number) {} };
+  return {
+    advance,
+    receive,
+    submit,
+    preview: response.preview.bind(response),
+    ping: response.ping.bind(response),
+    departed(_slot: number) {},
+  };
 }
 
 export function createSession(
@@ -359,6 +428,6 @@ export function createSession(
 ) {
   match.configureSeats(slot, humans, bots);
   return slot === 0
-    ? createHost(match, humans, bots, broadcast, compact)
+    ? createHost(match, humans, bots, send, broadcast, compact)
     : createGuest(match, slot, send, compact);
 }

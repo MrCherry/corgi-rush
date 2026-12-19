@@ -309,8 +309,17 @@ export class Stage {
   party() {
     this.props.burst(this.center.x, this.center.y + 0.48, this.center.z, 190);
   }
-  show(match: Match, control: Controls, dt: number, finish = 0, alpha = 1) {
+  show(
+    match: Match,
+    control: Controls,
+    dt: number,
+    finish = 0,
+    alpha = 1,
+    preview?: (motion: Motion, dt: number) => void,
+  ) {
     this.motion.sample(match, alpha);
+    preview?.(this.motion, dt);
+
     this.time += dt;
     const player = match.viewpoint,
       victory = match.done && match.player.alive;

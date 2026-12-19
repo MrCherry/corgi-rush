@@ -264,10 +264,15 @@ export function paused(network?: {
   slot: number;
   direct: number;
   relay: number;
+  pingMs?: number;
 }) {
   const slot = network?.slot;
+  const ping =
+    network?.pingMs === undefined
+      ? ""
+      : " · Ping " + Math.round(network.pingMs) + " ms";
   const route = network
-    ? `<p>${slot === 0 ? "Hosting" : "Connected"} · ${network.direct} direct · ${network.relay} via server</p>`
+    ? `<p>${slot === 0 ? "Hosting" : "Connected"} · ${network.direct} direct · ${network.relay} via server${ping}</p>`
     : "";
   const leave =
     slot === undefined

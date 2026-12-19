@@ -125,3 +125,13 @@ it("finishes on the guest when the host closes the tab before the next rendered 
   expect(b.match.pups[1].place).toBe(2);
   expect(guest.lost).not.toHaveBeenCalled();
 }, 10000);
+
+it("measures a round trip to the host without waiting for a simulation tick", async () => {
+  const { a, b } = await startPair();
+  for (let i = 0; i < 60; i++) b.advance(still);
+  await vi.waitFor(() =>
+    expect(b.connection().pingMs).toBeGreaterThanOrEqual(0),
+  );
+  expect(a.match.flight!.time).toBe(0);
+  expect(a.connection().pingMs).toBeUndefined();
+}, 10000);

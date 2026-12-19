@@ -59,9 +59,11 @@ export function createOnlineRound(
     roster: buildRoster(round),
     connection() {
       const { direct, relay } = link.routes();
-      return { slot, direct, relay };
+      return { slot, direct, relay, pingMs: session.ping?.() };
     },
     advance: session.advance,
+    submit: session.submit,
+    preview: session.preview,
     close() {
       closed = true;
       link.close();

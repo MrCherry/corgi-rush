@@ -17,6 +17,7 @@ export class Controls {
   private pending = false;
   private edgeX = 0;
   private edgeY = 0;
+  onChange?: () => void;
   angle = 0;
   zoom = 1;
   pitch = 0;
@@ -32,6 +33,7 @@ export class Controls {
     private levelHorizon: () => boolean = () => false,
   ) {
     const joystick = document.getElementById("joystick")!;
+
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (this.dressing() && e.code === "KeyC") {
@@ -45,10 +47,11 @@ export class Controls {
         return;
       }
       if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
-      this.held.add(e.code);
-      if (!e.repeat) this.pressed.add(e.code);
+      if (!e.repeat) this.press(e.code);
+      else this.held.add(e.code);
     });
-    window.addEventListener("keyup", (e) => this.held.delete(e.code));
+    window.addEventListener("keyup", (e) => this.release(e.code));
+
     document.addEventListener("pointerlockchange", () => {
       const wasLocked = this.locked;
       this.locked = document.pointerLockElement === canvas;
@@ -63,6 +66,7 @@ export class Controls {
     document.addEventListener("pointerlockerror", () => {
       this.pending = false;
     });
+
     canvas.addEventListener("mousemove", (e) => {
       if (!this.enabled() || this.look) return;
       if (!this.locked && (!this.freeLook() || e.target !== canvas)) return;
@@ -77,13 +81,10 @@ export class Controls {
       e.preventDefault();
       if (e.button !== 0 && e.button !== 2) return;
       this.capture();
-      const code = "Mouse" + e.button;
-      this.held.add(code);
-      this.pressed.add(code);
+      this.press("Mouse" + e.button);
     });
-    window.addEventListener("mouseup", (e) =>
-      this.held.delete("Mouse" + e.button),
-    );
+    window.addEventListener("mouseup", (e) => this.release("Mouse" + e.button));
+
     canvas.addEventListener("pointermove", (e) => {
       if (this.dressing() && !e.buttons && e.pointerType === "mouse")
         this.attention = {
@@ -109,6 +110,7 @@ export class Controls {
     canvas.addEventListener("pointerenter", () => {
       this.edgeX = this.edgeY = 0;
     });
+
     canvas.addEventListener("wheel", (e) => {
       if (this.dressing()) {
         e.preventDefault();
@@ -125,10 +127,12 @@ export class Controls {
         Math.max(0.55, this.zoom + e.deltaY * 0.00092),
       );
     });
+
     window.addEventListener("pointerdown", (e) => {
       const target = e.target as HTMLElement;
       const action = target.closest<HTMLElement>("[data-key]")?.dataset.key;
       if (!this.enabled() && !this.dressing()) return;
+
       if (this.enabled() && joystick.contains(target)) {
         const box = joystick.getBoundingClientRect();
         this.stick = {
@@ -139,8 +143,7 @@ export class Controls {
         this.dragStick(e, joystick);
       } else if (this.enabled() && action) {
         this.pointers.set(e.pointerId, action);
-        this.held.add(action);
-        this.pressed.add(action);
+        this.press(action);
       } else if (target === canvas && !this.locked) {
         if (this.enabled() && e.pointerType === "mouse" && e.button !== 1)
           return;
@@ -152,6 +155,7 @@ export class Controls {
         this.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
       }
     });
+
     window.addEventListener("pointermove", (e) => {
       if (e.pointerId === this.look?.id) {
         this.rotate(e.clientX - this.look.x, e.clientY - this.look.y, 0.005);
@@ -161,9 +165,10 @@ export class Controls {
       }
       if (e.pointerId === this.stick?.id) this.dragStick(e, joystick);
     });
+
     const release = (e: PointerEvent) => {
       const code = this.pointers.get(e.pointerId);
-      if (code) this.held.delete(code);
+      if (code) this.release(code);
       this.pointers.delete(e.pointerId);
       if (this.look?.id === e.pointerId) {
         this.look = undefined;
@@ -174,6 +179,14 @@ export class Controls {
     };
     window.addEventListener("pointerup", release);
     window.addEventListener("pointercancel", release);
+  }
+  private press(code: string) {
+    this.held.add(code);
+    this.pressed.add(code);
+    this.onChange?.();
+  }
+  private release(code: string) {
+    if (this.held.delete(code) && this.enabled()) this.onChange?.();
   }
   // Call synchronously from Play, Resume or a canvas click. Waiting for the
   // match to load can lose the browser's transient user activation.
@@ -249,28 +262,16 @@ export class Controls {
       this.zoom = 1;
     }
   }
-  read(glide = false, onDeck = false): Command {
-    const down = (...keys: string[]) =>
-      keys.some((k) => this.held.has(k) || this.pressed.has(k));
+  private down = (...keys: string[]) =>
+    keys.some((k) => this.held.has(k) || this.pressed.has(k));
+
+  peek(glide = false, onDeck = false): Command {
+    const down = this.down;
     const both = (...keys: string[]) => Number(down(...keys));
     const x =
       both("KeyD", "ArrowRight") - both("KeyA", "ArrowLeft") + this.axis.x;
     let z = both("KeyS", "ArrowDown") - both("KeyW", "ArrowUp") + this.axis.z;
-    if (!this.locked && (this.edgeX || this.edgeY))
-      this.rotate(this.edgeX * 14, this.edgeY * 14);
-    if (down("KeyZ")) this.angle += 0.046;
-    if (down("KeyX")) this.angle -= 0.046;
-    if (down("KeyC")) {
-      this.angle = nearestTurn(this.angle);
-      this.pitch = nearestTurn(this.pitch);
-      this.zoom = 1;
-      this.edgeX = this.edgeY = 0;
-    }
-    if (this.levelHorizon()) this.pitch = this.level(this.pitch);
-    if (onDeck) {
-      this.pitch = this.angle = this.edgeX = this.edgeY = 0;
-      this.zoom = 1;
-    }
+
     const inverted = Math.cos(this.pitch + restingPitch) < 0;
     if (inverted) z *= -1;
     const c = Math.cos(this.angle),
@@ -281,7 +282,8 @@ export class Controls {
       !glide && !onDeck && !sprint && down("KeyV")
         ? 0.23 / Math.max(1, Math.hypot(x, z))
         : 1;
-    const result = {
+
+    return {
       x: (c * x + s * z) * scale,
       z: (c * z - s * x) * scale,
       aim: this.angle + (inverted ? 0 : Math.PI),
@@ -299,6 +301,28 @@ export class Controls {
       dance: !glide && this.pressed.has("KeyE"),
       rage: !glide && (this.pressed.has("Mouse2") || this.pressed.has("KeyQ")),
     };
+  }
+
+  read(glide = false, onDeck = false): Command {
+    const down = this.down;
+    if (!this.locked && (this.edgeX || this.edgeY))
+      this.rotate(this.edgeX * 14, this.edgeY * 14);
+    if (down("KeyZ")) this.angle += 0.046;
+    if (down("KeyX")) this.angle -= 0.046;
+    if (down("KeyC")) {
+      this.angle = nearestTurn(this.angle);
+      this.pitch = nearestTurn(this.pitch);
+      this.zoom = 1;
+      this.edgeX = this.edgeY = 0;
+    }
+
+    if (this.levelHorizon()) this.pitch = this.level(this.pitch);
+    if (onDeck) {
+      this.pitch = this.angle = this.edgeX = this.edgeY = 0;
+      this.zoom = 1;
+    }
+
+    const result = this.peek(glide, onDeck);
     if (glide) {
       // Holding the jump button through touchdown must not start a bite.
       this.held.delete("Mouse0");

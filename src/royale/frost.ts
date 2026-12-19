@@ -1,8 +1,12 @@
-import { paintPaths } from "./valley/paths";
+import { footpaths } from "./valley/paths";
+import { groves } from "./groves";
+import { growForest } from "./frost/forest";
+import { bakeWinterLight } from "./frost/weather";
 import * as T from "three";
 import { elevationAt } from "./ground";
 import {
   tiledFloor,
+  terrainBlendEnd,
   terrainGrid,
   landscapeLight,
   ranges,
@@ -12,16 +16,13 @@ import { cableway } from "./frost/lift";
 import { winterSky } from "./frost/night";
 import { bank, village, lampCount } from "./frost/village";
 
-function snowfield(
-  radius: number,
-  loader: T.TextureLoader,
-  clock: { value: number },
-) {
+function buildSlopes(radius: number) {
   const size = 2 * (radius + 40);
   const surface = terrainGrid(radius, size / 2);
   const pos = surface.attributes.position;
   const colors = new T.BufferAttribute(new Float32Array(3 * pos.count), 3);
   const lampRadius = radius + 5.9;
+
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       z = pos.getZ(i);
@@ -30,6 +31,7 @@ function snowfield(
       elevationAt(2, x, z) +
       ranges(x, z, radius + 42) * 32;
     pos.setY(i, y);
+
     const r = Math.hypot(x, z);
     const section = TAU / lampCount;
     const delta = ((Math.atan2(x, -z) + TAU) % section) - 0.5 * section;
@@ -49,9 +51,14 @@ function snowfield(
       light * 1.16 - glow * 0.16,
     );
   }
+
   surface.setAttribute("color", colors);
-  paintPaths(2, pos, colors);
   surface.computeVertexNormals();
+  return surface;
+}
+
+function buildSnowMaterial(radius: number, loader: T.TextureLoader) {
+  const size = 2 * (radius + 40);
   const map = loader.load("snow.webp");
   map.colorSpace = T.SRGBColorSpace;
   const normalMap = loader.load("snow-n.webp");
@@ -60,37 +67,97 @@ function snowfield(
     texture.repeat.set(size / 5.2, size / 5.2);
     texture.anisotropy = 4;
   }
+  return new T.MeshStandardMaterial({
+    vertexColors: true,
+    map,
+    normalMap,
+    normalScale: new T.Vector2(0.47, 0.47),
+    roughness: 0.72,
+  });
+}
+
+function addSnowfield(
+  scene: T.Scene,
+  radius: number,
+  loader: T.TextureLoader,
+  clock: { value: number },
+  weather: T.DataTexture,
+) {
+  const paths = footpaths(2);
+  const viewer = { value: new T.Vector3() };
+  const levels: ((p: T.Vector3) => void)[] = [];
   const floor = new T.Mesh(
-    surface,
-    new T.MeshStandardMaterial({
-      vertexColors: true,
-      map,
-      normalMap,
-      normalScale: new T.Vector2(0.47, 0.47),
-      roughness: 0.72,
-    }),
+    buildSlopes(radius),
+    buildSnowMaterial(radius, loader),
   );
   floor.receiveShadow = true;
+
   floor.material.onBeforeCompile = (shader) => {
     shader.uniforms.polarTime = clock;
+    shader.uniforms.viewer = viewer;
+    shader.uniforms.weather = { value: weather };
+    shader.uniforms.trails = { value: paths.map };
+    shader.uniforms.trailSpan = { value: paths.span };
+    shader.uniforms.groundSpan = { value: 2 * (radius + 40) };
+    shader.uniforms.valleySpan = { value: 2 * radius };
+
+    const vertex = "varying vec3 slopePoint; uniform vec3 viewer;\n";
     shader.vertexShader =
-      "uniform float polarTime;\n" +
-      shader.vertexShader.replace(
-        "#include <color_vertex>",
-        `#include <color_vertex>
-        float ribbon=.5+.5*sin(position.z*.16+position.x*.23+polarTime*.124);
-        vColor.xyz*=mix(vec3(.94,.91,1.08),vec3(.89,1.09,1.),ribbon);`,
-      );
-    // Glints on isolated crystals fade with distance to avoid pixel shimmer.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `float flake=texture2D(normalMap,vNormalMapUv*.41).r;
+      vertex +
+      `uniform float polarTime,groundSpan;
+       attribute vec3 far_position,far_normal,far_color;
+       ` +
+      shader.vertexShader
+        .replace(
+          "#include <uv_vertex>",
+          `float morph=smoothstep(42.,${terrainBlendEnd}.,distance(viewer,far_position));
+         slopePoint=mix(position,far_position,morph);
+         vec2 st=.5+slopePoint.xz*vec2(1.,-1.)/groundSpan;
+         vMapUv=(mapTransform*vec3(st,1.)).xy;
+         vNormalMapUv=(normalMapTransform*vec3(st,1.)).xy;`,
+        )
+        .replace(
+          "#include <color_vertex>",
+          `float ribbon=.5+.5*sin(slopePoint.z*.16+slopePoint.x*.23+polarTime*.124);
+         vColor.xyz=mix(color,far_color,morph)*mix(vec3(.94,.91,1.08),vec3(.89,1.09,1.),ribbon);`,
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          "vec3 objectNormal=mix(normal,far_normal,morph);",
+        )
+        .replace("#include <begin_vertex>", "vec3 transformed=slopePoint;");
+
+    shader.fragmentShader =
+      vertex +
+      `uniform sampler2D trails,weather;
+       uniform float valleySpan,trailSpan;
+       ` +
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+        vec3 path=texture2D(trails,slopePoint.xz/trailSpan+.5).rgb;
+        float falloff=smoothstep(23.,44.,length(slopePoint-viewer));
+        float hearth=texture2D(weather,slopePoint.xz/valleySpan+.5).g;
+        float packedSnow=smoothstep(.03,.93,path.r);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.61,.74,.87),packedSnow);
+        diffuseColor.rgb*=(1.-.33*path.g)*(1.-.5*path.b*falloff);`,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `float flake=texture2D(normalMap,vNormalMapUv*.41).r;
         float glint=smoothstep(.727,.91,flake)*smoothstep(.15,.43,normal.x);
         outgoingLight+=glint*vec3(.47,.89,1.12)*(1.-smoothstep(4.,10.,length(vViewPosition)));
+        outgoingLight+=hearth*hearth*vec3(.69,.245,.048);
         #include <opaque_fragment>`,
-    );
+        );
   };
-  return tiledFloor(floor, 6);
+
+  scene.add(tiledFloor(floor, 8, levels));
+  return (focus: T.Vector3) => {
+    viewer.value.copy(focus);
+    for (const update of levels) update(focus);
+  };
 }
 
 function tracks(scene: T.Scene) {
@@ -181,6 +248,7 @@ export function makeFrost(
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+
   renderer.toneMapping = T.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
@@ -191,24 +259,31 @@ export function makeFrost(
   moon.shadow.mapSize.set(2048, 2048);
   const fill = new T.DirectionalLight(0xffc798, 1.04);
   fill.position.set(1, 1, 1);
-  scene.fog = new T.FogExp2(0x345493, 0.0082);
-  const follow = landscapeLight(moon, radius, scene.fog);
+  scene.fog = new T.FogExp2(0x354e81, 0.0048);
+  const follow = landscapeLight(moon, radius, scene.fog, 0.44);
   scene.add(
     moon,
     moon.target,
     fill,
     new T.HemisphereLight(0xabceff, 0xd4e1ff, 1.21),
   );
+
   const loader = new T.TextureLoader().setPath("/royale/frost/");
-  const clock = winterSky(scene, loader, random);
-  scene.add(snowfield(radius, loader, clock));
+  const weather = bakeWinterLight(radius);
+  const clock = winterSky(scene, loader, random, weather, radius);
+  const ground = addSnowfield(scene, radius, loader, clock, weather);
+  const valley = new T.TextureLoader().setPath("/royale/valley/");
+  const forest = growForest(scene, groves(2), valley, random, clock);
   village(scene, radius, random, clock);
   const lift = cableway(scene, radius);
   const step = tracks(scene);
+
   return {
     update(time: number, _dt: number, focus: T.Vector3) {
       follow(focus);
       clock.value = time;
+      ground(focus);
+      forest(focus);
       lift(time);
       step(time, focus);
     },

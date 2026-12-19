@@ -1,5 +1,7 @@
 import * as T from "three";
 import { Batch, point, TAU } from "../valley/geometry";
+import { roofLayout } from "../roof";
+import { houseWorld, shelters } from "../shelters";
 import { FairyLights, chimneySmoke, peaks } from "./night";
 
 const V = T.Vector3;
@@ -27,87 +29,117 @@ export function bank(radius: number, x: number, z: number) {
   );
 }
 
+function carveRidge(random: () => number) {
+  return Array.from({ length: 41 }, (_, i) => {
+    const x = i - 20;
+    const apron = T.MathUtils.smoothstep(Math.abs(x), 10, 20);
+    const h =
+      (10.5 +
+        random() * 0.72 +
+        T.MathUtils.smoothstep(Math.abs(x), 3, 9) *
+          (3.1 + Math.sin(x * 0.45) * 2.1 + random() * 1.7)) *
+      (1 - apron * 0.89);
+    const z = Math.abs(x) < 4.5 ? 0 : random() * 2;
+    return [
+      new V(x, 0, z + 3.91),
+      new V(x, h * 0.48, z + 1.2 + random() * 0.6),
+      new V(x, h - 0.63, z),
+      new V(x, h, z - 0.14),
+      new V(x, h - 1, z - 3),
+    ];
+  });
+}
+
+function addCrag(
+  crag: Batch,
+  ice: Batch,
+  icicle: T.ConeGeometry,
+  random: () => number,
+) {
+  const edges = carveRidge(random);
+  for (let i = 0; i < edges.length - 1; i++) {
+    const left = edges[i],
+      right = edges[i + 1];
+    for (let j = 0; j < 4; j++) {
+      const c = j < 2 ? (i % 2 ? 0x344c6b : 0x426585) : snow;
+      crag.panel(
+        c,
+        j === 1 ? 0.59 : 1.13,
+        left[j],
+        right[j],
+        right[j + 1],
+        left[j + 1],
+      );
+    }
+    if (Math.abs(i - 19.5) > 4.5 && i % 2) {
+      const h = 0.63 + random() * 2.38;
+      ice.piece(
+        icicle,
+        left[3].clone().add(new V(0, -h * 0.5, 0.45)),
+        new V(0.26, h, 0.32),
+        0xa7fbff,
+      );
+    }
+  }
+}
+
+function addIceCurtain(ice: Batch, random: () => number) {
+  // Frozen falls fan out at the base. Bright ridges in front of darker
+  // channels catch the moonlight from oblique viewing angles.
+  const columns = Array.from({ length: 61 }, (_, i) => {
+    const x = (i - 30) * 0.146;
+    const z = random() * 0.48;
+    return [
+      new V(x * 1.52, 0, z + 5.66),
+      new V(x * 1.1, 4.32, z + 3.43),
+      new V(x, 10.43, z + 0.95),
+      new V(x, 11.19, -0.46),
+    ];
+  });
+  for (let i = 0; i < columns.length - 1; i++) {
+    const left = columns[i],
+      right = columns[i + 1];
+    for (let j = 0; j < 3; j++) {
+      const color = [0x92eefb, 0x66ccfa, 0xbaf8ff, 0x33b8da, 0x88ccff][i % 5];
+      ice.panel(
+        j === 2 ? snow : color,
+        j === 0 ? 0.73 : 1.26,
+        left[j],
+        right[j],
+        right[j + 1],
+        left[j + 1],
+      );
+    }
+  }
+}
+
 function iceFalls(scene: T.Scene, radius: number, random: () => number) {
   const crag = new Batch();
   const ice = new Batch();
   const icicle = new T.ConeGeometry(1, 1, 7).rotateZ(Math.PI);
-  for (const angle of [1.56, 4.02]) {
-    const origin = point(angle, radius + 24);
-    crag.at(origin, -angle);
-    ice.at(origin, -angle);
-    const edges = Array.from({ length: 41 }, (_, i) => {
-      const x = i - 20;
-      const apron = T.MathUtils.smoothstep(Math.abs(x), 10, 20);
-      const h =
-        (10.5 +
-          random() * 0.72 +
-          T.MathUtils.smoothstep(Math.abs(x), 3, 9) *
-            (3.1 + Math.sin(x * 0.45) * 2.1 + random() * 1.7)) *
-        (1 - apron * 0.89);
-      const z = Math.abs(x) < 4.5 ? 0 : random() * 2;
-      return [
-        new V(x, 0, z + 3.91),
-        new V(x, h * 0.48, z + 1.2 + random() * 0.6),
-        new V(x, h - 0.63, z),
-        new V(x, h, z - 0.14),
-        new V(x, h - 1, z - 3),
-      ];
-    });
-    for (let i = 0; i < edges.length - 1; i++) {
-      const left = edges[i],
-        right = edges[i + 1];
-      for (let j = 0; j < 4; j++) {
-        const c = j < 2 ? (i % 2 ? 0x344c6b : 0x426585) : snow;
-        crag.panel(
-          c,
-          j === 1 ? 0.59 : 1.13,
-          left[j],
-          right[j],
-          right[j + 1],
-          left[j + 1],
-        );
-      }
-      if (Math.abs(i - 19.5) > 4.5 && i % 2) {
-        const h = 0.63 + random() * 2.38;
-        ice.piece(
-          icicle,
-          left[3].clone().add(new V(0, -h * 0.5, 0.45)),
-          new V(0.26, h, 0.32),
-          0xa7fbff,
-        );
-      }
-    }
+  for (const [angle, scale] of [
+    [1.56, 2.44],
+    [4.02, 1.81],
+    [0.81, 1.27],
+  ]) {
+    const origin = point(angle, radius + scale * 5.66 + 3);
+    crag.at(origin, -angle, scale);
+    ice.at(origin, -angle, scale);
 
-    // Frozen falls fan out at the base. Bright ridges in front of darker
-    // channels catch the moonlight from oblique viewing angles.
-    const columns = Array.from({ length: 61 }, (_, i) => {
-      const x = (i - 30) * 0.146;
-      const z = random() * 0.48;
-      return [
-        new V(x * 1.52, 0, z + 5.66),
-        new V(x * 1.1, 4.32, z + 3.43),
-        new V(x, 10.43, z + 0.95),
-        new V(x, 11.19, -0.46),
-      ];
-    });
-    for (let i = 0; i < columns.length - 1; i++) {
-      const left = columns[i],
-        right = columns[i + 1];
-      for (let j = 0; j < 3; j++) {
-        const color = [0x92eefb, 0x66ccfa, 0xbaf8ff, 0x33b8da, 0x88ccff][i % 5];
-        ice.panel(
-          j === 2 ? snow : color,
-          j === 0 ? 0.73 : 1.26,
-          left[j],
-          right[j],
-          right[j + 1],
-          left[j + 1],
-        );
-      }
-    }
+    addCrag(crag, ice, icicle, random);
+    addIceCurtain(ice, random);
   }
-  const glacier = ice.mesh();
-  glacier.material.emissive.setHex(0x085d78);
+
+  const glacier = new T.Mesh(
+    ice.geometry(),
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      side: T.DoubleSide,
+      roughness: 0.2,
+      metalness: 0.18,
+      emissive: 0x06435e,
+    }),
+  );
   scene.add(crag.mesh(), glacier);
 }
 
@@ -240,7 +272,79 @@ function snowPup(b: Batch, angle: number, r: number, accent: number) {
   b.box(0.96, 0.32, 0.59, 0.67, 0.67, 0.137, 0xffd047);
 }
 
-export const lampCount = 44;
+function lightLodges(lights: FairyLights, vents: T.Vector3[]) {
+  for (const [index, h] of shelters(2).entries()) {
+    const at = (x: number, y: number, z: number) => {
+      const p = houseWorld(h, x, z);
+      return new V(p.x, y + h.y, p.z);
+    };
+    const plan = roofLayout(2, h, index);
+    for (const stack of plan.stacks)
+      vents.push(at(stack.x, stack.y + 1.43, stack.z));
+    for (const sign of [-1, 1]) {
+      const z = sign * (h.depth * 0.5 + 0.37);
+      const y = (h.loft?.height ?? h.height - 0.18) - 0.129;
+      for (let j = -3; j <= 3; j++)
+        lights.add(at((j * h.width) / 7, y, z), 0xffae51, 0.73);
+      const door = h.width * 0.5 - h.walls[1].w;
+      for (const side of [-1, 1])
+        lights.add(at(side * (door + 0.13), 2.57, z), 0xffba57, 1.48);
+    }
+  }
+}
+
+function buildRamp(b: Batch, z: number, lights: FairyLights) {
+  const edge = (i: number, s: number) =>
+    new V(-26 + 2 * i, 10 + 0.025 * i * i, z + s * 2.7);
+  for (let i = 0; i < 30; i++) {
+    b.panel(snow, 1, edge(i, 1), edge(i + 1, 1), edge(i + 1, -1), edge(i, -1));
+    for (const side of [-1, 1]) {
+      const a = edge(i, side);
+      const c = edge(i + 1, side);
+      b.beam(a, c, 0.63, 0x243b53, false);
+      a.y += 0.77;
+      c.y += 0.77;
+      b.beam(a, c, 0.12, 0xca303b, false);
+      b.beam(edge(i, side), a, 0.105, 0x283f52, false);
+      if (i % 2 === 0) lights.add(a, 0xffcb70, 1.33);
+      if (i % 5) continue;
+      const footing = edge(i + 1, side).setY(0);
+      b.beam(footing, a, 0.63, 0x263346, false);
+      b.beam(footing, edge(i + 5, side), 0.31, 0x344c60, false);
+    }
+  }
+}
+
+function addSkiJump(scene: T.Scene, radius: number, lights: FairyLights) {
+  const b = new Batch();
+  const z = radius + 18;
+  buildRamp(b, z, lights);
+
+  b.box(37, 16, z, 6, 33, 6.6, 0x8c2935);
+  for (const s of [-1, 1]) {
+    b.box(37 + s * 2.52, 16, z, 0.57, 33.2, 7.27, snow);
+    b.box(37, 34.34, z + s * 3.1, 7.21, 3.8, 0.41, wood);
+    for (let i = 0; i < 4; i++)
+      b.box(34.56 + 1.65 * i, 34.47, z + s * 3.34, 1.49, 2.51, 0.13, 0xffbf5c);
+    lights.add(new V(37, 34.47, z + s * 3.42), 0xffac57, 6.3);
+  }
+  for (const s of [-1, 1])
+    b.box(37 + s * 3.49, 34.34, z, 0.26, 3.8, 6.42, wood);
+  b.box(37, 36.48, z, 8.29, 0.57, 8.21, snow);
+  b.beam(new V(37, 36.62, z), new V(37, 42, z), 0.11, 0x263346);
+  b.face(
+    0xc12136,
+    new V(37, 42, z),
+    new V(37, 40.5, z),
+    new V(40.82, 41.47, z),
+  );
+
+  const jump = b.mesh();
+  jump.name = "Ski jump";
+  scene.add(jump);
+}
+
+export const lampCount = 82;
 export function village(
   scene: T.Scene,
   radius: number,
@@ -303,6 +407,7 @@ export function village(
       spectrum[i % spectrum.length],
     );
   }
+
   for (let i = 0; i < 234; i++) {
     const a = random() * TAU;
     const near = huts.some((angle) => Math.cos(a - angle) > 0.989);
@@ -319,6 +424,10 @@ export function village(
   for (const a of [-0.32, 0.81, 2.38, 3.54, 4.69]) {
     fir(trees, random, point(a, radius + 8.9), 8.35, lights);
   }
+
+  lightLodges(lights, vents);
+  addSkiJump(scene, radius, lights);
+
   const glass = new T.Mesh(
     lamps.geometry(),
     new T.MeshBasicMaterial({

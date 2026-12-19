@@ -1,5 +1,6 @@
 import * as T from "three";
 import { panoramaGLSL } from "../panorama";
+import { weatherHeight } from "./weather";
 
 // Two broken ridgelines beyond the village frame the northern lights. The
 // steeper faces expose bare stone, with thinner snow on the vertical flutes.
@@ -7,7 +8,8 @@ export function peaks(scene: T.Scene, radius: number, random: () => number) {
   const positions: number[] = [],
     colors: number[] = [],
     indices: number[] = [];
-  const sectors = 352;
+  const sectors = 512;
+
   for (let layer = 0; layer < 2; layer++) {
     const first = positions.length / 3;
     for (let i = 0; i < sectors; i++) {
@@ -20,8 +22,10 @@ export function peaks(scene: T.Scene, radius: number, random: () => number) {
           2.1 * Math.sin(a * 17) +
           1.24 * Math.cos(a * 35) +
           random() * 1.97) *
-        valley;
+        valley *
+        (1.51 + layer * 0.71);
       const rib = 3.2 * Math.sin(a * 21 + layer) + random() * 3;
+
       for (let j = 0; j <= 7; j++) {
         const distance =
           radius + 23 + layer * 21 + 4.4 * j + rib + random() * 1.2;
@@ -42,6 +46,7 @@ export function peaks(scene: T.Scene, radius: number, random: () => number) {
       }
     }
   }
+
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
@@ -102,6 +107,8 @@ export function winterSky(
   scene: T.Scene,
   loader: T.TextureLoader,
   random: () => number,
+  weather: T.DataTexture,
+  radius: number,
 ) {
   const stars = loader.load("midnight.webp");
   stars.colorSpace = T.SRGBColorSpace;
@@ -128,11 +135,11 @@ export function winterSky(
       uniform float time;
       float curtain(float az,float el,float offset){
         float x=az+offset+time*.052;
-        float base=.096+.045*sin(x*3.)+.018*sin(x*7.+time*.13)+.008*sin(x*16.);
+        float base=.186+.079*sin(x*3.)+.042*sin(x*7.+time*.13)+.013*sin(x*16.);
         float h=el-base;
         float fold=.58+.23*sin(x*12.+time*.33)+.12*sin(39.*x+sin(25.*x)*2.);
         float strand=.88+.08*sin(x*211.+sin(x*14.)*5.)+.04*sin(x*341.);
-        return smoothstep(-.027,.007,h)*exp(-max(0.,h)*14.)*fold*strand;
+        return smoothstep(-.034,.009,h)*exp(-max(0.,h)*8.8)*fold*strand;
       }
       void main(){
         vec3 d=normalize(ray);
@@ -143,9 +150,9 @@ export function winterSky(
         vec3 color=mix(vec3(.073,.135,.32),vec3(.004,.009,.057),smoothstep(.0,.23,el));
         color+=photo*vec3(.025,.055,.12)+glimmer*vec3(.83,.94,1.);
         float green=curtain(az,el,0.);
-        float violet=curtain(az,el-.06,2.1);
+        float violet=curtain(az,el-.13,2.1);
         color+=green*vec3(.014,.63,.36)+violet*vec3(.23,.044,.51);
-        float halo=distance(d,normalize(vec3(-.72,.176,-1.)));
+        float halo=distance(d,normalize(vec3(-32.,39.,-44.)));
         color+=vec3(.06,.17,.27)*exp(-halo*12.)+vec3(.18,.26,.4)*exp(-halo*28.);
         color+=vec3(1.,.98,.85)*(1.-smoothstep(.023,.026,halo));
         float t=mod(time+6.,9.5);
@@ -176,14 +183,20 @@ export function winterSky(
     positions.setXYZ(i, random() * 36, random() * 14, random() * 36);
   }
   particles.setAttribute("position", positions);
+
   const snow = new T.Points(
     particles,
     new T.ShaderMaterial({
-      uniforms: { time },
+      uniforms: {
+        time,
+        weather: { value: weather },
+        valleySpan: { value: radius * 2 },
+      },
       transparent: true,
       depthWrite: false,
       vertexShader: `
-      uniform float time;
+      uniform float time, valleySpan;
+      uniform sampler2D weather;
       varying float strength;
       void main(){
         vec3 p=position;
@@ -193,10 +206,11 @@ export function winterSky(
         p.x+=time*.65+sin(time*1.17+phase)*.52;
         p.z+=cos(time*1.39+phase)*.34;
         p.xz+=36.*floor((cameraPosition.xz-p.xz+18.)/36.);
+        float roof=texture2D(weather,p.xz/valleySpan+.5).a*${weatherHeight}.;
         vec4 view=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*view;
         gl_PointSize=clamp((21.+14.*cos(phase))/-view.z,1.,7.);
-        strength=smoothstep(.0,.71,p.y-level)*smoothstep(.52,1.3,-view.z)
+        strength=smoothstep(.0,.71,p.y-max(roof,level))*smoothstep(.52,1.3,-view.z)
                  *(1.-smoothstep(12.,14.,p.y-level))*(1.-smoothstep(10.,17.8,length(view.xyz)));
       }
     `,

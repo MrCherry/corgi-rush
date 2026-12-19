@@ -101,6 +101,16 @@ it("lights the village streets without blocking doorways or runners", () => {
   expect(Math.max(...closest)).toBeLessThan(20);
 });
 
+it("filters reflected branches smaller than a pixel during the drop", () => {
+  sound.update(2, 0, new T.Vector3(0, 96, 0));
+  const lake = scene.children.find((m) => m instanceof Reflector)!;
+  const reflection = lake.getRenderTarget().texture;
+
+  expect(lake.material.uniforms.tDiffuse.value).toBe(reflection);
+  expect(reflection.generateMipmaps).toBe(true);
+  expect(reflection.minFilter).toBe(T.LinearMipmapLinearFilter);
+});
+
 it("reflects the far shore across open water beyond the pagoda", () => {
   const lake = scene.children.find((m) => m instanceof Reflector)!;
   const dome = scene.children.find(

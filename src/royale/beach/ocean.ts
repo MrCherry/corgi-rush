@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { panoramaGLSL } from "../panorama";
+import { waterGLSL } from "../water";
 
 // Tile a spectrum of short, wind-aligned waves. Integer frequencies keep the
 // phase and its derivatives continuous at the borders. Red and green hold
@@ -172,6 +173,7 @@ export function seaAndSky(
       uniform float time;
       attribute float margin;
       varying float shore;
+      varying float distanceFade;
       varying vec3 world;
       varying vec2 gradient;
       void main(){
@@ -182,7 +184,8 @@ export function seaAndSky(
         float a=r*1.56+time*2.35+sin(p.x*.44)+.28*cos(p.y*.82);
         float b=dot(p,vec2(.6,1.35))+time*1.56;
         float c=dot(p,vec2(.94,-.46))+time*1.15;
-        world.y=-.31+.11*sin(a)+.082*sin(b)+.055*sin(c);
+        distanceFade=smoothstep(42.,116.,length(cameraPosition-world));
+        world.y=-.31+(1.-distanceFade)*(.11*sin(a)+.082*sin(b)+.055*sin(c));
         gradient=.11*cos(a)*(normalize(p)*1.56+vec2(.44*cos(p.x*.44),-.2296*sin(.82*p.y)))
                 +.082*cos(b)*vec2(.6,1.35)+.055*cos(c)*vec2(.94,-.46);
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
@@ -190,9 +193,11 @@ export function seaAndSky(
       fragmentShader:
         air +
         `
+      ${waterGLSL}
       varying vec3 world;
       varying vec2 gradient;
       varying float shore;
+      varying float distanceFade;
       uniform sampler2D ripples;
       uniform vec3 boats[4];
       void main(){
@@ -202,10 +207,12 @@ export function seaAndSky(
         vec4 a=texture2D(ripples,p*.043+vec2(.009,-.016)*t)-.5;
         vec4 b=texture2D(ripples,p.yx*.124+vec2(-.023,.032)*t+a.rg*.03)-.5;
         vec4 c=texture2D(ripples,p*.34+vec2(.018,.056)*t-b.rg*.029)-.5;
-        float distanceFade=smoothstep(42.,135.,length(cameraPosition-world));
-        vec2 slope=(gradient*.73+a.rg*.54+b.gr*.37+c.rg*.24)*(1.-.73*distanceFade);
+        float detail=resolveRipples(p);
+        vec2 chop=a.rg*.54+b.gr*.37+c.rg*.24;
+        vec2 slope=(gradient*.73+chop*mix(.36,1.,detail))*(1.-.73*distanceFade);
         vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
         float bottom=.53*sin(.63*p.x+.26*p.y)+.27*cos(.21*p.x-.33*p.y)+.18*cos(2.1*p.x-.41*p.y);
+        bottom*=mix(1.,detail,smoothstep(5.,30.,r));
         float depth=max(.0,r*(.122+.024*bottom)+world.y);
         vec3 eye=normalize(cameraPosition-world);
         vec3 reflection=reflect(-eye,normal);
@@ -230,10 +237,11 @@ export function seaAndSky(
         vec3 scattering=mix(vec3(.002,.56,.52),vec3(.003,.084,.162),smoothstep(.2,5.3+reef*3.,depth));
         vec3 sea=mix(scattering,bottomTint,transmission);
         float caustic=pow(max(0.,1.-abs(a.z+b.z*.58+c.z*.35)*7.),4.);
-        sea+=vec3(.19,.27,.25)*caustic*exp(-depth);
+        sea+=vec3(.19,.27,.25)*mix(.16,caustic,detail)*exp(-depth);
         sea=mix(sea,sky,fresnel);
         float spec=max(0.,dot(normal,normalize(eye+sun)));
-        sea+=vec3(1.,.879,.68)*(pow(spec,750.)*4.85+pow(spec,69.)*.27);
+        float gloss=mix(.24,1.,detail);
+        sea+=vec3(1.,.879,.68)*(pow(spec,750.*gloss)*4.85*gloss+pow(spec,69.)*.27);
         float froth=.72*a.z+.54*b.z+.64*c.z+c.w*.72;
         float swash=1.-smoothstep(.024,.23,depth+.135*froth);
         float wash=sin(r*2.51+t*2.97+sin(p.x*.65)+b.z*1.86);

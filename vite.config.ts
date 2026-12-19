@@ -1,5 +1,5 @@
 import { defineConfig } from "vite";
-import { precompressGame } from "./scripts/precompress";
+import { precompressGame } from "./scripts/precompress.ts";
 import { attachLobby } from "./server/index.mjs";
 
 export default defineConfig({

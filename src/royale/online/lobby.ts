@@ -7,6 +7,8 @@ import "./lobby.css";
 const nameKey = "corgi-rush-name";
 const capacity = 16;
 const responseTimeout = 15000;
+const firstRetry = 1000;
+const maxRetry = 30000;
 
 function make<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -283,13 +285,13 @@ export function openLobby(
 ) {
   const url = new URL(location.href);
   const invitation = url.searchParams.get("room");
-  let pending: ((connection: Link) => void) | undefined;
   let link: Link | undefined;
   let connectedName = "";
   let ready = false;
   let busy = false;
   let leaving = false;
   let timeout: ReturnType<typeof setTimeout>;
+  let retryDelay = firstRetry;
 
   const view = buildLobby(
     profile,
@@ -300,8 +302,12 @@ export function openLobby(
     reconnect,
   );
 
-  if (invitation && view.remembered)
-    pending = (connection) => connection.join(invitation);
+  const joinInvite =
+    invitation && view.remembered
+      ? (connection: Link) => connection.join(invitation)
+      : undefined;
+  let pending = joinInvite;
+
   if (dress)
     view.identity.append(
       makeButton("My corgi", () => {
@@ -336,14 +342,22 @@ export function openLobby(
     url.searchParams.delete("room");
     history.replaceState(history.state, "", url);
   }
-  function close(keepInvite = false) {
+
+  function closeConnection() {
     const active = link;
     link = undefined;
+    ready = false;
     clearTimeout(timeout);
+    active?.close();
+  }
+
+  function close(keepInvite = false) {
+    closeConnection();
     clearInterval(timer);
+    window.removeEventListener("offline", onOffline);
+    window.removeEventListener("online", onOnline);
     view.dialog.remove();
     if (!keepInvite) forgetInvite();
-    active?.close();
   }
 
   function updateControls() {
@@ -376,7 +390,7 @@ export function openLobby(
     }
     busy = true;
     updateControls();
-    timeout = setTimeout(disconnect, responseTimeout);
+    timeout = setTimeout(onTimeout, responseTimeout);
     action(link);
   }
 
@@ -392,9 +406,7 @@ export function openLobby(
     updateControls();
   }
 
-  function showRooms(available: Room[]) {
-    if (!ready) clearTimeout(timeout);
-    ready = true;
+  function renderRooms(available: Room[]) {
     const ordered = [...available].sort(
       (a, b) => Number(b.id === invitation) - Number(a.id === invitation),
     );
@@ -405,6 +417,7 @@ export function openLobby(
         room.id === invitation,
       ),
     );
+
     if (
       invitation &&
       !pending &&
@@ -412,6 +425,7 @@ export function openLobby(
     )
       view.message.textContent =
         "This invitation has expired. Choose another room.";
+
     list.replaceChildren(...rows);
     if (!rows.length)
       list.append(
@@ -421,41 +435,74 @@ export function openLobby(
           "No rooms yet. Create one and invite your pack!",
         ),
       );
+  }
+
+  function showRooms(available: Room[]) {
+    if (!ready) clearTimeout(timeout);
+    ready = true;
+    retryDelay = firstRetry;
+    renderRooms(available);
+
     const action = pending;
     pending = undefined;
     updateControls();
     if (action) request(action);
   }
 
-  function disconnect() {
-    const active = link;
-    link = undefined;
-    ready = false;
-    active?.close();
+  function onTimeout() {
+    disconnect("The lobby took too long to respond.");
+  }
+
+  function onOffline() {
+    disconnect("You're offline. We'll reconnect when you're back.", false);
+  }
+
+  function onOnline() {
+    if (!link) reconnect();
+  }
+
+  function disconnect(message: string, retry = true) {
+    closeConnection();
+    if (pending !== joinInvite) pending = undefined;
     showRoom(null, -1);
+
     view.reconnect.hidden = false;
-    view.message.textContent = "Connection lost.";
-    list.replaceChildren(make("p", "pack-empty", "Offline"));
+    view.message.textContent = message;
+    const status = retry ? "Retrying automatically…" : "Offline";
+    list.replaceChildren(make("p", "pack-empty", status));
+    if (!retry) return;
+
+    timeout = setTimeout(reconnect, retryDelay);
+    retryDelay = Math.min(maxRetry, retryDelay * 2);
   }
 
   function reconnect() {
-    clearTimeout(timeout);
-    const previous = link;
-    link = undefined;
-    previous?.close();
-    ready = false;
+    closeConnection();
     view.reconnect.hidden = true;
     view.message.textContent = "";
     list.replaceChildren(make("p", "pack-empty", "Looking for rooms…"));
+
     connectedName = view.name.value.trim() || profile.name;
     try {
       link = openConnection();
     } catch {
-      disconnect();
+      disconnect(
+        "Check that your browser allows WebSockets, then reconnect.",
+        false,
+      );
       return;
     }
     updateControls();
-    timeout = setTimeout(disconnect, responseTimeout);
+    timeout = setTimeout(onTimeout, responseTimeout);
+  }
+
+  function onConnectionClosed() {
+    if (navigator.onLine === false) return onOffline();
+    disconnect(
+      ready
+        ? "Lost connection to the lobby."
+        : "Can't reach the lobby. Check that the game server is running.",
+    );
   }
 
   function openConnection() {
@@ -475,11 +522,12 @@ export function openLobby(
           launch(round, connection);
         },
         closed() {
-          if (link === connection) disconnect();
+          if (link === connection) onConnectionClosed();
         },
         error(message) {
           if (link !== connection) return;
-          if (ready) clearTimeout(timeout);
+          if (!ready) return disconnect(message, false);
+          clearTimeout(timeout);
           busy = false;
           view.message.textContent = message;
           updateControls();
@@ -490,6 +538,9 @@ export function openLobby(
     );
     return connection;
   }
+
+  window.addEventListener("offline", onOffline);
+  window.addEventListener("online", onOnline);
   reconnect();
   return { close };
 }

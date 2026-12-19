@@ -181,7 +181,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
     const from = new Uint8Array(data)[0];
     if (peers.has(from)) callbacks.packet(from, data.slice(1));
   };
-  socket.onerror = () => callbacks.error("Cannot reach the lobby.");
+  socket.onerror = () => socket.close();
   socket.onclose = () => {
     clear();
     callbacks.closed();

@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { createServer, preview } from "vite";
 import WebSocket from "ws";
 import { createLobby } from "../server/index.mjs";
 import { connect } from "../src/royale/online/link";
@@ -287,3 +288,71 @@ test("allows a longer gathering window and refuses unbounded timers", async () =
   expect(host.state.room!.startsAt).toBeGreaterThanOrEqual(earliest + 180000);
   expect(host.state.room!.startsAt).toBeLessThanOrEqual(Date.now() + 180000);
 });
+
+async function openSocket(host: string) {
+  const socket = new WebSocket("ws://" + host + "/lobby", {
+    origin: "http://" + host,
+    family: 4,
+    handshakeTimeout: 2500,
+  });
+  cleanup.push(() => socket.terminate());
+  await new Promise((resolve, reject) => {
+    socket.once("open", resolve);
+    socket.once("error", reject);
+  });
+  return socket;
+}
+
+async function register(socket: WebSocket) {
+  const receive = vi.fn();
+  socket.on("message", (data) => receive(JSON.parse(data.toString())));
+  const id = crypto.randomUUID().replaceAll("-", "");
+  socket.send(JSON.stringify({ type: "hello", id, profile }));
+  await vi.waitFor(() =>
+    expect(receive).toHaveBeenCalledWith({ type: "rooms", rooms: [] }),
+  );
+}
+
+test("allows a player connecting just before a heartbeat to finish registration", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  cleanup.push(() => vi.useRealTimers());
+  await listen();
+  vi.advanceTimersByTime(14999);
+  const socket = await openSocket(location.host);
+
+  vi.advanceTimersByTime(1);
+  await register(socket);
+});
+
+async function startVite(mode: string) {
+  const host = "127.0.0.1";
+  const config = {
+    cacheDir: ".cache/vite-lobby",
+    optimizeDeps: { noDiscovery: true },
+    server: { host, watch: null },
+    preview: { host, port: 0 },
+  };
+  if (mode === "preview") return preview(config);
+
+  const vite = await createServer(config);
+  await new Promise<void>((resolve) =>
+    vite.httpServer!.listen(0, host, resolve),
+  );
+  return vite;
+}
+
+test.each(["dev", "preview"])(
+  "Vite %s accepts local players on the game's own port",
+  async (mode) => {
+    const vite = await startVite(mode);
+    try {
+      const address = vite.httpServer?.address();
+      if (!address || typeof address === "string")
+        throw Error("Missing Vite port");
+      const socket = await openSocket("localhost:" + address.port);
+      await register(socket);
+    } finally {
+      await vite.close();
+    }
+  },
+);

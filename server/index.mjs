@@ -7,6 +7,7 @@ import sirv from "sirv";
 import { WebSocketServer, WebSocket } from "ws";
 
 const capacity = 16,
+  heartbeatMs = 15000,
   finalSnapshot = 255,
   maxPacket = 65536,
   maxQueue = 1024 * 1024;
@@ -186,13 +187,15 @@ function createRooms(clients, countdown, stunUrl) {
   function register(client, msg) {
     if (msg?.type !== "hello") return reject(client);
 
-    const profile = readProfile(msg?.profile);
-    if (
-      !profile ||
-      typeof msg.id !== "string" ||
-      !/^[a-f0-9]{32}$/.test(msg.id)
-    )
+    const profile = readProfile(msg.profile);
+    if (!profile)
+      return reject(
+        client,
+        "Check your display name and corgi, then reconnect.",
+      );
+    if (typeof msg.id !== "string" || !/^[a-f0-9]{32}$/.test(msg.id))
       return reject(client);
+
     client.profile = profile;
     client.id = msg.id;
     return list(client);
@@ -292,7 +295,13 @@ export function attachLobby(server, countdown = 15000) {
     });
   });
   sockets.on("connection", (socket) => {
-    const client = { socket, alive: true, resetAt: 0, signalled: new Set() };
+    const client = {
+      socket,
+      alive: true,
+      registerBy: Date.now() + heartbeatMs,
+      resetAt: 0,
+      signalled: new Set(),
+    };
     clients.add(client);
     socket.on("pong", () => (client.alive = true));
     socket.on("message", (data, binary) =>
@@ -306,14 +315,16 @@ export function attachLobby(server, countdown = 15000) {
   });
 
   const heartbeat = setInterval(() => {
+    const now = Date.now();
     for (const client of clients) {
+      if (!client.profile && now < client.registerBy) continue;
       if (!client.alive || !client.profile) client.socket.terminate();
       else {
         client.alive = false;
         client.socket.ping();
       }
     }
-  }, 15000);
+  }, heartbeatMs);
   server.on("close", () => clearInterval(heartbeat));
 }
 

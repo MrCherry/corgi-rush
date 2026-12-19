@@ -55,9 +55,48 @@ const storefronts = [
   "Tide Pool",
   "Azure Villa",
 ];
+const soundShops = [
+  "West Gate Inn",
+  "The Potter",
+  "Silk & Indigo",
+  "Tea Hill",
+  "Jasmine House",
+  "Matcha Mill",
+  "Yuzu Sweets",
+  "Temple Inn",
+  "Paper & Ink",
+  "Wind Chimes",
+  "The Lantern",
+  "East Gate",
+  "Bamboo Hats",
+  "Pine & Plum",
+  "The Kite Shop",
+  "Ferry House",
+  "Boatwright",
+  "River Market",
+  "Pagoda Inn",
+  "Koi Café",
+  "Bell Tower",
+  "Gold Leaf",
+  "Orchard Inn",
+  "Cherry Tea",
+  "Petal Bakery",
+  "Cedar House",
+  "Moon Bridge",
+  "Garden Inn",
+  "Silk Fans",
+  "Lotus House",
+  "Reed Cottage",
+  "Sunset Tea",
+];
 const firstShop = -61;
 const shopTop = 1024;
-const atlasHeight = shopTop + 96 * Math.ceil(storefronts.length / 8);
+const shopNames = storefronts.concat(soundShops);
+const atlasHeight = shopTop + 96 * Math.ceil(shopNames.length / 8);
+
+export function getSoundSign(index: number) {
+  return firstShop - storefronts.length - index;
+}
 
 export function getShopSign(index: number) {
   return firstShop - (index % storefronts.length);
@@ -87,9 +126,12 @@ function diamond(
 }
 
 function plaque(g: Pen, i: number, shop = false) {
-  const palette = shop
-    ? ["#064a61", "#993e29", "#1a706b", "#29457c"]
-    : ["#263f37", "#30394a", "#653032", "#583626"];
+  const sakura = shop && i >= storefronts.length;
+  const palette = sakura
+    ? ["#52212a", "#213544", "#953125", "#214640"]
+    : shop
+      ? ["#064a61", "#993e29", "#1a706b", "#29457c"]
+      : ["#263f37", "#30394a", "#653032", "#583626"];
   const ink = palette[i % 4];
   g.fillStyle = ink;
   g.fillRect(0, 0, 256, 96);
@@ -100,15 +142,22 @@ function plaque(g: Pen, i: number, shop = false) {
 
   g.fillStyle = "#ffefc2";
   g.font = "bold 29px Georgia, serif";
-  g.fillText(shop ? storefronts[i] : names[i], 128, 53, 214);
+  g.fillText(shop ? shopNames[i] : names[i], 128, 53, 214);
   g.font = "bold 11px Georgia, serif";
   g.fillStyle = "#e3b274";
-  g.fillText(shop ? "B I S C U I T   B A Y" : "P I N E P E A K", 128, 73);
+  const place = sakura
+    ? "S A K U R A   S O U N D"
+    : shop
+      ? "B I S C U I T   B A Y"
+      : "P I N E P E A K";
+  g.fillText(place, 128, 73);
+  const gap = Math.max(53, Math.ceil(g.measureText(place).width / 2) + 8);
+
   diamond(g, 128, 22, 6, 5, "#fbd991");
   for (const s of [-1, 1]) {
     g.fillStyle = "#e3b274";
     g.fillRect(128 + 10 * s, 21, 31 * s, 1.5);
-    g.fillRect(128 + 53 * s, 68, 31 * s, 1.5);
+    g.fillRect(128 + gap * s, 68, Math.min(31, 108 - gap) * s, 1.5);
   }
 }
 
@@ -223,7 +272,7 @@ export function printAtlas() {
     g.setTransform(1, 0, 0, 1, i * 512, 640);
     kilim(g, i);
   }
-  for (let i = 0; i < storefronts.length; i++) {
+  for (let i = 0; i < shopNames.length; i++) {
     g.setTransform(1, 0, 0, 1, (i % 8) * 256, shopTop + Math.floor(i / 8) * 96);
     plaque(g, i, true);
   }

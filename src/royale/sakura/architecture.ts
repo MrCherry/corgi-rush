@@ -6,6 +6,7 @@ import {
   roof,
   slate,
 } from "../lodges/structure";
+import { getSoundSign } from "../lodges/prints";
 import { roofLayout } from "../roof";
 import type { Shelter } from "../shelters";
 
@@ -56,6 +57,19 @@ function addShopBay(
     const x = (i * width) / 14;
     b.box(x, 3.397, 0.42, 0.068, 0.071, 1.1, ink, paint, 0, 0.26);
     b.box(x, 0.93, 0.205, 0.048, 0.54, 0.088, cedar);
+  }
+  b.detail = false;
+}
+
+function hangShopSign(b: Structure, index: number) {
+  b.box(0, 3.26, 0.37, 2.86, 0.13, 1.02, ink, slate, 0, 0.24);
+  b.box(0, 3.026, 0.918, 2.44, 0.59, 0.096, cedar);
+  b.box(0, 3.025, 0.978, 2.33, 0.514, 0.037, 0xffffff, getSoundSign(index));
+
+  b.detail = true;
+  for (const side of [-1, 1]) {
+    b.box(side * 1.04, 3.09, 0.49, 0.056, 0.104, 0.85, cedar);
+    b.drum(side * 1.074, 3.025, 1.004, 0.044, 0.024, gold, metal, Math.PI / 2);
   }
   b.detail = false;
 }
@@ -113,6 +127,7 @@ export function decorateLodge(
     addEaves(b, h.width, layout.height(side * (layout.half + 0.5)), variant);
 
     b.section = side > 0 ? 3 : 4;
+    hangShopSign(b, index);
     for (const wall of h.walls) {
       if (side * wall.z <= 0) continue;
       b.face(wall.x, wall.z, yaw);

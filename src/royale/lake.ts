@@ -1,9 +1,31 @@
 import * as T from "three";
+import { panoramaGLSL } from "./panorama";
+import { elevationGLSL, groundMap } from "./height-map";
 import { Reflector } from "three/addons/objects/Reflector.js";
+
+export const soundGLSL = `
+  ${panoramaGLSL}
+  uniform sampler2D sky;
+  vec3 soundHorizon(vec3 d){
+    float a=atan(d.x,-d.z);
+    vec2 uv=vec2(.5+(a+.58*sin(a))*.15915494,.465+atan(d.y*1.64,length(d.xz))*.31830989);
+    vec3 rgb=samplePanorama(sky,uv,0.);
+    float hot=smoothstep(.71,.99,rgb.r);
+    rgb*=1.17+hot*.8;
+    rgb+=vec3(3.,1.7,.58)*exp(-length((uv-vec2(.145,.535))*vec2(2.,1.))*52.);
+    float haze=.31*(1.-smoothstep(.0,.13,abs(d.y)));
+    return mix(rgb,vec3(.67,.35,.37),haze);
+  }
+`;
 
 // Clip the mirrored camera at the waterline. The reflected scene includes
 // objects outside the main view, including the sky behind the player.
-export function lake(scene: T.Scene, loader: T.TextureLoader, radius: number) {
+export function lake(
+  scene: T.Scene,
+  loader: T.TextureLoader,
+  radius: number,
+  sky: T.Texture,
+) {
   const water = new Reflector(new T.PlaneGeometry(1360, 1360), {
     textureWidth: 960,
     textureHeight: 600,
@@ -23,6 +45,8 @@ export function lake(scene: T.Scene, loader: T.TextureLoader, radius: number) {
 
   const wakes = Array.from({ length: 10 }, () => new T.Vector3(0, 0, -10));
   Object.assign(m.uniforms, {
+    terrainHeights: { value: groundMap(4) },
+    sky: { value: sky },
     clock: { value: 0 },
     grain: { value: grain },
     bed: { value: bed },
@@ -39,6 +63,8 @@ export function lake(scene: T.Scene, loader: T.TextureLoader, radius: number) {
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
     }`;
   m.fragmentShader = `
+    ${elevationGLSL}
+    ${soundGLSL}
     uniform sampler2D tDiffuse, bed, grain;
     uniform float clock;
     uniform vec3 wakes[10];
@@ -82,11 +108,14 @@ export function lake(scene: T.Scene, loader: T.TextureLoader, radius: number) {
       float basin=smoothstep(${radius + 2}.,${radius + 55}.,length(p));
       vec2 currents=texture2D(grain,p*.014+drift*.08).rg;
       deep=mix(deep,vec3(.012,.065,.09)+vec3(.03,.13,.115)*currents.x,basin*.87);
-      float shore=1.-smoothstep(0.,2.8,abs(length(p)-${radius}.+1.6*cap.r));
-      deep+=vec3(.04,.18,.13)*shore*caustic;
-      vec3 color=mix(deep,reflection,clamp(fresnel+farFade*.25,0.,1.));
+      float depth=max(.0,world.y-elevationAt(4,p));
+      float shore=1.-smoothstep(.0,.08,depth+.012*ripple.y);
+      deep=mix(deep,stones*vec3(.93,1.13,1.15),shore);
+      deep+=vec3(.08,.14,.12)*shore*caustic;
+      vec3 color=mix(deep,reflection,clamp(fresnel+farFade*.25,0.,1.)*(1.-.7*shore));
       color+=shine*vec3(3.,1.8,.73)+froth*vec3(.64,.74,1.);
-      color=mix(color,vec3(.595,.274,.296),smoothstep(${radius * 0.62},${radius + 260}.,d));
+      float horizon=smoothstep(${radius + 34}.,${radius + 278}.,d);
+      color=mix(color,soundHorizon(-view),horizon);
       gl_FragColor=vec4(color,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>

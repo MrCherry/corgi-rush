@@ -6,6 +6,7 @@ import { getDistricts } from "../src/royale/districts";
 import { regions } from "../src/royale/regions";
 import { plantGardens } from "../src/royale/sakura/gardens";
 import { decorateLodge } from "../src/royale/sakura/architecture";
+import { firstSign, getShopSign } from "../src/royale/lodges/prints";
 import { Structure, roof } from "../src/royale/lodges/structure";
 import { shelters } from "../src/royale/shelters";
 import { groves } from "../src/royale/groves";
@@ -181,4 +182,30 @@ it("leaves the shop entrances open and cuts away both facades and eaves indoors"
     cut((1 << roof) | (1 << 3) | (1 << 4), 2);
     expect(geo.drawRange.count).toBe(0);
   });
+});
+
+it("identifies each shop from either approach with a unique sign above the doorway", () => {
+  const signs = new Set<number>();
+  const homes = shelters(4);
+  for (const [index, h] of homes.entries()) {
+    const b = new Structure(h.width, h.depth, h.height);
+    decorateLodge(b, h, index, 0x762125);
+    const { geo } = b.build();
+    const { position, uv, finish } = geo.attributes;
+    const facades = new Map<number, number>();
+    for (let i = 0; i < position.count; i++) {
+      const sign = finish.getX(i);
+      if (sign > firstSign) continue;
+      facades.set(Math.sign(position.getZ(i)), sign);
+      if (position.getY(i) < 2.7) throw Error("Sign obstructs the doorway");
+      if (uv.getY(i) < 0 || uv.getY(i) > 1) throw Error("Missing artwork");
+    }
+    expect(facades.size).toBe(2);
+    expect(facades.get(1)).toEqual(facades.get(-1));
+    signs.add(facades.get(1)!);
+  }
+
+  expect(signs.size).toBe(homes.length);
+  for (const index of shelters(1).keys())
+    expect(signs.has(getShopSign(index))).toBe(false);
 });

@@ -164,24 +164,33 @@ export class Airlift {
     seat.canopy = 0;
   }
 
+  getDeckPosition(jumper: Jumper) {
+    return {
+      x: jumper.station.x,
+      y: this.altitude + 0.52,
+      z: this.z - jumper.row,
+    };
+  }
+
   private board(p: Pup, jumper: Jumper) {
-    const { x: lane, z: seat } = jumper.station;
-    const remaining = Math.max(0, jumper.departure - this.time);
     // Let the ramp clear the deck first. The player runs forward, stops and
     // waits. The others bunch loosely in four files then break into a run
     // only as their own departure approaches.
+    const seat = jumper.station.z;
     const arrival = unfold((this.time - 2.94) / (doorsOpen - 2.94));
     let row = firstRow + (readyLine - firstRow) * arrival;
     if (p.human && jumper.id) {
       const file = Math.floor((jumper.id - 1) / 4);
       row += (seat - firstRow) * (1 - arrival) + file * 1.94 * arrival;
     }
+
     if (!p.human) {
       const stack = Math.floor((p.id - 1) / 4);
       const start = 3.04 + 0.175 * (p.id % 4) + 0.21 * stack;
       const queue = 4.14 + 3.53 * stack + 0.55 * Math.sin(p.id * 4.4);
       const ease = unfold((this.time - start) / (3.18 + 0.41 * Math.cos(p.id)));
       const waiting = seat + (queue - seat) * ease;
+      const remaining = Math.max(0, jumper.departure - this.time);
       const approach = readyLine + remaining * jumper.approach;
       // Smooth minimum, so a change of pace never causes a hard stop.
       const k = Math.max(0, 1 - Math.abs(waiting - approach) / 1.52);
@@ -190,6 +199,7 @@ export class Airlift {
         Math.min(waiting, approach) - 0.38 * k * k,
       );
     }
+
     if (!jumper.aboard) {
       const f = Math.min(1, (this.time - jumper.exited) / jumper.windup);
       // One last stride. Trot through for the pack, load from rest for the player.
@@ -198,16 +208,10 @@ export class Airlift {
     }
     jumper.walk = Math.max(0, (jumper.row - row) / step);
     jumper.row = row;
+
     p.facing = 0;
     p.body.setRotation(yaw(0), false);
-    p.body.setTranslation(
-      {
-        x: lane,
-        y: this.altitude + 0.52,
-        z: this.z - row,
-      },
-      false,
-    );
+    p.body.setTranslation(this.getDeckPosition(jumper), false);
     p.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
   }
   update(match: Match, local?: Command, commands?: readonly Command[]) {

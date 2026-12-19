@@ -15,12 +15,19 @@ export default defineConfig({
   ],
   server: { host: "127.0.0.1" },
   build: {
+    target: ["chrome107", "edge107", "firefox104", "safari16"],
+    reportCompressedSize: false,
     chunkSizeWarningLimit: 2500,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          three: ["three"],
-          physics: ["@dimforge/rapier3d-compat"],
+        codeSplitting: {
+          groups: [
+            { name: "three", test: /[\\/]node_modules[\\/]three[\\/]/ },
+            {
+              name: "physics",
+              test: /[\\/]@dimforge[\\/]rapier3d-compat[\\/]/,
+            },
+          ],
         },
       },
     },

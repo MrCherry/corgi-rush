@@ -24,6 +24,7 @@ export interface DogPose {
   groundHeight?: (x: number, z: number, y: number) => number;
   verticalSpeed?: number;
   activeRecovery?: boolean;
+  brace?: number;
   clearance?: number;
   gazeYaw?: number;
   gazePitch?: number;
@@ -1020,6 +1021,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
     // The pelvis pulls the hind limbs forward while the forelimbs push off.
     support = damp(support, load, 36, dt);
     const acceleration = weightShift * alive * (1 - groove) * (1 - flying);
+    const brace = (state.brace ?? 0) * alive * (1 - flying);
     const bank = lean * run * (1 - 0.82 * aim);
     const slope = root.rotation.x;
     const springPitch = 0.097 * catchFront - 0.059 * catchRear;
@@ -1069,7 +1071,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.031 * bank +
         0.048 * lead * windup +
         0.039 * twistBite +
-        0.048 * sideHit,
+        0.048 * sideHit +
+        0.31 * brace,
       lift,
       -0.475 * (1 - cos(stand)) -
         0.084 * upright +
@@ -1116,7 +1119,8 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         0.105 * lead * windup +
         0.067 * lead * bound -
         0.107 * twistBite -
-        0.15 * sideHit,
+        0.15 * sideHit -
+        brace,
     );
     hip.rotation.set(
       0.094 * fast * run * sin(gallop) -
@@ -1540,6 +1544,9 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
         z = zz * cos(pivotAngle) - xx * sin(pivotAngle);
         y += 0.091 * sin(PI * swing) * smoothstep(to - from, 0, 0.33) * groove;
       }
+      const sideReach = max(0, s * brace);
+      x += s * sideReach * 0.54;
+      y += sideReach * knee * (f > 0 ? 0.32 : 0.18);
       // Sample the surface beneath each sole as it crosses a ramp crest.
       // Ignore the sudden drop in elevation beyond the edge of the deck.
       let elevation = 0;

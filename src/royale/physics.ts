@@ -225,7 +225,39 @@ const neckPivot = new Vector3(0, 0.18, 0.44);
 const skullOffset = new Vector3(0, 0.17, 0.21);
 const upAxis = new Vector3(0, 1, 0);
 
+export class Balance {
+  private expectedX = 0;
+  private expectedZ = 0;
+  private rate = 0;
+  private planted = false;
+  lean = 0;
+
+  brace(v: R.Vector, facing: number, grounded: boolean) {
+    if (grounded && this.planted) {
+      const sideways =
+        (v.x - this.expectedX) * Math.cos(facing) -
+        (v.z - this.expectedZ) * Math.sin(facing);
+      const shove =
+        Math.sign(sideways) * Math.max(0, Math.abs(sideways) - 0.45);
+      this.rate += clamp(shove * 1.15, -6, 6);
+    }
+    this.planted = grounded;
+
+    this.rate = (this.rate - 155 * this.lean * step) / (1 + 16 * step);
+    this.lean = clamp(this.lean + this.rate * step, -0.32, 0.32);
+    return 1 - Math.abs(this.lean) * 1.6;
+  }
+
+  predict(vx: number, vz: number) {
+    this.expectedX = vx;
+    this.expectedZ = vz;
+  }
+}
+
 export class Tumble {
+  private groups: number[] = [];
+  private stagger: boolean;
+  private lateral: number;
   links: R.RigidBody[] = [];
   remaining: number;
   private legs: R.RevoluteImpulseJoint[] = [];
@@ -263,7 +295,14 @@ export class Tumble {
     const impulse = new Vector3(dx, 0, dz);
     if (contact) impulse.lerp(this.normal.set(contact.dx, 0, contact.dz), 0.26);
     impulse.normalize().multiplyScalar(power);
-    impulse.y = 2.04 + power * 0.32;
+    this.stagger =
+      power <= 6 &&
+      origin.y - below(region, origin.x, origin.z, origin.y) < 0.64;
+    impulse.y = this.stagger
+      ? 0.21 * power +
+        0.23 *
+          Math.abs(impulse.z * Math.cos(facing) + impulse.x * Math.sin(facing))
+      : 2.04 + power * 0.32;
     const arm = contact
       ? new Vector3().subVectors(contact, origin)
       : new Vector3(-dx * 0.32, 0.19, -dz * 0.32);
@@ -272,18 +311,37 @@ export class Tumble {
       .crossVectors(arm, impulse)
       .applyQuaternion(this.turn.copy(this.heading).invert());
     const strength = impulse.clone().applyQuaternion(this.turn);
-    spin.x = clamp(spin.x * 0.85 + strength.z * 0.31, -7.2, 7.2);
+    this.lateral = strength.x;
+    spin.x = clamp(
+      spin.x * 0.85 + strength.z * (this.stagger ? 0.61 : 0.31),
+      -7.2,
+      7.2,
+    );
     spin.y = clamp(spin.y * 0.95, -4.2, 4.2);
     spin.z = clamp(spin.z * 1.5 - strength.x * 0.46, -12, 12);
     spin.applyQuaternion(this.heading);
     impulse.x += clamp(incoming.x * 0.23, -1.7, 1.7);
     impulse.y += clamp(incoming.y * 0.31, -1.65, 1.4);
     impulse.z += clamp(incoming.z * 0.23, -1.7, 1.7);
+    // Rapier can still pair a disabled runner with its own limbs on the impact tick.
+    for (let i = 0; i < body.numColliders(); i++) {
+      const collider = body.collider(i);
+      this.groups.push(collider.collisionGroups());
+      collider.setCollisionGroups(0);
+    }
     body.setEnabled(false);
     const gravity = body.gravityScale();
+    const orientation = this.heading.clone();
+    if (this.stagger) {
+      const { dx, dz } = incline(region, origin.x, origin.z, origin.y - 0.16);
+      this.normal.set(-dx, 1, -dz).normalize();
+      orientation.premultiply(
+        this.turn.setFromUnitVectors(upAxis, this.normal),
+      );
+    }
     for (const [i, [x, y, z]] of rest.entries()) {
       const offset = new Vector3(x, y - centerY, z).applyQuaternion(
-        this.heading,
+        orientation,
       );
       // Initial velocities follow the instantaneous rotation at each joint.
       // The heavy skull trails the chest for the first few frames.
@@ -301,7 +359,7 @@ export class Tumble {
             origin.y + offset.y,
             origin.z + offset.z,
           )
-          .setRotation(this.heading)
+          .setRotation(orientation)
           .setLinvel(linear.x, linear.y, linear.z)
           .setGravityScale(gravity)
           .setAngvel(angular)
@@ -498,7 +556,8 @@ export class Tumble {
       .sub(chest.angvel())
       .multiplyScalar(rise * 0.54)
       .clampLength(0, 3.8);
-    const brake = supported * rise * 0.108;
+    const traction = this.stagger ? this.measureSupport() : supported;
+    const brake = traction * rise * 0.108;
     const lift =
       supported * rise * clamp((0.518 - clear) * 12 - v.y + 0.28, -0.43, 0.88);
     this.correction.set(-v.x * brake, lift, -v.z * brake);
@@ -513,13 +572,50 @@ export class Tumble {
     }
   }
 
+  private measureSupport() {
+    let load = 0;
+    for (let i = 2; i < this.links.length; i++) {
+      const leg = this.links[i];
+      const pad = this.lever
+        .set(0, -0.14, i < 4 ? 0.052 : -0.096)
+        .applyQuaternion(leg.rotation())
+        .add(leg.translation());
+      const gap = pad.y - 0.12 - below(this.region, pad.x, pad.z, pad.y);
+      load += 1 - smoothstep(gap, 0.012, 0.07);
+    }
+    return Math.min(1, load / 2);
+  }
+
+  private projectStride() {
+    const v = this.links[0].linvel();
+    const forward = this.velocity
+      .copy(v)
+      .applyQuaternion(this.turn.copy(this.heading).invert()).z;
+    return clamp(forward * 0.09, -0.36, 0.36);
+  }
+
+  private catchStep(front: number, side: number, time: number, stride: number) {
+    const lead = side * Math.sign(this.lateral || 1);
+    const phase = clamp((time - (front === lead ? 0 : 0.13)) / 0.26, 0, 1);
+    const swing = Math.sin(Math.PI * phase);
+    return swing * front * 0.38 - stride;
+  }
+
   update() {
     this.remaining = Math.max(0, this.remaining - step);
-    const rise = smoothstep(this.rightingTime - this.remaining, 0, 0.135);
     const time = this.duration - this.remaining;
+    const rise = this.stagger
+      ? smoothstep(
+          time,
+          0.105 - 0.055 * smoothstep(Math.abs(this.lateral), 0, 4),
+          0.25,
+        )
+      : smoothstep(this.rightingTime - this.remaining, 0, 0.135);
     if (rise) this.right(rise);
     else this.recoveryArc = undefined;
     this.braceNeck(rise);
+
+    const stride = this.stagger ? this.projectStride() : 0;
     for (const [i, joint] of this.legs.entries()) {
       const front = i < 2 ? 1 : -1,
         side = i % 2 === 0 ? 1 : -1;
@@ -527,7 +623,9 @@ export class Tumble {
       const reach = -front * 0.24 * smoothstep(rise, 0, 1);
       const plant = smoothstep(this.remaining, 0.025, front > 0 ? 0.21 : 0.27);
       joint.configureMotorPosition(
-        ((1 - rise) * tuck + rise * reach) * plant,
+        (this.stagger
+          ? this.catchStep(front, side, time, stride)
+          : (1 - rise) * tuck + rise * reach) * plant,
         66 + rise * 425,
         7 + rise * 25,
       );
@@ -537,6 +635,9 @@ export class Tumble {
     const v = this.links[0].linvel();
     this.links.forEach((link) => this.world.removeRigidBody(link));
     this.body.setEnabled(true);
+    this.groups.forEach((group, i) =>
+      this.body.collider(i).setCollisionGroups(group),
+    );
     this.body.setTranslation(p, true);
     this.body.setLinvel(v, true);
     this.body.setRotation(this.heading, true);

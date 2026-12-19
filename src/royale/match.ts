@@ -31,6 +31,7 @@ import {
   createWorld,
   runner,
   step,
+  Balance,
   Tumble,
   yaw,
 } from "./physics";
@@ -184,6 +185,7 @@ export class Pup {
   brain = 0;
   input: Command = still;
   descending = false;
+  balance = new Balance();
   tumble?: Tumble;
   constructor(
     readonly id: number,
@@ -717,6 +719,13 @@ export class Match {
       vx -= skid * fz;
       vz += skid * fx;
     }
+
+    const grip = p.balance.brace(v, p.facing, footing);
+    if (plant && grip < 1) {
+      vx = v.x + (vx - v.x) * grip;
+      vz = v.z + (vz - v.z) * grip;
+    }
+
     if (!pivot && p.bite > 0.22 && p.lockedTarget >= 0) {
       const target = this.pups[p.lockedTarget];
       if (target.alive && !target.tumble) {
@@ -778,6 +787,7 @@ export class Match {
         vy = rise / 0.048 - Math.max(0, at.y - floor - 0.545) * 9;
       else if (rise < 0) vy = Math.min(0, vy);
     }
+    p.balance.predict(vx, vz);
     p.body.setLinvel({ x: vx, y: vy, z: vz }, true);
     // The contact solver removes the downward velocity on impact.
     if (!grounded && vy < 0) p.fallSpeed = -vy;
@@ -1016,6 +1026,7 @@ export class Match {
       p.launching = false;
       if (p.tumble.update()) {
         p.tumble = undefined;
+        p.balance = new Balance();
         p.invulnerable = p.id ? 0.48 : 0.76;
         if (!p.alive) p.body.setEnabled(false);
       }

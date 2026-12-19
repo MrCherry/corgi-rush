@@ -24,7 +24,7 @@ export interface Link {
   leave(): void;
   close(): void;
   send(to: number, data: ArrayBuffer): void;
-  broadcast(data: ArrayBuffer): void;
+  broadcast(data: ArrayBuffer, reliable?: boolean): void;
 }
 export interface Callbacks {
   rooms(rooms: Room[]): void;

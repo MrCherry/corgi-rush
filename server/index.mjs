@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
+import { isIPv6 } from "node:net";
 import { randomBytes, randomInt } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import sirv from "sirv";
 import { WebSocketServer, WebSocket } from "ws";
 
 const capacity = 16,
+  finalSnapshot = 255,
   maxPacket = 65536,
   maxQueue = 1024 * 1024;
 function inRange(value, min, max) {
@@ -42,9 +44,20 @@ function findPeer(client, to) {
   if ((client.slot === 0) === (to === 0)) return;
   return game.members[to];
 }
+function broadcastResult(client, data) {
+  const { game, slot } = client;
+  if (!game?.started || slot !== 0 || game.resultSent) return;
+  game.resultSent = true;
+  data[0] = slot;
+  for (const guest of game.members.slice(1)) {
+    if (guest?.socket.readyState === WebSocket.OPEN) guest.socket.send(data);
+  }
+}
 function relay(client, data) {
+  if (data.length < 2) return;
+  if (data[0] === finalSnapshot) return broadcastResult(client, data);
   const peer = findPeer(client, data[0]);
-  if (!peer || data.length < 2) return;
+  if (!peer) return;
   data[0] = client.slot;
   send(peer, data);
 }
@@ -56,7 +69,7 @@ function signal(client, { to, sdp }) {
   send(peer, { type: "signal", from: client.slot, sdp });
 }
 
-function createRooms(clients, countdown) {
+function createRooms(clients, countdown, stunUrl) {
   const waiting = new Map();
   let refresh;
 
@@ -81,7 +94,13 @@ function createRooms(clients, countdown) {
     waiting.delete(game.room.id);
     const seed = randomInt(1, 2 ** 31);
     for (const client of game.members)
-      send(client, { type: "start", room: game.room, slot: client.slot, seed });
+      send(client, {
+        type: "start",
+        room: game.room,
+        slot: client.slot,
+        seed,
+        stunUrl,
+      });
     publish();
   }
 
@@ -221,7 +240,22 @@ function receive(client, rooms, data, binary) {
   rooms.handle(client, message);
 }
 
+function readStunUrl() {
+  const url = process.env.STUN_URL?.trim();
+  if (!url) return;
+  const endpoint =
+    /^stun:(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[([a-f0-9:]+)\])(?::([1-9]\d{0,4}))?$/i.exec(
+      url,
+    );
+  const ipv6 = endpoint?.[1];
+  const invalidAddress = ipv6 && !isIPv6(ipv6);
+  if (!endpoint || invalidAddress || Number(endpoint[2]) > 65535)
+    throw Error("STUN_URL must be a single stun:host or stun:host:port URL.");
+  return url;
+}
+
 export function createLobby(countdown = 15000) {
+  const stunUrl = readStunUrl();
   const server = createServer(
     existsSync("dist")
       ? sirv("dist")
@@ -229,7 +263,7 @@ export function createLobby(countdown = 15000) {
   );
 
   const clients = new Set();
-  const rooms = createRooms(clients, countdown);
+  const rooms = createRooms(clients, countdown, stunUrl);
   const sockets = new WebSocketServer({
     server,
     path: "/lobby",

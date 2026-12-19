@@ -1,3 +1,4 @@
+import type { Appearance } from "./appearance.ts";
 import * as THREE from "three";
 import { biteDuration, biteRecovery, contactClose } from "./fangs.ts";
 import type { DogPose } from "./dog.ts";
@@ -7,10 +8,12 @@ export function expression(
   bone: Record<string, THREE.Bone>,
   rest: Record<string, THREE.Vector3>,
   id: number,
+  ears: Appearance["ears"],
 ) {
   const { head, jaw, tongue, tip, ribbon, kerchief } = bone;
   const face = ["L", "R"].map((key, i) => ({
     side: i === 0 ? 1 : -1,
+    folded: ears === (i === 0 ? "left" : "right"),
     tension: 0,
     eye: bone["eye" + key],
     ear: bone["ear" + key],
@@ -21,6 +24,9 @@ export function expression(
     tuft: bone["tuft" + key],
     nostril: bone["nostril" + key],
   }));
+  for (const half of face) {
+    if (half.folded) half.tuft.rotation.set(1.33, 0, -0.57 * half.side);
+  }
   let neckX = 0,
     neckY = 0,
     lookX = 0,
@@ -294,8 +300,17 @@ export function expression(
       const lateral =
         s * (0.08 * run * sin(phase - 0.48 * s) - 0.27 * flit - 0.16 * jump) +
         0.17 * shimmy;
-      tuft.rotation.x = damp(tuft.rotation.x, bend, 19, dt);
-      tuft.rotation.z = damp(tuft.rotation.z, lateral, 16, dt);
+      if (half.folded) {
+        ear.rotation.x += 0.28;
+        ear.rotation.z -= s * 0.26;
+        const swing = 0.22 * run * sin(phase * 2 - 0.85) + 0.18 * land;
+        const fold = clamp(1.33 + bend + swing - 0.21 * jump, 0.78, 1.77);
+        tuft.rotation.x = damp(tuft.rotation.x, fold, 14, dt);
+        tuft.rotation.z = damp(tuft.rotation.z, lateral - s * 0.57, 12, dt);
+      } else {
+        tuft.rotation.x = damp(tuft.rotation.x, bend, 19, dt);
+        tuft.rotation.z = damp(tuft.rotation.z, lateral, 16, dt);
+      }
       brow.position.copy(rest[brow.name]);
       brow.position.y +=
         0.004 * peek - 0.009 * snarl - 0.008 * close + 0.01 * swivel;

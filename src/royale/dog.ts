@@ -1,3 +1,4 @@
+import { defaultAppearance, type Appearance } from "./appearance.ts";
 import { markings } from "./coats.ts";
 import { tailMotion } from "./tail.ts";
 import { expression } from "./expression.ts";
@@ -403,8 +404,21 @@ function progressiveGroom(mesh: THREE.BufferGeometry) {
   return { order, base, extra: strands.length };
 }
 
+function shapeBuild(skeleton: THREE.Skeleton, sex: Appearance["sex"]) {
+  if (sex === "male") return;
+  skeleton.getBoneByName("head")!.scale.x = 0.925;
+  skeleton.boneInverses = skeleton.boneInverses.map((inverse, i) => {
+    const name = skeleton.bones[i].name;
+    if (name === "hip")
+      return inverse.clone().scale(new THREE.Vector3(0.96, 1, 1));
+    if (name === "body" || name === "kerchief")
+      return inverse.clone().scale(new THREE.Vector3(0.89, 0.96, 1));
+    return inverse;
+  });
+}
+
 export async function loadDogs(): Promise<
-  (id: number, color: number, coat: number) => Dog
+  (id: number, color: number, coat: number, look?: Appearance) => Dog
 > {
   // The headless pose sampler needs just the armature and the geometry.
   async function loadCoat(name: string) {
@@ -436,7 +450,7 @@ export async function loadDogs(): Promise<
   let end = indices.count;
   while (end >= 3 && flags.getW(indices.getX(end - 3)) === 0) end -= 3;
   bare.setDrawRange(0, end);
-  return (id, color, coat) => {
+  return (id, color, coat, look = defaultAppearance) => {
     const root = clone(model) as THREE.Group;
     const mesh = root.getObjectByName("Shortstack") as THREE.SkinnedMesh;
     const rival = id !== 0 && color >= 0;
@@ -460,7 +474,8 @@ export async function loadDogs(): Promise<
       skylight,
     );
     mesh.material = material;
-    const animate = animator(mesh.skeleton.bones, id, root);
+    shapeBuild(mesh.skeleton, look.sex);
+    const animate = animator(mesh.skeleton.bones, id, root, look.ears);
     let pawStrikes = 0;
     return {
       root,
@@ -680,7 +695,12 @@ function settleContacts(root: THREE.Group, bone: Record<string, THREE.Bone>) {
   };
 }
 
-function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
+function animator(
+  bones: THREE.Bone[],
+  id: number,
+  root: THREE.Group,
+  earStyle: Appearance["ears"],
+) {
   const bone = Object.fromEntries(bones.map((b) => [b.name, b]));
   const rest = Object.fromEntries(
     bones.map((b) => [b.name, b.position.clone()]),
@@ -707,7 +727,7 @@ function animator(bones: THREE.Bone[], id: number, root: THREE.Group) {
     settleTime: 1,
     foot: bone["paw" + key],
   }));
-  const animateExpression = expression(bone, rest, id);
+  const animateExpression = expression(bone, rest, id, earStyle);
   const settle = settleContacts(root, bone);
   const q = new THREE.Quaternion();
   const inv = new THREE.Quaternion();

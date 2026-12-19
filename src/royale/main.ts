@@ -170,9 +170,7 @@ document.addEventListener("click", (e) => {
     void start(false);
     return;
   }
-  if (action.startsWith("coat-") || action.startsWith("color-")) {
-    const [option, index] = action.split("-");
-    prefs[option === "coat" ? "coat" : "bandana"] = Number(index);
+  if (ui.selectLook(action)) {
     save();
     ui.dress();
     stage.change();

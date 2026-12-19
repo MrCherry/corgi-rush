@@ -1,6 +1,8 @@
-import { expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import * as T from "three";
+import { Reflector } from "three/addons/objects/Reflector.js";
 import { makeSakura } from "../src/royale/sakura";
+import { getDistricts } from "../src/royale/districts";
 import { regions } from "../src/royale/regions";
 import { plantGardens } from "../src/royale/sakura/gardens";
 import { decorateLodge } from "../src/royale/sakura/architecture";
@@ -9,30 +11,132 @@ import { shelters } from "../src/royale/shelters";
 import { groves } from "../src/royale/groves";
 import { elevationAt } from "../src/royale/ground";
 
+let sound: ReturnType<typeof makeSakura>;
+const scene = new T.Scene();
+
+beforeAll(() => {
+  vi.spyOn(T.TextureLoader.prototype, "load").mockImplementation((name) => {
+    const map = new T.Texture();
+    map.name = name;
+    return map;
+  });
+  sound = makeSakura(
+    scene,
+    { shadowMap: {} } as T.WebGLRenderer,
+    regions[4].size,
+  );
+});
+
+afterAll(() => vi.restoreAllMocks());
+
 it("keeps the pagoda across the water and its spire visible above the treeline", () => {
-  const scene = new T.Scene();
-  const textures = vi
-    .spyOn(T.TextureLoader.prototype, "load")
-    .mockImplementation(() => new T.Texture());
-  const radius = regions[4].size;
-  try {
-    const sky = makeSakura(scene, { shadowMap: {} } as T.WebGLRenderer, radius);
-    sky.update(1, 0, new T.Vector3());
-    const temple = scene.getObjectByName("Sound pagoda");
-    expect(temple).toBeDefined();
-    const bounds = new T.Box3().setFromObject(temple!);
-    expect(bounds.distanceToPoint(new T.Vector3())).toBeGreaterThan(radius);
-    expect(bounds.max.y).toBeGreaterThan(20);
-  } finally {
-    textures.mockRestore();
+  const temple = scene.getObjectByName("Sound pagoda");
+  expect(temple).toBeDefined();
+  const bounds = new T.Box3().setFromObject(temple!);
+  expect(bounds.distanceToPoint(new T.Vector3())).toBeGreaterThan(
+    regions[4].size,
+  );
+  expect(bounds.max.y).toBeGreaterThan(20);
+});
+
+it("keeps textured, shadow-casting blossom branches visible from the aircraft", () => {
+  sound.update(1, 0, new T.Vector3());
+  const flowers = scene.children.filter(
+    (m): m is T.Mesh =>
+      m instanceof T.Mesh && m.material.map?.name.endsWith("blossoms.webp"),
+  );
+  expect(flowers.length).toBeGreaterThan(0);
+  const count = () =>
+    flowers.reduce((sum, mesh) => {
+      const { geometry } = mesh;
+      const drawn = Math.min(geometry.drawRange.count, geometry.index!.count);
+      return sum + (mesh.visible ? drawn : 0);
+    }, 0);
+
+  const close = count();
+  sound.update(2, 0, new T.Vector3(0, 130, 0));
+  expect(count()).toBeGreaterThan(0);
+  expect(count()).toBeLessThan(close);
+  for (const mesh of flowers) {
+    if (!mesh.visible) continue;
+    const { position, uv } = mesh.geometry.attributes;
+    expect(uv?.count).toBe(position.count);
+    const bounds = new T.Box2();
+    const texel = new T.Vector2();
+    for (let i = 0; i < uv.count; i++)
+      bounds.expandByPoint(texel.fromBufferAttribute(uv, i));
+    expect(bounds.getSize(new T.Vector2()).toArray()).toEqual([1, 1]);
+    expect(mesh.castShadow && mesh.receiveShadow).toBe(true);
   }
+});
+
+it("keeps water lilies floating over the shallows", () => {
+  const pads = scene.getObjectByName("Water lilies");
+  if (!(pads instanceof T.InstancedMesh)) throw Error("No lily pads");
+  const matrix = new T.Matrix4();
+  expect(pads.count).toBeGreaterThan(0);
+  for (let i = 0; i < pads.count; i++) {
+    pads.getMatrixAt(i, matrix);
+    const { x, y, z } = new T.Vector3().setFromMatrixPosition(matrix);
+    expect(y).toBeCloseTo(0.085, 1);
+    expect(elevationAt(4, x, z)).toBeLessThan(0.085);
+  }
+});
+
+it("lights the village streets without blocking doorways or runners", () => {
+  const lights = scene.getObjectByName("Festival lights");
+  if (!(lights instanceof T.Mesh)) throw Error("No street lanterns");
+  const vertices = lights.geometry.attributes.position;
+  const streets = getDistricts(4).filter(([, , , count]) => count > 1);
+  const closest = streets.map(() => Infinity);
+  let lowest = Infinity;
+  for (let i = 0; i < vertices.count; i++) {
+    const { x, y, z } = new T.Vector3().fromBufferAttribute(vertices, i);
+    lowest = Math.min(lowest, y - elevationAt(4, x, z));
+    for (const [j, [u, v]] of streets.entries())
+      closest[j] = Math.min(closest[j], Math.hypot(u - x, v - z));
+  }
+  expect(lowest).toBeGreaterThan(3);
+  expect(Math.max(...closest)).toBeLessThan(20);
+});
+
+it("reflects the far shore across open water beyond the pagoda", () => {
+  const lake = scene.children.find((m) => m instanceof Reflector)!;
+  const dome = scene.children.find(
+    (m): m is T.Mesh =>
+      m instanceof T.Mesh && m.material.uniforms?.sky && m !== lake,
+  )!;
+  expect(lake.material.uniforms.sky?.value).toBe(
+    dome.material.uniforms.sky.value,
+  );
+  const shore = scene.getObjectByName("Sound gardens")!;
+  const tile = shore.children[0];
+  if (!(tile instanceof T.Mesh)) throw Error("No shoreline");
+  const vertices = tile.geometry.attributes.position;
+  let peak = -Infinity;
+  for (let i = 0; i < vertices.count; i++) {
+    const { x, y, z } = new T.Vector3().fromBufferAttribute(vertices, i);
+    if (Math.hypot(x, z) > regions[4].size + 8) peak = Math.max(y, peak);
+  }
+  expect(peak).toBeLessThan(lake.position.y);
+});
+
+it("shows irises at the village doors and skips the flower beds above the treeline", () => {
+  const beds = scene.getObjectByName("Iris beds");
+  if (!(beds instanceof T.InstancedMesh)) throw Error("No irises");
+  const { x, y, z } = shelters(4)[0];
+  sound.update(2, 0, new T.Vector3(x, y, z));
+  expect(beds.count).toBeGreaterThan(0);
+  sound.update(2, 0, new T.Vector3(x, 130, z));
+  expect(beds.count).toBe(0);
 });
 
 it("keeps tree cover when distant blossom sprays disappear", () => {
   const scene = new T.Scene();
-  const trees = groves(0);
+  const trees = groves(4);
   const map = new T.Texture();
-  const update = plantGardens(scene, trees, map, () => 0.5);
+  const update = plantGardens(scene, trees, map, () => 0.5, new T.Texture());
+
   const cherry = trees.find((t) => t.kind === "pine")!;
   const base = new T.Vector3(
     cherry.x,
@@ -42,10 +146,12 @@ it("keeps tree cover when distant blossom sprays disappear", () => {
   const sprays = scene.children.filter(
     (m) => m instanceof T.Mesh && m.material.map === map,
   );
+
   update(base);
   expect(sprays.some((m) => m.visible)).toBe(true);
   update(new T.Vector3(800, 0, 800));
   expect(sprays.some((m) => m.visible)).toBe(false);
+
   const ray = new T.Raycaster(
     base.clone().add(new T.Vector3(0, 1, 1)),
     new T.Vector3(0, 0, -1),

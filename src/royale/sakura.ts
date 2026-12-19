@@ -1,18 +1,12 @@
-import { paintPaths } from "./valley/paths";
-import { panoramaGLSL } from "./panorama";
+import { lightStreets, plantShallows } from "./sakura/festival";
+import { buildBanks } from "./sakura/banks";
 import * as T from "three";
-import { elevationAt } from "./ground";
+import { boulders } from "./valley/boulders";
 import { Batch, point, TAU } from "./valley/geometry";
-import {
-  tiledFloor,
-  terrainGrid,
-  landscapeLight,
-  ranges,
-} from "./valley/terrain";
-import { grass } from "./valley/meadow";
+import { landscapeLight } from "./valley/terrain";
 import { groves } from "./groves";
 import { plantGardens } from "./sakura/gardens";
-import { lake } from "./lake";
+import { lake, soundGLSL } from "./lake";
 
 const V = T.Vector3;
 function sunset(scene: T.Scene, loader: T.TextureLoader, radius: number) {
@@ -32,19 +26,10 @@ function sunset(scene: T.Scene, loader: T.TextureLoader, radius: number) {
       gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*ray,1.)).xyww;
     }`,
       fragmentShader: `
-    ${panoramaGLSL}
+    ${soundGLSL}
     varying vec3 ray;
-    uniform sampler2D sky;
     void main(){
-      vec3 d=normalize(ray);
-      float a=atan(d.x,-d.z);
-      vec2 uv=vec2(.5+(a+.72*sin(a))*.15915494,.465+atan(d.y*2.7,length(d.xz))*.31830989);
-      vec3 rgb=samplePanorama(sky,uv,0.);
-      float hot=smoothstep(.71,.99,rgb.r);
-      rgb*=1.17+hot*.8;
-      rgb+=vec3(3.,1.7,.58)*exp(-length((uv-vec2(.145,.535))*vec2(2.,1.))*52.);
-      rgb=mix(vec3(.595,.274,.296),rgb,smoothstep(-.062,.018,d.y));
-      gl_FragColor=vec4(rgb,1.);
+      gl_FragColor=vec4(soundHorizon(normalize(ray)),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -54,62 +39,20 @@ function sunset(scene: T.Scene, loader: T.TextureLoader, radius: number) {
   dome.renderOrder = -50;
   scene.add(dome);
 
-  const key = new T.DirectionalLight(0xffce93, 3.98);
+  const key = new T.DirectionalLight(0xffdfb8, 5.38);
   key.position.set(-61, 24, -6);
   key.castShadow = true;
   key.shadow.mapSize.set(3072, 3072);
-  const rim = new T.DirectionalLight(0xffc3ad, 0.89);
+  const rim = new T.DirectionalLight(0xe9efff, 1.32);
   rim.position.set(1, 1, -2);
   scene.add(
     key,
     key.target,
     rim,
-    new T.HemisphereLight(0xb2c5ff, 0xd59884, 1.13),
+    new T.HemisphereLight(0xcde6ff, 0xffc9b0, 2.0),
   );
-  scene.fog = new T.FogExp2(0xcc8e93, 0.00365);
-  return landscapeLight(key, radius, scene.fog);
-}
-
-function islands(scene: T.Scene, loader: T.TextureLoader, radius: number) {
-  const geo = terrainGrid(radius, radius + 42);
-  const pos = geo.attributes.position;
-  const grass = loader.load("/royale/valley/grass.webp");
-  grass.colorSpace = T.SRGBColorSpace;
-  grass.wrapS = grass.wrapT = T.RepeatWrapping;
-  grass.anisotropy = 8;
-  grass.repeat.setScalar((radius + 42) / 2.31);
-  const color = new T.Color(),
-    grassland = new T.Color(0xd9e8ba),
-    colors = [];
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i),
-      z = pos.getZ(i),
-      d = Math.hypot(x, z) - radius;
-    const shoals = T.MathUtils.smoothstep(d, 4, 22);
-    const islets = ranges(x, z, radius + 21);
-    const h = elevationAt(4, x, z) + shoals * (22 * islets - 4.1);
-    pos.setY(i, h);
-    color
-      .set(0x58414a)
-      .lerp(grassland, T.MathUtils.smoothstep(h, 0.03, 0.44))
-      .multiplyScalar(1 - 0.54 * shoals);
-    colors.push(color.r, color.g, color.b);
-  }
-  geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-  paintPaths(4, pos, geo.attributes.color);
-  geo.computeVertexNormals();
-  const bank = new T.Mesh(
-    geo,
-    new T.MeshStandardMaterial({
-      map: grass,
-      roughness: 0.89,
-      vertexColors: true,
-      bumpMap: grass,
-      bumpScale: 0.21,
-    }),
-  );
-  bank.receiveShadow = true;
-  scene.add(tiledFloor(bank, 6));
+  scene.fog = new T.FogExp2(0xdda6aa, 0.0031);
+  return { sky, follow: landscapeLight(key, radius, scene.fog, 0.48) };
 }
 
 function addPagodaRoof(batch: Batch, y: number, r: number) {
@@ -296,10 +239,12 @@ function plantOrchard(
   scene: T.Scene,
   loader: T.TextureLoader,
   rand: () => number,
+  botanic: T.Texture,
 ) {
   const blooms = loader.load("/royale/sakura/blossoms.webp");
   blooms.colorSpace = T.SRGBColorSpace;
-  const updateGardens = plantGardens(scene, groves(4), blooms, rand);
+  blooms.anisotropy = 4;
+  const updateGardens = plantGardens(scene, groves(4), blooms, rand, botanic);
 
   const tmp = new T.Object3D();
   const petals = new T.InstancedMesh(
@@ -311,8 +256,7 @@ function plantOrchard(
     }),
     800,
   );
-  // Petals are fixed in the world. The shader wraps the cloud around the
-  // camera beyond the fade radius instead of rewriting 800 matrices a frame.
+
   const wind = { value: 0 };
   for (let i = 0; i < petals.count; i++) {
     tmp.position.set(rand() * 56, rand() * 8, rand() * 56);
@@ -321,6 +265,7 @@ function plantOrchard(
     tmp.updateMatrix();
     petals.setMatrixAt(i, tmp.matrix);
   }
+
   petals.material.onBeforeCompile = (shader) => {
     shader.uniforms.wind = wind;
     shader.vertexShader =
@@ -336,6 +281,7 @@ function plantOrchard(
         center.xz+=vec2(sin(wind+id)*.36-h*.33,cos(id+.7*wind)*.57);
         float a=wind*2.7+id;
         float fade=1.-smoothstep(15.,25.,length(center-cameraPosition));
+        fade*=smoothstep(.72,2.3,length(center-cameraPosition))*(1.-smoothstep(16.,30.,center.y));
         transformed.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*transformed.xz;
         vec4 mvPosition=modelViewMatrix*vec4(center+mat3(instanceMatrix)*transformed*fade,1.);
         gl_Position=projectionMatrix*mvPosition;`,
@@ -344,7 +290,7 @@ function plantOrchard(
   petals.frustumCulled = false;
   scene.add(petals);
   return (time: number, focus: T.Vector3) => {
-    updateGardens(focus);
+    updateGardens(focus, time);
     wind.value = time;
   };
 }
@@ -360,25 +306,28 @@ export function makeSakura(
   renderer.shadowMap.type = T.PCFSoftShadowMap;
 
   const loader = new T.TextureLoader();
-  const follow = sunset(scene, loader, radius);
-  islands(scene, loader, radius);
+  const { sky, follow } = sunset(scene, loader, radius);
   shrine(scene, radius);
-
-  const wind = { value: 0 },
-    rand = makeRandom(),
-    turf = grass(rand, wind, 4);
-  turf.mesh.frustumCulled = false;
-  scene.add(turf.mesh);
-
   buildPagoda(scene, radius);
-  const flutter = plantOrchard(scene, loader, rand);
-  const water = lake(scene, loader, radius);
+  lightStreets(scene);
+
+  const rand = makeRandom();
+  const forest = new T.TextureLoader().setPath("/royale/valley/");
+  const botanic = forest.load("botanic.webp");
+  botanic.colorSpace = T.SRGBColorSpace;
+  botanic.anisotropy = 4;
+
+  const turf = buildBanks(scene, radius, botanic, rand);
+  const stones = boulders(scene, forest, rand, 4);
+  const flutter = plantOrchard(scene, loader, rand, botanic);
+  const flowers = plantShallows(scene, radius, rand);
+  const water = lake(scene, loader, radius, sky);
   return {
     update(time: number, _dt: number, focus: T.Vector3) {
       follow(focus);
-      wind.value = time;
-      turf.mesh.visible = focus.y < 18;
-      turf.player.value.set(focus.x, focus.z);
+      turf(time, focus);
+      stones(focus);
+      flowers(focus);
       flutter(time, focus);
       water(time, focus);
     },

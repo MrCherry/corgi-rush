@@ -4,7 +4,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import sirv from "sirv";
-import { attachLobby, createLobby } from "../server/index.mjs";
+import { attachLobby, createLobby, setTextHeaders } from "../server/index.mjs";
 import { buildGame } from "./build.ts";
 
 function watchGame(root: string, rebuild: () => Promise<void>) {
@@ -37,7 +37,7 @@ export async function createGameServer(
   if (mode === "preview") return createLobby(undefined, join(root, "dist"));
 
   const output = join(root, ".cache/dev");
-  const files = sirv(output, { dev: true });
+  const files = sirv(output, { dev: true, setHeaders: setTextHeaders });
   const clients = new Set<ServerResponse>();
   let version = Date.now();
   let page: string;

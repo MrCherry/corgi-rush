@@ -299,6 +299,11 @@ function readStunUrl() {
   return url;
 }
 
+export function setTextHeaders(response, path) {
+  if (path.endsWith(".txt") || path.endsWith(".md"))
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+}
+
 export function createLobby(countdown, directory = "dist") {
   const server = createServer(
     existsSync(directory)
@@ -307,6 +312,7 @@ export function createLobby(countdown, directory = "dist") {
           etag: true,
           maxAge: 0,
           setHeaders(response, path) {
+            setTextHeaders(response, path);
             if (path.startsWith("/assets/"))
               response.setHeader(
                 "Cache-Control",

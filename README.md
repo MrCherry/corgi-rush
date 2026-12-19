@@ -45,3 +45,9 @@ Keep the host tab open. It runs the match, even after the host gets knocked out.
 Built with TypeScript, Three.js and Rapier. Run `bun run test` for the test suite or `bun run build` to check types and build `dist/`.
 
 [Controls and power-ups](docs/playing.md) · [Multiplayer and hosting](docs/hosting.md) · [Assets and credits](docs/assets.md)
+
+## License
+
+The **code** is available under the [MIT License](LICENSE). Fedor Cherashev reserves rights to the [original models, artwork, Corgi Rush name and logo](ASSET_LICENSE.md). You can build and play locally. Check the asset terms before publishing a fork or hosting a public copy.
+
+[Third-party notices](THIRD_PARTY_NOTICES.md) cover libraries, music, sounds, fonts and textures. In the game, open **Settings → Licenses**.

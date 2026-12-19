@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { precompressGame } from "./precompress";
 import { packDog } from "./pack-dog";
@@ -38,6 +38,14 @@ async function bundleGame(root: string, development: boolean) {
   );
 }
 
+async function writeLicenses(staging: string) {
+  const files = ["ASSET_LICENSE.md", "LICENSE", "THIRD_PARTY_NOTICES.md"];
+  const notices = await Promise.all(
+    files.map((name) => readFile(join(import.meta.dir, "..", name), "utf8")),
+  );
+  await Bun.write(join(staging, "licenses.txt"), notices.join("\n"));
+}
+
 async function replaceBuild(staging: string, outdir: string) {
   const previous = staging + ".old";
   const replace = existsSync(outdir);
@@ -64,6 +72,7 @@ export async function buildGame(
 
   try {
     await cp(join(root, "public"), staging, { recursive: true });
+    await writeLicenses(staging);
     await packDog(root, staging);
     for (const file of files) await Bun.write(join(staging, file.path), file);
     if (!development) await precompressGame(staging);

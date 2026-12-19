@@ -51,6 +51,21 @@ afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
+it("serves the code license, asset terms and dependency notices with the game", async () => {
+  const response = await fetch(origin + "/licenses.txt");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  const text = await response.text();
+  for (const file of [
+    "ASSET_LICENSE.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+  ]) {
+    const notice = await readFile(file, "utf8");
+    expect(text.includes(notice)).toBe(true);
+  }
+});
+
 it("resolves the browser entry directly with the Bun CLI", async () => {
   const output = join(root, "browser");
   const build = Bun.spawn(

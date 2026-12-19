@@ -268,7 +268,11 @@ export function settings() {
    <label>Blood effects<input type="checkbox" data-option="blood" ${prefs.blood ? "checked" : ""}></label>
    <label>Intro, combat camera & shake<input type="checkbox" data-option="shake" ${prefs.shake ? "checked" : ""}></label>
    <label>Performance stats<input type="checkbox" data-option="meter" ${prefs.meter ? "checked" : ""}></label></section>
-   <p class="credits"><a href="/royale/audio/credits.txt" target="_blank" rel="noopener">Music &amp; sound credits</a> · Moon textures by <a href="/royale/moon/credits.md" target="_blank" rel="noopener">Solar System Scope · CC BY 4.0</a></p>
+   <p class="credits">
+     <a href="/licenses.txt" target="_blank" rel="noopener">Licenses</a> ·
+     <a href="/royale/audio/credits.txt" target="_blank" rel="noopener">Music &amp; sound credits</a> ·
+     Moon textures by <a href="/royale/moon/credits.md" target="_blank" rel="noopener">Solar System Scope · CC BY 4.0</a>
+   </p>
    ${button("close", "check", "Done", true)}`,
   );
 }

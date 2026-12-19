@@ -42,18 +42,19 @@ const room: Room = {
   startsAt: 0,
 };
 
-function openPage(search = "") {
+function openPage(search = "", saved = "Scout") {
   vi.useFakeTimers();
   const body = new ElementStub();
   vi.stubGlobal("document", { body, createElement: () => new ElementStub() });
   vi.stubGlobal("location", { href: "https://game.test/" + search });
   vi.stubGlobal("history", { replaceState: vi.fn() });
-  vi.stubGlobal("localStorage", { getItem: () => "Scout", setItem: vi.fn() });
+  vi.stubGlobal("localStorage", { getItem: () => saved, setItem: vi.fn() });
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
 
   const link = {
     join: vi.fn(),
+    routes: vi.fn(),
     create: vi.fn(),
     close: vi.fn(),
     leave: vi.fn(),
@@ -115,7 +116,7 @@ it("recovers from a disconnect and shares a newly created room", () => {
   const current = connect.mock.calls[1][1];
   current.rooms([]);
   find("Create room").onclick!();
-  expect(link.create).toHaveBeenCalledWith(-1, false);
+  expect(link.create).toHaveBeenCalledWith(-1, false, 15);
 
   current.room(room, 0);
   find("Copy invite").onclick!();
@@ -143,5 +144,22 @@ it("uses the edited name to join a listed room and ignores the old socket closin
   expect(link.join).toHaveBeenCalledExactlyOnceWith(room.id);
   current.error("Room full");
   expect(find("Room full")).toBeDefined();
+  lobby.close();
+});
+
+it("lets a first-time invitee name their corgi before joining the highlighted room", () => {
+  const { callbacks, link, connect, find, body, lobby } = openPage(
+    "?room=abc",
+    "",
+  );
+  callbacks.rooms([{ ...room, id: "another" }, room]);
+  expect(link.join).not.toHaveBeenCalled();
+  const field = body.listVisible().find((n) => n.value === profile.name)!;
+  field.value = "New friend";
+  field.oninput!();
+  find("Join invite").onclick!();
+  expect(connect.mock.calls[1][0].name).toBe("New friend");
+  connect.mock.calls[1][1].rooms([room]);
+  expect(link.join).toHaveBeenCalledExactlyOnceWith(room.id);
   lobby.close();
 });

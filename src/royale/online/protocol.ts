@@ -18,8 +18,9 @@ export interface Round {
   seed: number;
 }
 export interface Link {
+  routes(): { direct: number; relay: number };
   list(): void;
-  create(region: number, bots: boolean): void;
+  create(region: number, bots: boolean, seconds?: number): void;
   join(id: string): void;
   leave(): void;
   close(): void;

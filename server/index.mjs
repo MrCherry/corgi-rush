@@ -111,8 +111,8 @@ function createRooms(clients, countdown, stunUrl) {
       clearTimeout(game.timer);
       room.startsAt = 0;
     } else if (!room.startsAt) {
-      room.startsAt = Date.now() + countdown;
-      game.timer = setTimeout(() => start(game), countdown);
+      room.startsAt = Date.now() + game.delay;
+      game.timer = setTimeout(() => start(game), game.delay);
     }
     members.forEach((member, slot) => {
       member.slot = slot;
@@ -130,7 +130,9 @@ function createRooms(clients, countdown, stunUrl) {
     update(game);
   }
 
-  function create(client, { region, bots }) {
+  function create(client, { region, bots, seconds }) {
+    if (seconds !== undefined && ![15, 60, 180].includes(seconds))
+      return reject(client);
     if (!inRange(region, -1, 5) || typeof bots !== "boolean")
       return reject(client);
     const id = randomBytes(9).toString("base64url");
@@ -141,7 +143,8 @@ function createRooms(clients, countdown, stunUrl) {
       players: [],
       startsAt: 0,
     };
-    const game = { room, members: [], started: false };
+    const delay = seconds === undefined ? countdown : seconds * 1000;
+    const game = { room, delay, members: [], started: false };
     waiting.set(id, game);
     enter(client, game);
   }
@@ -255,17 +258,21 @@ function readStunUrl() {
 }
 
 export function createLobby(countdown = 15000) {
-  const stunUrl = readStunUrl();
   const server = createServer(
     existsSync("dist")
       ? sirv("dist")
       : (_, res) => res.writeHead(503).end("Build the game first."),
   );
 
+  attachLobby(server, countdown);
+  return server;
+}
+
+export function attachLobby(server, countdown = 15000) {
   const clients = new Set();
-  const rooms = createRooms(clients, countdown, stunUrl);
+  const rooms = createRooms(clients, countdown, readStunUrl());
   const sockets = new WebSocketServer({
-    server,
+    noServer: true,
     path: "/lobby",
     maxPayload: maxPacket + 1,
     verifyClient({ origin, req }) {
@@ -278,6 +285,12 @@ export function createLobby(countdown = 15000) {
     },
   });
 
+  server.on("upgrade", (request, socket, head) => {
+    if (request.url !== "/lobby") return;
+    sockets.handleUpgrade(request, socket, head, (client) => {
+      sockets.emit("connection", client, request);
+    });
+  });
   sockets.on("connection", (socket) => {
     const client = { socket, alive: true, resetAt: 0, signalled: new Set() };
     clients.add(client);
@@ -302,7 +315,6 @@ export function createLobby(countdown = 15000) {
     }
   }, 15000);
   server.on("close", () => clearInterval(heartbeat));
-  return server;
 }
 
 if (

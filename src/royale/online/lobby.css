@@ -156,6 +156,7 @@
 }
 .pack-art {
   background-size: 100% 300%;
+  background-repeat: no-repeat;
   border-radius: 8px;
   width: 88px;
   height: 52px;
@@ -172,7 +173,14 @@
   height: 100%;
   border-radius: 0;
 }
-.pack-banner .pack-art:not(:only-child) {
+.pack-banner:has(strong) .pack-art {
+  align-self: center;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  min-height: 100%;
+}
+.pack-banner .pack-art:has(~ .pack-art),
+.pack-banner .pack-art + .pack-art {
   background-size: auto 300%;
 }
 .pack-banner strong {

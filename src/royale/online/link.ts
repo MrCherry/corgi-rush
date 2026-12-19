@@ -75,6 +75,7 @@ function createPeer(
   if (offer) negotiate().catch(close);
   return {
     close,
+    isOpen: () => channel.readyState === "open",
     accept(sdp: string) {
       negotiate(sdp).catch(close);
     },
@@ -188,7 +189,8 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
 
   return {
     list: () => control({ type: "list" }),
-    create: (region, bots) => control({ type: "create", region, bots }),
+    create: (region, bots, seconds) =>
+      control({ type: "create", region, bots, seconds }),
     join: (id) => control({ type: "join", id }),
     leave() {
       clear();
@@ -199,6 +201,11 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       socket.close();
     },
     send,
+    routes() {
+      let direct = 0;
+      for (const peer of peers.values()) if (peer?.isOpen()) direct++;
+      return { direct, relay: peers.size - direct };
+    },
     broadcast(data, reliable = false) {
       if (reliable) {
         if (!peers.size || !data.byteLength || data.byteLength > maxPacket)

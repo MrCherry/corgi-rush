@@ -42,7 +42,26 @@ function buildPortrait(player: Profile) {
   return face;
 }
 
-function buildCreator(create: (region: number, bots: boolean) => void) {
+function buildCountdown() {
+  const delay = make("select");
+  delay.setAttribute("aria-label", "Countdown");
+  for (const seconds of [15, 60, 180]) {
+    const option = make(
+      "option",
+      "",
+      "Countdown · " + (seconds === 15 ? "15 sec" : seconds / 60 + " min"),
+    );
+    option.value = String(seconds);
+    delay.append(option);
+  }
+  delay.value = "15";
+  return delay;
+}
+
+function buildCreator(
+  create: (region: number, bots: boolean, seconds: number) => void,
+) {
+  const delay = buildCountdown();
   const panel = make("div", "pack-panel");
   const art = make("div", "pack-banner");
   const map = make("select");
@@ -80,14 +99,22 @@ function buildCreator(create: (region: number, bots: boolean) => void) {
   updateHint();
   const host = makeButton(
     "Create room",
-    () => create(Number(map.value), bots.checked),
+    () => create(Number(map.value), bots.checked, Number(delay.value)),
     "pack-gold",
   );
-  panel.append(make("strong", "", "Host a match"), art, map, fill, hint, host);
+  panel.append(
+    make("strong", "", "Host a match"),
+    art,
+    map,
+    delay,
+    fill,
+    hint,
+    host,
+  );
   return { panel, host };
 }
 
-function buildRoomRow(room: Room, join: (id: string) => void) {
+function buildRoomRow(room: Room, join: (id: string) => void, invited = false) {
   const row = make("div", "pack-row");
   const info = make("div", "pack-info");
   info.append(
@@ -95,8 +122,9 @@ function buildRoomRow(room: Room, join: (id: string) => void) {
     make("div", "pack-muted", room.players[0]?.name),
   );
   const count = room.players.length;
-  const enter = makeButton(count >= capacity ? "Full" : "Join", () =>
-    join(room.id),
+  const enter = makeButton(
+    count >= capacity ? "Full" : invited ? "Join invite" : "Join",
+    () => join(room.id),
   );
   enter.disabled = count >= capacity;
   row.append(
@@ -215,13 +243,17 @@ function buildLobby(profile: Profile, back: () => void, retry: () => void) {
   const reconnect = makeButton("Reconnect", retry);
   notice.append(message, reconnect);
 
-  const identity = make("label", "pack-identity");
+  const identity = make("div", "pack-identity");
   const name = make("input");
+  name.setAttribute("aria-label", "Display name");
   name.maxLength = 40;
   name.placeholder = "Display name";
   name.value = profile.name || "Corgi";
+  let remembered = false;
   try {
-    name.value = localStorage.getItem(nameKey) || name.value;
+    const saved = localStorage.getItem(nameKey);
+    remembered = !!saved;
+    if (saved) name.value = saved;
   } catch {
     message.textContent = "Name storage unavailable";
   }
@@ -237,10 +269,9 @@ function buildLobby(profile: Profile, back: () => void, retry: () => void) {
     buildPortrait(profile),
     make("span", "", "Display name"),
     name,
-    make("small", "pack-muted", "Change your look in My corgi"),
   );
   dialog.append(top, notice, identity);
-  return { dialog, status, message, reconnect, identity, name };
+  return { dialog, status, message, reconnect, identity, name, remembered };
 }
 
 export function openLobby(
@@ -248,12 +279,11 @@ export function openLobby(
   connect: (profile: Profile, callbacks: Callbacks) => Link,
   launch: (round: Round, link: Link) => void,
   cancel: () => void,
+  dress?: () => void,
 ) {
   const url = new URL(location.href);
   const invitation = url.searchParams.get("room");
-  let pending = invitation
-    ? (connection: Link) => connection.join(invitation)
-    : undefined;
+  let pending: ((connection: Link) => void) | undefined;
   let link: Link | undefined;
   let connectedName = "";
   let ready = false;
@@ -270,14 +300,25 @@ export function openLobby(
     reconnect,
   );
 
+  if (invitation && view.remembered)
+    pending = (connection) => connection.join(invitation);
+  if (dress)
+    view.identity.append(
+      makeButton("My corgi", () => {
+        if (busy) return;
+        close(true);
+        dress();
+      }),
+    );
+
   const waiting = buildWaitingRoom(() =>
     request((connection) => {
       leaving = true;
       connection.leave();
     }),
   );
-  const creator = buildCreator((region, bots) =>
-    request((connection) => connection.create(region, bots)),
+  const creator = buildCreator((region, bots, seconds) =>
+    request((connection) => connection.create(region, bots, seconds)),
   );
 
   const browser = make("div", "pack-browser");
@@ -295,13 +336,13 @@ export function openLobby(
     url.searchParams.delete("room");
     history.replaceState(history.state, "", url);
   }
-  function close() {
+  function close(keepInvite = false) {
     const active = link;
     link = undefined;
     clearTimeout(timeout);
     clearInterval(timer);
     view.dialog.remove();
-    forgetInvite();
+    if (!keepInvite) forgetInvite();
     active?.close();
   }
 
@@ -354,9 +395,23 @@ export function openLobby(
   function showRooms(available: Room[]) {
     if (!ready) clearTimeout(timeout);
     ready = true;
-    const rows = available.map((room) =>
-      buildRoomRow(room, (id) => request((connection) => connection.join(id))),
+    const ordered = [...available].sort(
+      (a, b) => Number(b.id === invitation) - Number(a.id === invitation),
     );
+    const rows = ordered.map((room) =>
+      buildRoomRow(
+        room,
+        (id) => request((connection) => connection.join(id)),
+        room.id === invitation,
+      ),
+    );
+    if (
+      invitation &&
+      !pending &&
+      !available.some((room) => room.id === invitation)
+    )
+      view.message.textContent =
+        "This invitation has expired. Choose another room.";
     list.replaceChildren(...rows);
     if (!rows.length)
       list.append(

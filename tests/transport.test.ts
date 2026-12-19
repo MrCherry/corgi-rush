@@ -202,6 +202,7 @@ test.each([undefined, "stun:relay.example.org:3478"])(
 
     const direct = channels.find((c) => c.localDescription?.sdp === "offer")!;
     const data = new Uint8Array([5]).buffer;
+    expect(host.link.routes()).toEqual({ direct: 1, relay: 0 });
     host.link.broadcast(data);
     expect(direct.channel.send).toHaveBeenCalledWith(data);
     direct.channel.bufferedAmount = 2 ** 21;
@@ -218,6 +219,7 @@ test.each([undefined, "stun:relay.example.org:3478"])(
 
     direct.connectionState = "failed";
     direct.onconnectionstatechange!();
+    expect(host.link.routes()).toEqual({ direct: 0, relay: 1 });
     host.link.send(1, data);
     await vi.waitFor(() => expect(guest.state.packet).toHaveBeenCalledTimes(3));
   },
@@ -272,4 +274,16 @@ test("only the host can send one result, even if its ordinary queue is full", as
   await vi.waitFor(() => expect(second.state.closed).toHaveBeenCalled());
   expect(received).toHaveBeenCalledTimes(2);
   expect(second.state.packet).toHaveBeenLastCalledWith(0, result);
+});
+
+test("allows a longer gathering window and refuses unbounded timers", async () => {
+  await listen();
+  const host = openPlayer();
+  host.link.create(2, true, 9000);
+  await vi.waitFor(() => expect(host.state.error).toHaveBeenCalled());
+  const earliest = Date.now();
+  host.link.create(2, true, 180);
+  await vi.waitFor(() => expect(host.state.room).toBeTruthy());
+  expect(host.state.room!.startsAt).toBeGreaterThanOrEqual(earliest + 180000);
+  expect(host.state.room!.startsAt).toBeLessThanOrEqual(Date.now() + 180000);
 });

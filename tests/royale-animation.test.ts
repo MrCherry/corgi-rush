@@ -129,6 +129,29 @@ describe("Pembroke animation", () => {
     },
   );
 
+  it.each(["left", "right"] as const)(
+    "hangs the %s ear forward and below the fold on the skinned dog",
+    (ears) => {
+      const dog = rig(60, 0, { sex: "female", ears });
+      const mesh = getSkin(dog);
+      const side = ears === "left" ? 1 : -1;
+      const apex = findEarTip(mesh, side);
+      const head = dog.joint("head");
+      const hinge = side === 1 ? "tuftL" : "tuftR";
+      const tip = new Vector3();
+      for (let frame = 0; frame < 180; frame++) {
+        const running = frame >= 60;
+        dog.pose({ speed: running ? 6 : 0, attentive: !running });
+        mesh.getVertexPosition(apex, tip);
+        head.worldToLocal(mesh.localToWorld(tip));
+        const fold = head.worldToLocal(dog.position(hinge));
+        expect(tip.y).toBeLessThan(fold.y - (running ? 0.06 : 0.105));
+        expect(tip.z).toBeGreaterThan(fold.z + 0.025);
+        expect(side * tip.x).toBeGreaterThan(0.18);
+      }
+    },
+  );
+
   it("narrows the female chest and cheeks without moving the paws", () => {
     const female = rig(60, 2, { sex: "female", ears: "up" });
     const male = rig(60, 2, { sex: "male", ears: "up" });

@@ -4,6 +4,9 @@ import { biteDuration, biteRecovery, contactClose } from "./fangs.ts";
 import type { DogPose } from "./dog.ts";
 const { sin, cos, max } = Math;
 const { smoothstep, damp, clamp, lerp } = THREE.MathUtils;
+const restingFold = 2.02,
+  inwardRoll = 0.47;
+
 export function expression(
   bone: Record<string, THREE.Bone>,
   rest: Record<string, THREE.Vector3>,
@@ -24,9 +27,16 @@ export function expression(
     tuft: bone["tuft" + key],
     nostril: bone["nostril" + key],
   }));
+
   for (const half of face) {
-    if (half.folded) half.tuft.rotation.set(1.33, 0, -0.57 * half.side);
+    if (half.folded)
+      half.tuft.rotation.set(
+        restingFold,
+        0.14 * half.side,
+        inwardRoll * half.side,
+      );
   }
+
   let neckX = 0,
     neckY = 0,
     lookX = 0,
@@ -133,6 +143,7 @@ export function expression(
       0.318 * bark +
       0.118 * limp -
       0.195 * shut;
+
     // Close around the retracted tongue first. A low growl leaves just
     // enough space between the teeth for a pulsing exhalation.
     const brace = smoothstep(snarl, 0.19, 0.94) * (1 - limp);
@@ -146,6 +157,7 @@ export function expression(
         ? 0
         : smoothstep(state.biteContact, 0, contactClose);
     // Let the open jaw hang briefly, then carry speed into the click.
+
     // The tongue is already retracted before the lower teeth rise.
     const closeTime = clamp(
       (biteTime - 0.146) / (biteDuration - biteRecovery - 0.146),
@@ -175,6 +187,7 @@ export function expression(
       0.85 * limp,
       yelp,
     );
+
     // The tongue is parented to the mandible. Pull its root back along
     // the jaw as it closes so the pink blade stays behind the incisors.
     const tuck = smoothstep(snarl, 0.08, 0.75);
@@ -197,6 +210,7 @@ export function expression(
       0.15 * run * sin(phase - 0.84) - 0.108 * wave,
       0.123 * sin(0.54 * respiration) * exertion + 0.173 * shimmy,
     );
+
     // The ring pivots where it passes through the fabric. Both weighted
     // anchors follow the neck while the medal swings below the eyelet.
     kerchief.rotation.set(
@@ -205,6 +219,7 @@ export function expression(
       0.093 * run * gait + 0.18 * shimmy - 0.105 * lean,
     );
     ribbon.quaternion.copy(kerchief.quaternion);
+
     // The upper lid sweeps across the cornea. The lower lid follows less
     // far. A shorter second blink sometimes follows the first.
     const cycle = (t + 0.34 * id) % 8.73;
@@ -226,6 +241,7 @@ export function expression(
       smoothstep(hurtAge, 0, 0.026) * (1 - smoothstep(hurtAge, 0.081, 0.18)),
       0.39 * clampDown,
     );
+
     for (const half of face) {
       const {
         side: s,
@@ -255,6 +271,7 @@ export function expression(
       );
       upper.rotation.set(0.94 * close, 0, -0.4 * s * close);
       lower.rotation.set(-0.31 * close, 0, 0.136 * s * close);
+
       const swivel = s * neckX;
       const flit =
         smoothstep(sin(3.71 * t + s * 1.49 + 0.43 * sin(t * 4.5)), 0.88, 1) *
@@ -289,6 +306,7 @@ export function expression(
           0.154 * shimmy +
           s * (0.134 * land + 0.19 * dip - 0.163 * bark + 0.093 * wave),
       );
+
       // The soft tip trails the cartilage when pinned back and rebounds.
       const bend =
         -0.58 * ear.rotation.x -
@@ -301,16 +319,26 @@ export function expression(
         s * (0.08 * run * sin(phase - 0.48 * s) - 0.27 * flit - 0.16 * jump) +
         0.17 * shimmy;
       if (half.folded) {
-        ear.rotation.x += 0.28;
-        ear.rotation.z -= s * 0.26;
+        ear.rotation.x += 0.58;
+        ear.rotation.z -= s * 0.41;
         const swing = 0.22 * run * sin(phase * 2 - 0.85) + 0.18 * land;
-        const fold = clamp(1.33 + bend + swing - 0.21 * jump, 0.78, 1.77);
+        const fold = clamp(
+          restingFold + bend + swing - 0.21 * jump,
+          1.65,
+          2.43,
+        );
         tuft.rotation.x = damp(tuft.rotation.x, fold, 14, dt);
-        tuft.rotation.z = damp(tuft.rotation.z, lateral - s * 0.57, 12, dt);
+        tuft.rotation.z = damp(
+          tuft.rotation.z,
+          lateral + s * inwardRoll,
+          12,
+          dt,
+        );
       } else {
         tuft.rotation.x = damp(tuft.rotation.x, bend, 19, dt);
         tuft.rotation.z = damp(tuft.rotation.z, lateral, 16, dt);
       }
+
       brow.position.copy(rest[brow.name]);
       brow.position.y +=
         0.004 * peek - 0.009 * snarl - 0.008 * close + 0.01 * swivel;

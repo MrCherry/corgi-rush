@@ -2,7 +2,7 @@
 
 [Music and recording credits](../../../public/royale/audio/credits.txt)
 
-Sound starts after the first interaction. Open **Settings** to adjust music, effects, barks and the announcer separately. Release a slider for barks, effects or speech to preview the level. The game serves all audio files locally from `public/royale/audio/`. The preview stays outside the web build.
+Sound starts after the first interaction. Open **Settings** to adjust music, effects, barks and the announcer separately. Release a slider for barks, effects or speech to preview the level. The game serves all audio files locally from `public/royale/audio/`.
 
 The first interaction loads the current music and wind loop if their channels are audible. The flight and battle scenes each prepare a few short sounds that need to play immediately. Other effects, surface sounds and individual lines load when triggered. Muting all channels before play skips audio requests. A scene change cancels a pending download of the previous track.
 
@@ -14,9 +14,9 @@ The game uses excerpts from five [CC BY 4.0](https://creativecommons.org/license
 | --- | --- | --- |
 | Menu | [Echoes of Home](https://www.scottbuckley.com.au/library/echoes-of-home/) | Scott Buckley |
 | Flight and descent | [Clear Skies](https://www.scottbuckley.com.au/library/clear-skies/) | Scott Buckley |
-| Exploration and motion reel | [Rites of Passage](https://www.scottbuckley.com.au/library/rites-of-passage/) | Scott Buckley |
+| Exploration | [Rites of Passage](https://www.scottbuckley.com.au/library/rites-of-passage/) | Scott Buckley |
 | Final chase | [Simulacra](https://www.scottbuckley.com.au/library/simulacra/) | Scott Buckley |
-| Dance and dance reel | [Dance the Night Away](https://freemusicarchive.org/music/beat-mekanik/single/dance-the-night-away/) | Johnathon M. Horner (JMHBM / Beat Mekanik) |
+| Dance | [Dance the Night Away](https://freemusicarchive.org/music/beat-mekanik/single/dance-the-night-away/) | Johnathon M. Horner (JMHBM / Beat Mekanik) |
 
 The chase begins when six dogs remain or the ring reaches 69% of its starting radius. A dance temporarily takes over the music. The 118 BPM track plays at 120 BPM to match the animation, with four eight-second sections in rotation. After a dance the interrupted music resumes where it left off.
 

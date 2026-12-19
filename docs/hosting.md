@@ -9,7 +9,9 @@ bun run host
 
 Open http://127.0.0.1:8080/. The host command builds the game and starts one process serving `dist/` and WebSocket upgrades at `/lobby`. Development and preview also attach a lobby at the same path.
 
-For a prebuilt release deploy the matching `dist/`, `server/`, `package.json` and `bun.lock`. Run `bun install --frozen-lockfile --production` followed by `bun run start`. Keep the generated `.gz` files next to their originals. The server negotiates gzip for JavaScript, CSS and the corgi model. Hashed bundles are cached for a year and stable asset URLs are revalidated. Restart after replacing `dist/`.
+## Public hosting
+
+For a prebuilt release, deploy the matching `dist/`, `server/`, `package.json` and `bun.lock`. Run `bun install --frozen-lockfile --production` followed by `bun run start`. Keep the generated `.gz` files next to their originals. The server negotiates gzip for JavaScript, CSS and the corgi model. Hashed bundles are cached for a year and stable asset URLs are revalidated. Restart after replacing `dist/`.
 
 Set `HOST` and `PORT` to change the listening address. Keep the loopback default behind a local TLS reverse proxy. For example, replace the domain in this Caddyfile with your DNS name.
 
@@ -23,7 +25,15 @@ Serve the game at the origin root. Preserve the public Host including any nonsta
 
 ## Playing on a LAN
 
-On the Mac that will serve the game, pick the address of the active Wi-Fi or Ethernet interface. For Wi-Fi on `en0`, run this in the repository after installing dependencies.
+Connect both devices to the same trusted network. Find the host computer’s Wi-Fi or Ethernet IPv4 address. Replace `192.168.1.42` below with that address and run the command from the project directory after installing dependencies.
+
+```sh
+HOST=192.168.1.42 bun run host
+```
+
+On Windows PowerShell, set `$env:HOST = "192.168.1.42"` first, then run `bun run host`.
+
+On a Mac with Wi-Fi on `en0`, you can look up the address and start the server in one step.
 
 ```sh
 lan_ip="$(ipconfig getifaddr en0)" && test -n "$lan_ip" &&
@@ -31,9 +41,9 @@ lan_ip="$(ipconfig getifaddr en0)" && test -n "$lan_ip" &&
   HOST="$lan_ip" PORT=8080 bun run host
 ```
 
-Keep the server running. Use the printed URL on both machines, including the host, so that **Copy invite** points to the same lobby. On plain HTTP, you may need to copy the selected link manually. Choose **Play online** and create a room. Join it from the second device. The default 10-second countdown begins with the second player when bots are off.
+Keep the server running. Open the same address on both devices, including the host. For the example above, use `http://192.168.1.42:8080/`. This makes **Copy invite** work across devices. On plain HTTP, you may need to copy the selected link manually. Choose **Play online** and create a room. Join it from the second device. The default 10-second countdown begins with the second player when bots are off.
 
-The address may change when the Mac joins another network. If the second device cannot load the game, check that the network allows devices to reach each other and permits incoming TCP on the chosen port. Guest Wi-Fi can isolate clients. Use a trusted network since anyone with access to this port can join.
+The address may change when the host joins another network. If the second device cannot load the game, check that the network allows devices to reach each other and permits incoming TCP on the chosen port. Guest Wi-Fi can isolate clients. Use a trusted network since anyone with access to this port can join.
 
 ## When the lobby is unavailable
 

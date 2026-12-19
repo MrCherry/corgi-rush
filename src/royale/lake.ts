@@ -1,5 +1,6 @@
 import * as T from "three";
 import { panoramaGLSL } from "./panorama";
+import { waterGLSL } from "./water";
 import { elevationGLSL, groundMap } from "./height-map";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
@@ -34,6 +35,10 @@ export function lake(
   });
   water.rotation.x = -Math.PI / 2;
   water.position.y = 0.085;
+  const reflection = water.getRenderTarget().texture;
+  reflection.generateMipmaps = true;
+  reflection.minFilter = T.LinearMipmapLinearFilter;
+
   const m = water.material as T.ShaderMaterial;
 
   const bed = loader.load("/royale/mesa/cliff_side.webp");
@@ -65,6 +70,7 @@ export function lake(
   m.fragmentShader = `
     ${elevationGLSL}
     ${soundGLSL}
+    ${waterGLSL}
     uniform sampler2D tDiffuse, bed, grain;
     uniform float clock;
     uniform vec3 wakes[10];
@@ -75,6 +81,7 @@ export function lake(
       float farFade=smoothstep(9.,96.,length(view));
       view=normalize(view);
       vec2 p=world.xz;
+      float detail=min(resolveRipples(p),1.-farFade);
       float t=clock;
       vec2 tilt=vec2(.0);
       float froth=0.;
@@ -83,33 +90,33 @@ export function lake(
         float age=t-wakes[i].z;
         float r=length(delta);
         float front=r-age*1.72;
-        float amp=(1.-smoothstep(.0,.32,abs(front+.1)))*(1.-smoothstep(.1,1.1,age));
+        float amp=detail*(1.-smoothstep(.0,.32,abs(front+.1)))*(1.-smoothstep(.1,1.1,age));
         tilt+=amp*delta/max(.03,r)*sin(front*31.)*.13;
         froth+=amp*pow(max(0.,cos(front*31.)),6.)*.29;
       }
       vec2 drift=vec2(.045,-.024)*t;
+      vec2 currents=texture2D(grain,p*.014+drift*.08).rg;
       vec2 cap=texture2D(grain,p*.125+drift).rg+texture2D(grain,p.yx*.067-drift).rg-1.;
       vec2 ripple=vec2(sin(dot(p,vec2(4.,2.))+t*1.7),sin(dot(p,vec2(1.,11.))+t*2.7));
       ripple+=vec2(cos(dot(p,vec2(-7.,9.))+t*2.),cos(p.y*18.-t*3.+cos(p.x*4.)));
-      tilt+=(cap*.051+ripple*.013)*(1.-.84*farFade);
+      tilt+=mix((currents-.5)*.021,cap*.051+ripple*.013,detail);
       vec3 n=normalize(vec3(tilt.x,1.,tilt.y));
       vec2 uv=refl.xy/refl.w;
       vec2 offset=tilt*vec2(.23,.41);
-      vec3 reflection=texture2D(tDiffuse,clamp(uv+offset,.001,.999)).rgb;
+      vec3 reflection=textureLod(tDiffuse,clamp(uv+offset,.001,.999),1.6*(1.-detail)).rgb;
       float ndv=clamp(dot(view,n),0.,1.);
       float fresnel=.155+.845*pow(1.-ndv,3.8);
       vec3 refractRay=refract(-view,n,.748);
       vec2 gravel=p+.31*refractRay.xz;
-      vec3 stones=texture2D(bed,gravel*.5).rgb;
+      vec3 stones=texture2D(bed,gravel*.5,4.*(1.-detail)).rgb;
       float d=distance(world.xz,cameraPosition.xz);
-      float caustic=pow(max(0.,1.-abs(cap.r+cap.g+ripple.y*.23)),6.);
+      float caustic=mix(.3,pow(max(0.,1.-abs(cap.r+cap.g+ripple.y*.23)),6.),detail);
       vec3 deep=vec3(.012,.065,.09)+vec3(.27,.58,.7)*stones*(.66+.48*caustic);
       float shine=pow(max(0.,dot(normalize(view+normalize(vec3(-1.,.112,-.04))),n)),2800.);
       float basin=smoothstep(${radius + 2}.,${radius + 55}.,length(p));
-      vec2 currents=texture2D(grain,p*.014+drift*.08).rg;
       deep=mix(deep,vec3(.012,.065,.09)+vec3(.03,.13,.115)*currents.x,basin*.87);
       float depth=max(.0,world.y-elevationAt(4,p));
-      float shore=1.-smoothstep(.0,.08,depth+.012*ripple.y);
+      float shore=1.-smoothstep(.0,.08,depth+.012*ripple.y*detail);
       deep=mix(deep,stones*vec3(.93,1.13,1.15),shore);
       deep+=vec3(.08,.14,.12)*shore*caustic;
       vec3 color=mix(deep,reflection,clamp(fresnel+farFade*.25,0.,1.)*(1.-.7*shore));

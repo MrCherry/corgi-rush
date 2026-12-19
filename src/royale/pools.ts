@@ -1,5 +1,6 @@
 import * as T from "three";
 import { panoramaGLSL } from "./panorama";
+import { waterGLSL } from "./water";
 import { elevationGLSL, groundMap } from "./height-map";
 import type { Patch } from "./regions";
 
@@ -49,13 +50,15 @@ const common = `
 
 const tide = `
   ${panoramaGLSL}
+  ${waterGLSL}
   uniform sampler2D sky;
   vec3 water(vec2 p,vec3 eye,vec3 up,float shore,float shadow){
     vec2 wave=vec2(.045*sin(14.*p.x+time*2.),.045*cos(7.*p.y-time*3.));
     wave+=.049*sin(p.xy*vec2(3.1,5.6)+p.yx*vec2(-2.2,1.3)+time*vec2(1.3,-1.7));
     vec2 chop=texture2D(grain,p*.14+vec2(.016,.039)*time).rg-.5;
     chop+=texture2D(grain,p.yx*.067-vec2(.026,.017)*time).gr-.5;
-    vec2 slope=wave+.55*chop;
+    float detail=resolveRipples(p);
+    vec2 slope=(wave+.55*chop)*detail;
     vec3 normal=normalize(up+vec3(slope.x,0.,slope.y));
     float ndv=clamp(dot(normal,eye),0.,1.);
     float fresnel=.022+.63*pow(1.-ndv,4.);
@@ -80,7 +83,7 @@ const tide = `
     vec3 scatter=mix(vec3(.007,.67,.64),vec3(.004,.18,.36),smoothstep(.22,.91,travel));
     vec3 col=mix(scatter,sand*vec3(.6,.81,.82),transmission);
     float submerged=smoothstep(.02,.23,shore);
-    col+=vec3(.13,.5,.38)*caustic*submerged*exp(-travel*.92);
+    col+=vec3(.13,.5,.38)*mix(.22,caustic,detail)*submerged*exp(-travel*.92);
     col*=.47+.53*shadow;
     col=mix(col,skyLight,fresnel*submerged);
 
@@ -93,7 +96,7 @@ const tide = `
     float foam=1.-smoothstep(.001,.027,abs(shore-wash));
     foam*=smoothstep(.16,.76,noiseAt(p*14.+chop*3.+time*.22));
     float backwash=1.-smoothstep(.0,.013,abs(shore-wash*2.8-.018*sin(p.x*4.+time)));
-    col=mix(col,vec3(.86,1.,1.)*(.56+.44*shadow),.77*foam+.21*backwash);
+    col=mix(col,vec3(.86,1.,1.)*(.56+.44*shadow),(.77*foam+.21*backwash)*detail);
     return mix(sand*(.52+.49*shadow),col,smoothstep(.0,.024,shore));
   }
 `;

@@ -19,6 +19,14 @@ import type R from "@dimforge/rapier3d-compat";
 
 const actions = ["bite", "jump", "deploy", "dance", "rage"] as const;
 const inputSize = 11;
+const inputSequenceStep = 2;
+
+function shouldSendImmediately(previous: Command, next: Command) {
+  if (previous.x !== next.x || previous.z !== next.z) return true;
+  if (previous.aim !== next.aim || !!previous.sprint !== !!next.sprint)
+    return true;
+  return actions.some((key) => next[key]);
+}
 
 function accumulate(previous: Command, next: Command) {
   const command = { ...next };
@@ -27,7 +35,7 @@ function accumulate(previous: Command, next: Command) {
 }
 
 function encodeCommand(
-  tick: number,
+  sequence: number,
   c: Command,
   previous?: DataView,
   history?: GuestHistory,
@@ -35,9 +43,11 @@ function encodeCommand(
   const view = new DataView(
     new ArrayBuffer(inputSize + (history ? receiptBytes : 0)),
   );
-  view.setUint32(0, tick);
-  view.setInt8(4, Math.round(c.x * 127));
-  view.setInt8(5, Math.round(c.z * 127));
+  view.setUint32(0, sequence);
+
+  const scale = 127 / Math.max(1, Math.hypot(c.x, c.z));
+  view.setInt8(4, Math.round(c.x * scale));
+  view.setInt8(5, Math.round(c.z * scale));
   const aim = c.aim ?? 0;
   view.setInt16(
     6,
@@ -59,7 +69,7 @@ function encodeCommand(
   history?.writeReceipt(view);
   return view;
 }
-function decodeCommand(view: DataView, elapsed: number) {
+function decodeCommand(view: DataView, gap: number) {
   let bits = view.getUint8(8);
   const c: Command = {
     x: Math.max(-1, view.getInt8(4) / 127),
@@ -67,8 +77,8 @@ function decodeCommand(view: DataView, elapsed: number) {
     sprint: !!(bits & 32),
   };
   if (bits & 64) c.aim = view.getInt16(6) / 10000;
-  if (elapsed > 2) bits |= view.getUint8(9);
-  if (elapsed > 4) bits |= view.getUint8(10);
+  if (gap > inputSequenceStep) bits |= view.getUint8(9);
+  if (gap > 2 * inputSequenceStep) bits |= view.getUint8(10);
   actions.forEach((key, i) => (c[key] = !!(bits & (1 << i))));
   return c;
 }
@@ -83,6 +93,8 @@ function createHost(
   const history = compact ? new HostHistory(humans) : undefined;
   const writer = new SnapshotWriter();
   const commands: Command[] = Array(humans).fill(still);
+  const held = commands.slice();
+  const startedMoving = new Set<number>();
   const sequences = new Uint32Array(humans);
   const seen = new Uint32Array(humans);
   let events: Notice[] = [],
@@ -107,7 +119,21 @@ function createHost(
     const command = decodeCommand(view, seq - sequences[from]);
     sequences[from] = seq;
     seen[from] = tick;
-    commands[from] = accumulate(commands[from], command);
+    queueCommand(from, command);
+  }
+
+  function queueCommand(from: number, command: Command) {
+    const { x, z, aim, sprint } = command;
+    held[from] = { x, z, aim, sprint };
+
+    const previous = commands[from];
+    const moving = !!(x || z);
+    if (moving && !previous.x && !previous.z) startedMoving.add(from);
+
+    const tap = !moving && startedMoving.has(from);
+    commands[from] = tap
+      ? accumulate(command, previous)
+      : accumulate(previous, command);
   }
 
   function replaceGuests() {
@@ -129,10 +155,9 @@ function createHost(
     match.advance(command, commands);
     tick++;
 
-    for (let i = 1; i < humans; i++) {
-      const { x, z, aim, sprint } = commands[i];
-      commands[i] = tick - seen[i] >= 30 ? still : { x, z, aim, sprint };
-    }
+    startedMoving.clear();
+    for (let i = 1; i < humans; i++)
+      commands[i] = tick - seen[i] >= 30 ? still : held[i];
 
     events.push(...match.events);
     if (tick % cadence === 0 || match.done) publish();
@@ -259,9 +284,10 @@ function createGuest(
   compact: boolean,
 ) {
   const history = compact ? new GuestHistory() : undefined;
-  let tick = 0,
-    remaining = 0;
-  let pending: Command = still;
+  let remaining = 0;
+  let sequence = 0;
+  let ticksSinceSend = 0;
+  let lastInput: Command = still;
   let previous: DataView<ArrayBuffer> | undefined;
   let target: Snapshot | undefined;
   const inbox: ArrayBuffer[] = [];
@@ -306,12 +332,14 @@ function createGuest(
     if (m.done) return;
     if (inbox.length) readSnapshots();
     m.player.input = command;
-    pending = accumulate(pending, command);
-    if (++tick % 2 === 0) {
-      previous = encodeCommand(tick, pending, previous, history);
+    if (++ticksSinceSend >= 2 || shouldSendImmediately(lastInput, command)) {
+      sequence += inputSequenceStep;
+      previous = encodeCommand(sequence, command, previous, history);
       send(0, previous.buffer);
-      pending = still;
+      lastInput = command;
+      ticksSinceSend = 0;
     }
+
     if (target && remaining > 0) applySnapshot(m, target, 1 / remaining--);
   }
   return { advance, receive, departed(_slot: number) {} };

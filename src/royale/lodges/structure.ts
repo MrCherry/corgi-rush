@@ -23,6 +23,32 @@ const colorChannel = (value: number) =>
   Math.min(65535, Math.round(65535 * value));
 const metres = [2.4, 1.8, 1.55, 2.7, 1.95, 2.5, 2.65, 1.85];
 
+// Match only the shared joinery palette. Orange hull markings can use
+// exactly the same material slots as a stair tread or cabinet door.
+const lunarTints = new Map([
+  [0x613a24, 0x52667a],
+  [0x362b24, 0x283345],
+  [0x342820, 0x293449],
+  [0xc28b52, 0xc4d2de],
+  [0xcc995e, 0xd7e3ed],
+  [0xf6c999, 0x94a9bb],
+  [0xc58942, 0x8eabba],
+  [0xcb9652, 0x9eaebe],
+  [0xb48447, 0x8597ae],
+  [0xffe6b9, 0xeaf0f6],
+  [0xe4cba3, 0xd2e6ef],
+  [0xffefcf, 0xeaf0f6],
+  [0xecc595, 0xb5c9d7],
+  [0x9a8b76, 0x7d8b94],
+  [0xeccaaa, 0xd3dee6],
+  [0xffe8c9, 0xd7e2ea],
+  [0xffe6bf, 0xeaf0f6],
+  [0xcfa287, 0xb7cfe0],
+  [0xc68a5b, 0xb5c3cb],
+  [0xedcebd, 0xb0bec7],
+  [0x954230, 0x30373f],
+]);
+
 export function cladding() {
   const loader = new T.TextureLoader().setPath("/royale/lodges/");
   const map = loader.load("color.webp");
@@ -189,6 +215,7 @@ export class Structure {
     private width: number,
     private depth: number,
     private height: number,
+    private readonly lunar = false,
   ) {}
   section = base;
   detail = false;
@@ -281,6 +308,20 @@ export class Structure {
     solid(next, span / 2, bottom, top);
   }
 
+  private applyFinish(tint: number, surface: number) {
+    if (!this.lunar || surface <= glass) {
+      this.dye.set(tint);
+      return surface;
+    }
+
+    this.dye.set(lunarTints.get(tint) ?? tint);
+    if (surface === cedar) return metal;
+    if (surface === plaster) return paint;
+    if (surface === plank || surface === brick || surface === stone)
+      return sheet;
+    return surface;
+  }
+
   // Vertical trapezoid used for a gable, dormer or pennant.
   panel(
     left: number,
@@ -303,7 +344,9 @@ export class Structure {
       first + 2,
       first + 3,
     );
-    const color = this.dye.set(tint),
+
+    surface = this.applyFinish(tint, surface);
+    const color = this.dye,
       scale = 1 / (metres[surface] ?? 1);
     for (const [x, y] of [
       [left, bottom],
@@ -357,7 +400,9 @@ export class Structure {
     const buffer = this.parts[this.bucket];
     const idx = shape.index!;
     for (let i = 0; i < idx.count; i++) buffer.push(first + idx.getX(i));
-    const dye = this.dye.set(tint);
+
+    surface = this.applyFinish(tint, surface);
+    const dye = this.dye;
     const scale = 1 / (metres[surface] ?? 1);
     const q = this.rotation.setFromEuler(this.euler.set(pitch, 0, roll));
     if (w * h * d > 0.01 && Math.max(w, h, d) > 0.32) {
@@ -374,6 +419,7 @@ export class Structure {
         this.orientation,
       );
     }
+
     for (let i = 0; i < source.count; i++) {
       const p = this.v
         .set(source.getX(i) * w, source.getY(i) * h, source.getZ(i) * d)
@@ -391,6 +437,7 @@ export class Structure {
         Math.round(127 * n.y),
         Math.round(127 * (c * n.z - s * n.x)),
       );
+
       this.finishes.push(surface);
       const top = Math.abs(n.y) > 0.75;
       const u = Math.abs(n.x) > 0.75 ? -Z : X,

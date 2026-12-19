@@ -299,6 +299,8 @@ export class Props extends T.Group {
     dogs: Dog[],
   ) {
     const r = Math.max(0.15, match.radius);
+    const center = match.center;
+    this.wall.position.set(center.x, 0, center.z);
     this.wall.scale.set(r, 1, r);
     this.wall.material.uniforms.time.value = time;
     this.wall.material.uniforms.region.value = match.region;

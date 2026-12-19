@@ -3,7 +3,6 @@ import {
   maxStamina,
   names,
   packSize,
-  stormPhase,
   rageDuration,
   type Match,
   type Notice,
@@ -377,7 +376,8 @@ export class Hud {
     el("rage").style.width =
       (p.fury ? (p.fury / rageDuration) * 100 : p.charge) + "%";
     el("hp").classList.toggle("low", p.hp <= 30);
-    const phase = m.flight && stormPhase(m.time, m.region);
+
+    const phase = m.nextCircle;
     const wait = phase ? phase.start - m.time : m.delay - m.time;
     text(
       "clock",
@@ -388,9 +388,14 @@ export class Hud {
           : "Ring · " + Math.ceil(m.radius) + " m",
     );
     el("clock").classList.toggle("closing", m.storm && wait <= 0);
-    const out = !p.descending && Math.hypot(pos.x, pos.z) > m.radius;
+    const center = m.center;
+    const out =
+      !p.descending &&
+      (m.radius === 0 ||
+        Math.hypot(pos.x - center.x, pos.z - center.z) > m.radius);
     el("outside").hidden = !out;
     el("hud").classList.toggle("danger", out);
+
     el("hud").classList.toggle("angry", p.fury > 0);
     el("move-hint").hidden = p.descending || m.time > 8;
     if ((this.timer -= dt) <= 0) text("toast", "");
@@ -480,7 +485,14 @@ export class Hud {
     if (!this.expanded) ctx.rotate(angle);
     const scale = 110 / m.size;
     ctx.beginPath();
-    ctx.arc(0, 0, m.radius * scale, 0, Math.PI * 2);
+    const center = m.center;
+    ctx.arc(
+      center.x * scale,
+      center.z * scale,
+      m.radius * scale,
+      0,
+      Math.PI * 2,
+    );
     ctx.fillStyle = m.region === 0 ? "#0e3e39" : "#267578";
     ctx.strokeStyle = "#78f5ff";
     ctx.lineWidth = 4;
@@ -496,16 +508,7 @@ export class Hud {
       ctx.drawImage(chart, -110, -110, 220, 220);
       ctx.restore();
     }
-    const next = m.flight && stormPhase(m.time, m.region);
-    if (next?.to) {
-      ctx.beginPath();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = "#dcfff4aa";
-      ctx.lineWidth = 2;
-      ctx.arc(0, 0, next.to * 110, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+
     for (const h of shelters(m.region)) {
       ctx.save();
       ctx.translate(h.x * scale, h.z * scale);
@@ -536,7 +539,8 @@ export class Hud {
     }
     const player = m.player.pos;
     for (const g of m.terrain.gifts) {
-      if (g.wait || Math.hypot(g.x, g.z) > m.radius) continue;
+      if (g.wait || Math.hypot(g.x - center.x, g.z - center.z) > m.radius)
+        continue;
       const reward = prizes[g.kind];
       const med = reward.key === "aid";
       if (
@@ -583,6 +587,9 @@ export class Hud {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    const next = m.nextCircle;
+    if (next) this.drawNextCircle(next, scale);
+
     for (let i = packSize - 1; i >= 0; i--) {
       const p = m.pups[i];
       if (!p.alive) continue;
@@ -623,5 +630,32 @@ export class Hud {
       }
     }
     ctx.restore();
+  }
+
+  private drawNextCircle(
+    next: NonNullable<Match["nextCircle"]>,
+    scale: number,
+  ) {
+    const ctx = this.radar;
+    ctx.beginPath();
+    if (!next.radius) {
+      ctx.arc(next.x * scale, next.z * scale, 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#dcfff4";
+      ctx.fill();
+      return;
+    }
+
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = "#dcfff4aa";
+    ctx.lineWidth = 2;
+    ctx.arc(
+      next.x * scale,
+      next.z * scale,
+      next.radius * scale,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 }

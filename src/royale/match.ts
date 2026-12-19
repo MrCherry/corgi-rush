@@ -1,3 +1,5 @@
+import { chooseFinish, stormPhase, stormRadius } from "./storm";
+export { dropDelay, stormPhases, stormPhase, stormRadius } from "./storm";
 import {
   teeth,
   biteDuration,
@@ -64,29 +66,6 @@ export const ringStart = 22;
 export const ringDelay = 12;
 export const ring = (seconds: number, size = ringStart) =>
   Math.max(0, size - Math.max(0, seconds - ringDelay) * (size / 66));
-// The storm pauses between contractions to allow time for looting.
-// Time begins on first touchdown.
-export const dropDelay = 26;
-export const stormPhases = [
-  { start: dropDelay, end: 57, from: 1, to: 0.66 },
-  { start: 69, end: 98, from: 0.66, to: 0.32 },
-  { start: 108, end: 136, from: 0.32, to: 0 },
-];
-const valleyStorm = [
-  { start: 62, end: 105, from: 1, to: 0.69 },
-  { start: 125, end: 162, from: 0.69, to: 0.39 },
-  { start: 180, end: 216, from: 0.39, to: 0.17 },
-  { start: 227, end: 257, from: 0.17, to: 0 },
-];
-export const stormPhase = (time: number, region?: number) =>
-  (region === 0 ? valleyStorm : stormPhases).find((p) => time < p.end);
-export function stormRadius(time: number, size: number, region?: number) {
-  const phase = stormPhase(time, region);
-  if (!phase) return 0;
-  const { start, end, from, to } = phase;
-  const t = Math.max(0, (time - start) / (end - start));
-  return size * (from + (to - from) * t);
-}
 const clamp = (x: number, max: number) => Math.max(-max, Math.min(x, max));
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.hypot(a.x - b.x, a.z - b.z);
@@ -273,6 +252,7 @@ export class Match {
   readonly random: () => number;
   readonly terrain: ReturnType<typeof layout>;
   readonly size: number;
+  private readonly finish: { x: number; z: number };
   private nextEvent = 8;
   event = -1;
   eventLeft = 0;
@@ -291,10 +271,27 @@ export class Match {
   }
   get delay() {
     return this.flight
-      ? this.region === 0
-        ? valleyStorm[0].start
-        : dropDelay
+      ? stormPhase(0, this.region, this.size)!.start
       : ringDelay;
+  }
+  private getCenterAt(radius: number) {
+    const progress = 1 - radius / this.size;
+    return { x: this.finish.x * progress, z: this.finish.z * progress };
+  }
+  get center() {
+    return this.flight ? this.getCenterAt(this.radius) : { x: 0, z: 0 };
+  }
+  get nextCircle() {
+    if (!this.flight) return;
+    const phase = stormPhase(this.time, this.region, this.size);
+    if (!phase) return;
+    const radius = phase.to * this.size;
+    return {
+      ...this.getCenterAt(radius),
+      radius,
+      start: phase.start,
+      end: phase.end,
+    };
   }
   get radius() {
     return this.flight
@@ -346,6 +343,7 @@ export class Match {
       }
       placed.push(item);
     }
+    this.finish = chooseFinish(this, sequence(Math.imul(seed, 0x9e3779b1)));
     for (const post of this.terrain.posts) bumper(this.world, region, post);
     const scale = this.size / ringStart;
     for (let i = 0; i < packSize; i++) {
@@ -433,11 +431,16 @@ export class Match {
       this.eventLeft = 8;
       this.notify("event", this.player, undefined, this.event);
       if (this.event === 2) {
+        const center = this.center;
         for (const [i, ball] of this.balls.entries()) {
           const a = (i / this.balls.length) * Math.PI * 2;
           const r = this.radius * (0.22 + this.random() * 0.55);
           ball.body.setTranslation(
-            { x: r * Math.sin(a), z: r * Math.cos(a), y: 6 + i * 1.6 },
+            {
+              x: center.x + r * Math.sin(a),
+              z: center.z + r * Math.cos(a),
+              y: 6 + i * 1.6,
+            },
             true,
           );
           ball.body.setLinvel(
@@ -460,12 +463,13 @@ export class Match {
     };
     // A site retains its original spacing and floor after a refill. Never
     // spawn a pickup under a camper or feed the final fight indefinitely.
-    const radius = this.radius;
+    const radius = this.radius,
+      center = this.center;
     for (let i = this.restocking.length - 1; i >= 0; i--) {
       const site = this.restocking[i];
       site.wait -= step;
       if (site.wait > 0) continue;
-      if (radius < 22 || Math.hypot(site.x, site.z) > radius - 1.6) {
+      if (radius < 22 || distance(site, center) > radius - 1.6) {
         site.wait = Infinity;
       } else if (
         this.pups.some(
@@ -988,7 +992,7 @@ export class Match {
         p.alive &&
         this.time - p.lastHurt >= 2 &&
         this.time - p.lastHit >= 2 &&
-        Math.hypot(p.pos.x, p.pos.z) < this.radius
+        distance(p.pos, this.center) < this.radius
       )
         p.hp = Math.min(100, p.hp + 3 * step);
       p.broth = Math.max(0, p.broth - step);
@@ -1034,11 +1038,13 @@ export class Match {
       this.storm = true;
       this.notify("storm", this.player);
     }
+    const radius = this.radius,
+      center = this.center;
     for (const p of this.pups) {
       this.tickPup(p);
       if (!p.alive || p.descending) continue;
-      if (Math.hypot(p.pos.x, p.pos.z) > this.radius || this.radius === 0) {
-        p.hp -= step * (this.radius > 6 ? 9 : this.radius > 0 ? 17 : 60);
+      if (distance(p.pos, center) > radius || radius === 0) {
+        p.hp -= step * (radius > 6 ? 9 : radius > 0 ? 17 : 60);
         if (p.hp <= 0) {
           this.eliminate(p);
           if (this.done) break;

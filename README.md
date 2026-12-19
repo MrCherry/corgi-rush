@@ -4,18 +4,30 @@ Play solo against 15 bots or join a room with up to 16 players to be the last Pe
 
 ## Run
 
-Use Node.js 22.12+ and npm. From this directory run
+Use [Bun 1.5](https://bun.com/) from the repository root.
 
 ```sh
-npm ci
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
-Open the local URL printed by Vite. Run `npm test` for the simulation and rig tests, then `npm run build` and `npm run preview` to test the production build. The game loads its runtime assets from `public/royale`. The Blender generator and audio tools are optional.
+Open the printed URL. The development server watches `src/`, `public/` and `index.html`. It reloads the page after a successful rebuild. A reload ends a running match.
+
+| Command | Result |
+| --- | --- |
+| `bun run typecheck` | Incremental strict TypeScript check of the game and build scripts |
+| `bun run test` | Run the isolated test files in parallel and save timings in `.cache/` for the next run |
+| `bun run build` | Check types and publish a complete `dist/` with minified JS and CSS, game assets and gzip variants |
+| `bun run preview` | Serve the built game and lobby on port 4173 |
+| `bun run host` | Build and serve the game and lobby on port 8080 |
+
+For a standalone browser bundling check, run `bun build ./index.html --outdir .cache/browser`. For a playable release use `bun run build`, which also copies the runtime models, sounds and textures from `public/royale/`. The Blender generator and audio tools are optional.
+
+For slower computers, choose **Settings → Graphics → Low**. Append `?quality=low` to the game URL to start with lightweight rendering before the menu loads. For an invite use `/?room=abc&quality=low`. This keeps your saved preset until you change Graphics yourself.
 
 ## Play with friends
 
-Run `npm run host` to build the game and serve it alongside the lobby on `http://127.0.0.1:8080/`. Development and preview also include a lobby. For a public URL use the [hosting instructions](docs/hosting.md). Each server has its own room list. A loopback link works only on the same computer.
+Run `bun run host` to build the game and serve it alongside the lobby on `http://127.0.0.1:8080/`. Development and preview also include a lobby. For a public URL use the [hosting instructions](docs/hosting.md). Each server has its own room list. A loopback link works only on the same computer.
 
 1. Choose **Play online**, enter a display name and use **My corgi** to adjust your look. No account is required.
 2. Select a room or create one. Choose a map or Random and decide whether to fill empty slots with bots. The countdown defaults to 10 seconds. You can also choose 15 seconds, 1 minute or 3 minutes. With bot fill enabled the countdown starts immediately. Otherwise it starts with the second player.
@@ -107,12 +119,13 @@ Gold fangs mark your bite target. Standing still favors nearby rivals in the dir
 - Each [dog](src/royale/dog.ts) has its own cadence, leading paw, stride length, foot lift and head carriage. The [movement sounds](assets/royale/audio/paws.md) follow individual paw contacts, ground material, jumping and breathing effort. On the aircraft, paw placement follows distance along the moving deck. The exit command starts the crouch. The last push drives the launch, the sound of the paws leaving the deck and the side view of the jump. Disabling camera effects skips the side view.
 - [Cats](src/royale/cats.ts) share a [skinned mesh](src/royale/cat-model.ts) with eight builds and [coat patterns](src/royale/cat-coat.ts). Each round shuffles the eight appearances before reusing one. [Room paths](src/royale/cat-paths.ts) connect both doors and floors to each [ambush spot](src/royale/cat-hideouts.ts). [Every cat](src/royale/cat-view.ts) has its own skeleton and paw shadows. The [wrist trajectory](src/royale/cat-swat.ts) shares timing with sound and damage. Each swat locks one target and checks reach and visibility again on contact. Rivals remember the danger for 12 seconds after a hit.
 - [Rivals](src/royale/brain.ts) plan around the bridge and bumpers, weigh threats and pickups, lead moving targets and respond to shields and the shrinking ring. [Terrain](src/royale/ground.ts) drives the geometry, physics height fields and surface effects.
-- Each arena loads a local [HDR panorama](public/royale/lighting/credits.md) for indirect light and reflections. [Lighting](src/royale/environment.ts) keeps the original fill lights at full strength if floating-point targets or a panorama are unavailable. [Sun shadows](src/royale/sun-shadows.ts) sharpen near contact and soften with distance from the caster. Pinepeak blends into baked tree and building shade at range. [Lodge details](src/royale/lodges/detail.ts), vegetation, terrain, loot and fur density transition gradually with distance.
-- [Screen-space rays](src/royale/rays.ts) add local bounce light, occlusion and reflections, plus shadow-map sampling for light scattering. High and Ultra require floating-point render targets. Smooth skips those passes. Screen-space rays only see geometry in the depth buffer. The [Sakura lake](src/royale/lake.ts) also renders a separate mirrored camera, while the ocean uses sky and approximate boat reflections.
+- On High and Ultra each arena loads a local [HDR panorama](public/royale/lighting/credits.md) for indirect light and reflections. [Lighting](src/royale/environment.ts) keeps the original fill lights at full strength if floating-point targets or a panorama are unavailable. [Sun shadows](src/royale/sun-shadows.ts) sharpen near contact and soften with distance from the caster. Pinepeak blends into baked tree and building shade at range. [Lodge details](src/royale/lodges/detail.ts), vegetation, terrain, loot and fur density transition gradually with distance.
+- [Screen-space rays](src/royale/rays.ts) add local bounce light, occlusion and reflections, plus shadow-map sampling for light scattering. They require floating-point render targets and only see geometry in the depth buffer. The [Sakura lake](src/royale/lake.ts) also renders a separate mirrored camera, while the ocean uses sky and approximate boat reflections.
+- [Low](src/royale/graphics.ts) caps the 3D view at the pixel count of 1280 × 720, keeps the interface at native resolution and skips HDR downloads, dynamic sun shadows, screen-space rays and the second lake camera. It reduces grass density, particles and distant character detail while keeping the player model and simulation intact.
 - [Shortstack](assets/royale/dog/README.md) uses a 49-joint Blender rig. The full-length tail has seven joints and a white tip. Each dog's [wag](src/royale/tail.ts) responds to movement, turns, dance beats, wind and falls. Its guide includes the editable source, reproducible GLB export, two ImageGen coat maps, movement references. The [music and audio guide](assets/royale/audio/README.md) lists the five licensed music tracks, recorded barks, commentary, effects and rebuild scripts.
 - [Image generation manifest](assets/royale/imagegen.json) records the prompts for the included UI and scenery. Each output path is relative to the repository root. The menu uses the title and two arena atlases. Sakura Sound uses the Fuji panorama and transparent blossom spray. Its grass, stone, water detail and structural materials reuse the Valley, Mesa, Beach and [prop textures](public/royale/toys/credits.md).
 - [Barlow](https://github.com/google/fonts/tree/main/ofl/barlow) is bundled with the [SIL Open Font License](public/royale/ui/Barlow-OFL.txt). Arena credits link the individual sources. [Solar System Scope](https://www.solarsystemscope.com/textures/) supplied the lunar scene's Earth, cloud, city and sky textures under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are downsampled, converted to WebP and shaded in real time.
 
 ## Verification
 
-Run `npm test` and `npm run build` for a strict TypeScript check and production bundles. The `tests/royale*.test.ts` suites cover aircraft exits, manual canopy deployment and impact speed, stamina use and recovery, cat encounters and dodges, all 192 buildings, roof heights, door clearance, storm phases, pose continuity, planted paws, turns and dance interruptions, decision making, bite sweeps, shields, physical terrain agreement, ragdoll recovery and complete seeded matches in every arena. Multiplayer tests cover live WebSocket rooms, short packet loss, replicated poses, exits, storm timing and final results.
+Run `bun run test` and `bun run build` for a strict TypeScript check and production bundles. The `tests/royale*.test.ts` suites cover aircraft exits, manual canopy deployment and impact speed, stamina use and recovery, cat encounters and dodges, all 192 buildings, roof heights, door clearance, storm phases, pose continuity, planted paws, turns and dance interruptions, decision making, bite sweeps, shields, physical terrain agreement, ragdoll recovery and complete seeded matches in every arena. Multiplayer tests cover live WebSocket rooms, short packet loss, replicated poses, exits, storm timing and final results.

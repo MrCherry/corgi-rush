@@ -1,13 +1,15 @@
 # Hosting Corgi Rush
 
-Use Node 24 LTS and npm from the repository root.
+Use Bun 1.5 from the repository root.
 
 ```sh
-npm ci
-npm run host
+bun install --frozen-lockfile
+bun run host
 ```
 
-Open http://127.0.0.1:8080/. The host command builds the game and starts one Node process serving both `dist/` and WebSocket upgrades at `/lobby`. For a prebuilt release run `npm start` with the matching dist, server, package files and production dependencies installed via `npm ci --omit=dev`. Restart after replacing dist. The Vite development and preview commands also attach a lobby at the same path.
+Open http://127.0.0.1:8080/. The host command builds the game and starts one process serving `dist/` and WebSocket upgrades at `/lobby`. Development and preview also attach a lobby at the same path.
+
+For a prebuilt release deploy the matching `dist/`, `server/`, `package.json` and `bun.lock`. Run `bun install --frozen-lockfile --production` followed by `bun run start`. Keep the generated `.gz` files next to their originals. The server negotiates gzip for JavaScript, CSS and the corgi model. Hashed bundles are cached for a year and stable asset URLs are revalidated. Restart after replacing `dist/`.
 
 Set `HOST` and `PORT` to change the listening address. Keep the loopback default behind a local TLS reverse proxy. For example, replace the domain in this Caddyfile with your DNS name.
 
@@ -26,7 +28,7 @@ On the Mac that will serve the game, pick the address of the active Wi-Fi or Eth
 ```sh
 lan_ip="$(ipconfig getifaddr en0)" && test -n "$lan_ip" &&
   echo "Open http://$lan_ip:8080/ on both computers" &&
-  HOST="$lan_ip" PORT=8080 npm run host
+  HOST="$lan_ip" PORT=8080 bun run host
 ```
 
 Keep the server running. Use the printed URL on both machines, including the host, so that **Copy invite** points to the same lobby. On plain HTTP, you may need to copy the selected link manually. Choose **Play online** and create a room. Join it from the second device. The default 10-second countdown begins with the second player when bots are off.
@@ -35,7 +37,7 @@ The address may change when the Mac joins another network. If the second device 
 
 ## When the lobby is unavailable
 
-If the game loads but Play Online cannot connect, check the `/lobby` WebSocket request in the browser's Network panel. A successful upgrade returns HTTP 101. An HTML response with HTTP 200 means the request reached a page handler. Restart any preview process that was already running when you updated the game or its Vite configuration. If the site serves only static files, run `npm run host` and forward WebSocket upgrades to that process.
+If the game loads but Play Online cannot connect, check the `/lobby` WebSocket request in the browser's Network panel. A successful upgrade returns HTTP 101. An HTML response with HTTP 200 means the request reached a page handler. Restart any preview process that was already running when you updated the game or its server configuration. If the site serves only static files, run `bun run host` and forward WebSocket upgrades to that process.
 
 The lobby retries on the same origin after one second, doubling the delay up to 30 seconds. Reconnect starts a new attempt immediately. The lobby also retries when the browser comes back online. Players who lose their connection in a waiting room must create or join a room again. Closing the lobby or starting a match stops the retries.
 
@@ -44,7 +46,7 @@ The lobby retries on the same origin after one second, doubling the delay up to 
 By default, the game tries direct WebRTC links without contacting any external service. To help players on different networks connect directly, set `STUN_URL` to a trusted STUN endpoint before starting the server. Replace the example hostname with your own.
 
 ```sh
-STUN_URL=stun:stun.example.org:3478 npm start
+STUN_URL=stun:stun.example.org:3478 bun run start
 ```
 
 The lobby shares this single public endpoint with both sides at match start. Omit credentials and paths. The STUN service sees players’ network addresses. Some networks block direct connectivity even with STUN. The game uses its existing WebSocket connection while negotiating and whenever a direct link is unavailable.
@@ -72,4 +74,4 @@ Budget for 20 snapshots per second. The host sends one copy per direct guest and
 
 In a 45-second Biscuit Bay run with 16 clients on one Mac, the host uploaded 6.3 kB/s to the relay and the relay sent 93 kB/s across 15 guests. These are WebSocket game payloads including routing bytes. In a separate 45-second Chrome run on Sakura Sound with host rendering and 15 direct guests in the same tab, the host sent 86 kB/s of snapshot payloads in total. All 13,500 snapshot deliveries completed. These figures exclude protocol overhead and initial downloads. Allow headroom for full snapshots and bursts of activity. Check latency on the actual network before an event.
 
-Run `npm test -- tests/transport.test.ts tests/royale-lobby.test.ts tests/royale-network.test.ts tests/sync.test.ts tests/snapshot-deltas.test.ts tests/royale-controls-network.test.ts tests/peer-recovery.test.ts tests/guest-response.test.ts tests/royale-online-flight.test.ts` for loopback and simulation checks. These use 16 real WebSocket connections for the burst test and a test peer for WebRTC state transitions. To check a browser deployment, join from two devices, confirm the same countdown and arena, and open the pause screen to check direct and relayed counts. Repeat with UDP blocked to verify relay. Disconnect the host to check guest recovery.
+Run `bun run test tests/transport.test.ts tests/royale-lobby.test.ts tests/royale-network.test.ts tests/sync.test.ts tests/snapshot-deltas.test.ts tests/royale-controls-network.test.ts tests/peer-recovery.test.ts tests/guest-response.test.ts tests/royale-online-flight.test.ts` for loopback and simulation checks. These use 16 real WebSocket connections for the burst test and a test peer for WebRTC state transitions. To check a browser deployment, join from two devices, confirm the same countdown and arena, and open the pause screen to check direct and relayed counts. Repeat with UDP blocked to verify relay. Disconnect the host to check guest recovery.

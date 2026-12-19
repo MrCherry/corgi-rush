@@ -30,4 +30,4 @@ The undocked tail has seven joints extending back from the pelvis, with longer c
 
 The dance runs for 16 beats at 120 BPM. Shortstack bows, lifts alternating forepaws, balances on the hind feet, shows the paw pads, shakes the hips, steps around in a full turn and hops. Jaw accents land at 2, 3.5 and 7.5 seconds.
 
-Run `npx vitest run tests/royale-{animation,paws,strides,recovery}.test.ts` to sample the shipped GLB at different frame rates, including planted turns, gait changes, expressions, dance interruptions, impacts and recovery. The paw test checks all 20 contact patches on the skinned mesh at rest, at a walk and at a gallop.
+Run `bun run test tests/royale-{animation,paws,strides,recovery}.test.ts` to sample the shipped GLB at different frame rates, including planted turns, gait changes, expressions, dance interruptions, impacts and recovery. The paw test checks all 20 contact patches on the skinned mesh at rest, at a walk and at a gallop.

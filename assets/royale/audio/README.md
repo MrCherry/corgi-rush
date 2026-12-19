@@ -35,7 +35,7 @@ python3 scripts/royale/audio/announcer.py
 python3 scripts/royale/audio/dogs.py
 python3 scripts/royale/audio/clips.py
 python3 scripts/royale/audio/paws.py
-npm test -- tests/royale-audio.test.ts
+bun run test tests/royale-audio.test.ts
 ```
 
 ## House cats

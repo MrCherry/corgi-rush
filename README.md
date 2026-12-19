@@ -1,6 +1,6 @@
 # Corgi Rush · Battle Royale
 
-One player and 15 computer-controlled Pembrokes compete to be the last dog inside the ring. The main game uses WebGL 2 and runs entirely in the browser. Cosmetic choices, volume, graphics settings and personal records stay in local storage on the current origin.
+Play solo against 15 bots or join a room with up to 16 players to be the last Pembroke inside the ring. The main game uses WebGL 2 and runs entirely in the browser. Cosmetic choices, volume, graphics settings and personal records stay in local storage on the current origin.
 
 ## Run
 
@@ -13,17 +13,26 @@ npm run dev
 
 Open the local URL printed by Vite. Run `npm test` for the simulation and rig tests, then `npm run build` and `npm run preview` to test the production build. The game loads its runtime assets from `public/royale`. The Blender generator and audio tools are optional.
 
+## Play with friends
+
+Run `npm run host` to build the game and serve it alongside the lobby on `http://127.0.0.1:8080/`. Development and preview also include a lobby. For a public URL use the [hosting instructions](docs/hosting.md). Each server has its own room list. A loopback link works only on the same computer.
+
+1. Choose **Play online**, enter a display name and use **My corgi** to adjust your look. No account is required.
+2. Select a room or create one. Choose a map or Random, a 15-second, one-minute or three-minute countdown and optional bot fill. With fill enabled the countdown starts immediately. Otherwise it starts with the second player.
+3. Share **Copy invite** before the countdown ends. The room is also visible in the public directory. First-time visitors can enter their name and select **Join invite**. Players with a remembered name join directly.
+4. Keep the host tab open. Pause shows the direct and relayed connection counts. The simulation continues during online pause and after elimination. A departing guest hands their seat to a bot if fill is enabled. If the host leaves, the match ends.
+
 ## First round
 
 The loading screen stays up while Three.js builds the alpine scene, loads the dogs and their coats, and prepares the terrain. The main menu shows your own dog, a pair chasing a ball and a low pass by the transport. These are rendered live. Entering the menu never starts a match.
 
-Select **My corgi** to try six coat variations and eight bandanas. Ginger, Deep red, Honey and Fawn span the red shades. Sable has dark-tipped guard hairs. Tricolor has a red head and a dark saddle. The patterns follow the [Pembroke Welsh Corgi Club of America’s examples](https://pwcca.org/Color-of-the-PWC). The last swatch removes the bandana. Drag the model to rotate it, scroll to zoom in on the face and press C to reset the view. Move the pointer across the preview to catch the dog's eye. **Dance** pulls the camera back for an eight-second routine with a play bow, alternating paw taps, a hind-leg balance, a hip shimmy, a stepped spin and a hop.
+Select **My corgi** to choose male or female, upright ears or one folded ear on either side, six coat variations and eight bandanas. Ginger, Deep red, Honey and Fawn span the red shades. Sable has dark-tipped guard hairs. Tricolor has a red head and a dark saddle. The patterns follow the [Pembroke Welsh Corgi Club of America’s examples](https://pwcca.org/Color-of-the-PWC). The last swatch removes the bandana. Drag the model to rotate it, scroll to zoom in on the face and press C to reset the view. Move the pointer across the preview to catch the dog's eye. **Dance** pulls the camera back for an eight-second routine with a play bow, alternating paw taps, a hind-leg balance, a hip shimmy, a stepped spin and a hop.
 
-Select **Play** to board the transport with all 15 rivals. The camera sweeps past the tail, cuts to a tracking shot under the wing and then holds a wide shot of the open ramp until your corgi leaves the plane. Disabling camera effects skips the exterior shots. Your corgi trots down the centre aisle and waits at the edge while the others use four staggered lanes. Wait for the green light and the **Jump from plane** prompt. On Pinepeak Park you have about 23 seconds to choose your exit while the others jump at intervals. The plane releases you automatically at the end of its run. Left-click to jump. Right-click once you are in freefall to open your parachute. You can also press Space separately for each action. Early clicks on the ramp are ignored. The parachute never opens automatically. A warning sounds at 45 m. Open above 30 m to give the canopy time to slow you down. Landing without an open canopy or hitting the ground faster than 13 m/s eliminates you. Hold Shift to descend more quickly. Aim for a roof to scout or land near a doorway to collect supplies.
+Select **Play solo**, then choose an arena or **Random** to board with 15 rivals. Random visits all six before repeating a map. The camera sweeps past the tail, cuts to a tracking shot under the wing and then holds a wide shot of the open ramp until your corgi leaves the plane. Disabling camera effects skips the exterior shots. Your corgi trots down the centre aisle and waits at the edge while the others use four staggered lanes. Wait for the green light and the **Jump from plane** prompt. You have about 23 seconds to choose your exit while the others jump at intervals. The plane releases you automatically at the end of its run. Left-click to jump. Right-click once you are in freefall to open your parachute. You can also press Space separately for each action. Early clicks on the ramp are ignored. The parachute never opens automatically. A warning sounds at 45 m. Open above 30 m to give the canopy time to slow you down. Landing without an open canopy or hitting the ground faster than 13 m/s eliminates you. Hold Shift to descend more quickly. Aim for a roof to scout or land near a doorway to collect supplies.
 
-Pinepeak Park is the default arena. Its 32 buildings sit among 364 pines, 350 birches and 242 [boulders](public/royale/valley/stone-credits.md). Twenty buildings have a second floor. The other five maps have 12–16 buildings apiece. Every house has two entrances. Short gold marks on the radar show the doors. The larger buildings have gold outlines on the map. Follow the carpeted stairs for a supply case, hide behind the counter or escape through the gap in the gallery railing. Town halls have a second stairway. The camera moves closer and widens its view as you enter. You can look around the room, under the gallery and up the stairs without losing the ceiling. The roof hides your radar marker. Solid walls block sight, bites and dance pulses. You can still be spotted through an open doorway. Some opponents wait in cover until the ring forces them to move.
+Every arena has 32 buildings across a 384 m play area. Pinepeak Park features 364 pines, 350 birches and 242 [boulders](public/royale/valley/stone-credits.md). Twenty buildings on each map have a second floor. Every house has two entrances. Short gold marks on the radar show the doors. The larger buildings have gold outlines on the map. Follow the carpeted stairs for a supply case, hide behind the counter or escape through the gap in the gallery railing. Town halls have a second stairway. The camera moves closer and widens its view as you enter. You can look around the room, under the gallery and up the stairs without losing the ceiling. The roof hides your radar marker. Solid walls block sight, bites and dance pulses. You can still be spotted through an open doorway. Some opponents wait in cover until the ring forces them to move.
 
-Press **M** or tap the radar to expand the map. Pinepeak shows named settlements, paths, trees and terrain. The yellow dashed line marks the flight route. On the ground, radar only reveals rivals within 15 m who are in the open. Biting and fighting sounds carry farther than the radar in the valley. The arena selector lets you pick a different map or shuffle all six. Spring pads launch you and bumpers knock you away. High ground gives a view of the pack. The covered route beneath the bridge lets you break pursuit.
+Press **M** or tap the radar to expand the map. Every arena shows named settlements, paths, trees and terrain. The yellow dashed line marks the flight route. On the ground, radar only reveals rivals within 15 m who are in the open. Biting and fighting sounds carry farther than the radar in the valley. The arena selector lets you pick a different map or shuffle all six. Spring pads launch you and bumpers knock you away. High ground gives a view of the pack. The covered route beneath the bridge lets you break pursuit.
 
 ## House cats
 
@@ -35,7 +44,7 @@ Pinepeak starts with 191 outdoor bone treats and 36 outdoor chests. The game sca
 
 A white cross marks first aid. It restores full health and stays available if you already have 100 HP. All other chests restore 8 HP and grant one of the following rewards.
 
-Look for coloured triangles on the map during the drop. They mark extra rooftop chests on eight buildings in Pinepeak and three or four on the other maps. The locations change every round. One Pinepeak roof always has a feather. You can also find feathers indoors and on the ground.
+Look for coloured triangles on the map during the drop. They mark extra rooftop chests on eight buildings in each arena. The locations change every round. One Pinepeak roof always has a feather. You can also find feathers indoors and on the ground.
 
 After touchdown, falling faster than 13 m/s costs HP. At normal gravity that is roughly a 4.5 m drop from rest. Running off a low edge is safer than jumping from the ridge. A hard landing makes your corgi yelp and lift a paw. A pearl shield absorbs the impact. Featherlight makes the fall gentler but very long drops can still hurt.
 
@@ -63,7 +72,7 @@ Treats return after 26 seconds, golden biscuits after 40, chests after 48 and fi
 | Expand or collapse the map | M or tap the radar |
 | Move relative to the camera | WASD or arrow keys |
 | Walk slowly | Hold V while moving, or nudge the touch stick. Shift takes priority. |
-| Look around | Play and Resume request mouse capture. Move the mouse to orbit in either direction, including full vertical turns. If the cursor stays visible, hold it at an edge to continue rotating. With Mouse look off, drag with the middle mouse button. |
+| Look around | Select an arena in solo mode, click the canvas or resume to capture the mouse. Move the mouse to orbit in either direction, including full vertical turns. If the cursor stays visible, hold it at an edge to continue rotating. With Mouse look off, drag with the middle mouse button. |
 | Zoom and recenter | Wheel to zoom, C to reset, Z and X to rotate without a mouse |
 | Snap at a nearby rival or hit a tennis ball | Click or hold the left mouse button, or press F |
 | Sprint or jump | Hold Shift while moving or press Space |
@@ -77,22 +86,22 @@ On touchscreens use the left stick, swipe the open field to look around and tap 
 
 Full stamina lasts five seconds at a sprint. Release Shift to recover. After running out, release Shift and wait for at least 30% stamina before sprinting again.
 
-Gold fangs mark your bite target. Standing still favors nearby rivals in the direction of the camera. Moving favors rivals ahead of your corgi. Each attack has a bark. A hit makes the other corgi flinch and yelp. Sprinting into a bite or landing the third hit of a combo produces stronger knockback. Every two uninterrupted seconds of dancing sends out a short-range pulse and adds rage. Rage lasts seven seconds, reduces incoming damage and strengthens bites. Watch the dashed circle on the radar for the next safe area. On Pinepeak, the ring starts closing 62 seconds after the first dog lands. Four contractions alternate with holds of 20, 18 and 11 seconds. The smaller maps have a 26-second opening and three contractions. Buildings offer no protection from the storm. Low gravity, double dance power, falling tennis balls and bonus healing rotate in random order during play.
+Gold fangs mark your bite target. Standing still favors nearby rivals in the direction of the camera. Moving favors rivals ahead of your corgi. Each attack has a bark. A hit makes the other corgi flinch and yelp. Sprinting into a bite or landing the third hit of a combo produces stronger knockback. Every two uninterrupted seconds of dancing sends out a short-range pulse and adds rage. Rage lasts seven seconds, reduces incoming damage and strengthens bites. Watch the dashed circle on the radar for the next safe area. Each match has a new final location on open ground. The ring starts closing 62 seconds after the first dog lands. Four contractions alternate with holds of 20, 18 and 11 seconds. Buildings offer no protection from the storm. Low gravity, double dance power, falling tennis balls and bonus healing rotate in random order during play.
 
 ## Arenas
 
 | Arena | Diameter at start | Distinctive features |
 | --- | ---: | --- |
 | [Pinepeak Park](assets/royale/valley/credits.md) | 384 m | Chalets, villas, clock towers, supply caches and [woodland trails](public/royale/valley/credits.md) |
-| [Biscuit Bay](assets/royale/beach/README.md) | 112 m | Tidal pools slow movement, breaking surf, palms and a timber pier |
-| [Frostbite Falls](assets/royale/frost/credits.md) | 128 m | Slippery ice, snow tracks, aurora and a ski village |
-| [Redrock Rodeo](assets/royale/mesa/credits.md) | 152 m | Faster stamina recovery, dust devils and a canyon trestle |
-| Sakura Sound | 136 m | A shallow lake with mirrored scenery, lanterns and drifting petals |
-| [Lunar Landing](public/royale/moon/credits.md) | 176 m | Reduced gravity, crew habitats, passing UFO and a rotating Earth |
+| [Biscuit Bay](assets/royale/beach/README.md) | 384 m | Tidal pools slow movement, breaking surf, waterfront terraces, palms and a lighthouse |
+| [Frostbite Falls](assets/royale/frost/credits.md) | 384 m | Slippery ice, snow tracks, aurora, glaciers, cable cars and Nordic chalets |
+| [Redrock Rodeo](assets/royale/mesa/credits.md) | 384 m | Faster stamina recovery, dust devils, western storefronts and an ore tram |
+| Sakura Sound | 384 m | A shallow lake with mirrored scenery, a pagoda, lanterns and drifting petals |
+| [Lunar Landing](public/royale/moon/credits.md) | 384 m | Reduced gravity, airlocks, crater ridges, passing UFO and a rotating Earth |
 
 ## Implementation and assets
 
-- [Match](src/royale/match.ts) and [physics](src/royale/physics.ts) run a fixed 60 Hz simulation. Rapier exchanges the running collider for six linked bodies when a dog tumbles. The [renderer](src/royale/stage.ts) interpolates movement and joint rotation between ticks. [Fang sweeps](src/royale/fangs.ts) test two canine arcs against the head, ribcage and pelvis. [Effects](src/royale/impact.ts) draw short glints, splashes and optional blood droplets.
+- [Match](src/royale/match.ts) and [physics](src/royale/physics.ts) run a fixed 60 Hz simulation. A running dog braces against lateral pushes. Rapier exchanges the running collider for six linked bodies on impact. Light hits plant the paws while a heavy impact knocks the dog over. Joint motors help it stand back up on slopes. The [renderer](src/royale/stage.ts) interpolates movement and joint rotation between ticks. [Fang sweeps](src/royale/fangs.ts) test two canine arcs against the head, ribcage and pelvis. [Effects](src/royale/impact.ts) draw short glints, splashes and optional blood droplets.
 - The [follow camera](src/royale/camera.ts) sweeps a sphere from the dog's body to the target and then toward the camera. It checks the fixed physics geometry and the oriented bounds of furniture, eaves and other architectural details. The arm retracts immediately and extends gradually after clearing cover.
 - [Airlift](src/royale/drop.ts) simulates departure, glide and landing on the same clock as the ground game. [FlightView](src/royale/flight-view.ts) renders the aircraft, ramp, suspension lines and fabric canopies. [Shelters](src/royale/shelters.ts) drive construction, Rapier colliders and route planning. The [building textures](public/royale/lodges/CREDITS.md) use Poly Haven materials.
 - Each [dog](src/royale/dog.ts) has its own cadence, leading paw, stride length, foot lift and head carriage. The [movement sounds](assets/royale/audio/paws.md) follow individual paw contacts, ground material, jumping and breathing effort. On the aircraft, paw placement follows distance along the moving deck. The exit command starts the crouch. The last push drives the launch, the sound of the paws leaving the deck and the side view of the jump. Disabling camera effects skips the side view.
@@ -106,4 +115,4 @@ Gold fangs mark your bite target. Standing still favors nearby rivals in the dir
 
 ## Verification
 
-Run `npm test` and `npm run build` for a strict TypeScript check and production bundles. The `tests/royale*.test.ts` suites cover aircraft exits, manual canopy deployment and impact speed, stamina use and recovery, cat encounters and dodges, all 102 buildings, roof heights, door clearance, storm phases, pose continuity, planted paws, turns and dance interruptions, decision making, bite sweeps, shields, physical terrain agreement, ragdoll recovery and complete seeded matches in every arena.
+Run `npm test` and `npm run build` for a strict TypeScript check and production bundles. The `tests/royale*.test.ts` suites cover aircraft exits, manual canopy deployment and impact speed, stamina use and recovery, cat encounters and dodges, all 192 buildings, roof heights, door clearance, storm phases, pose continuity, planted paws, turns and dance interruptions, decision making, bite sweeps, shields, physical terrain agreement, ragdoll recovery and complete seeded matches in every arena. Multiplayer tests cover live WebSocket rooms, short packet loss, replicated poses, exits, storm timing and final results.

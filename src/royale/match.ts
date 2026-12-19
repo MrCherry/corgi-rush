@@ -269,8 +269,10 @@ export class Match {
   storm = false;
   final = false;
   flight?: Airlift;
+  private multiplayer = false;
   localSlot = 0;
   configureSeats(slot: number, humans: number, bots: boolean) {
+    this.multiplayer = true;
     this.localSlot = slot;
     for (const p of this.pups) {
       p.human = p.id < humans;
@@ -334,6 +336,14 @@ export class Match {
     return this.flight
       ? stormRadius(this.time, this.size, this.region)
       : ring(this.time, this.size);
+  }
+  get viewpoint() {
+    if (!this.multiplayer || this.player.alive) return this.player;
+    return (
+      this.pups.find((p) => p.alive && !p.descending) ??
+      this.pups.find((p) => p.alive) ??
+      this.player
+    );
   }
   get player() {
     return this.pups[0];

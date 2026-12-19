@@ -26,10 +26,11 @@ const text = (name: string, value: string) => {
   if (node.textContent !== value) node.textContent = value;
 };
 export class Hud {
-  private labels = names.map((name, i) => {
+  private players = names;
+  private labels = names.map((_, i) => {
     const label = document.createElement("div");
     label.className = "label";
-    label.innerHTML = "<span>" + name + "</span><i></i>" + icon("bite");
+    label.innerHTML = "<span></span><i></i>" + icon("bite");
     if (i) el("tags").appendChild(label);
     return label;
   });
@@ -70,7 +71,11 @@ export class Hud {
     const size = expand ? 780 : 260;
     this.radar.canvas.width = this.radar.canvas.height = size;
   }
-  reset() {
+  reset(players = names) {
+    this.players = players;
+    this.labels.forEach((label, index) => {
+      label.firstElementChild!.textContent = players[index];
+    });
     this.toggleMap(false);
     for (const entry of [...this.floats, ...this.notices]) entry.node.remove();
     this.notices = [];
@@ -107,13 +112,13 @@ export class Hud {
               ? "House cat"
               : source === -1
                 ? "Storm"
-                : names[source]) +
+                : this.players[source]) +
         "  ▸  " +
-        names[e.id];
+        this.players[e.id];
       if (player || source === 0) node.className = "special";
       el("feed").prepend(node);
       this.notices.push({ node, t: 3 });
-      if (source === 0) this.toast("KO!  " + names[e.id]);
+      if (source === 0) this.toast("KO!  " + this.players[e.id]);
     }
     if (e.kind === "event") this.toast(events[e.value!].name + "!");
     if (e.kind === "final") this.toast("Final two!");
@@ -164,7 +169,7 @@ export class Hud {
         const result = el("bite-result");
         result.classList.toggle("incoming", player);
         result.querySelector("span")!.textContent = player
-          ? names[e.source!] + " bit you"
+          ? this.players[e.source!] + " bit you"
           : e.kind === "bonk"
             ? "Power bite!"
             : "Bite!";
@@ -310,6 +315,8 @@ export class Hud {
               ? events[m.event].hint + " · " + Math.ceil(m.eventLeft) + "s"
               : "",
     );
+    if (m.viewpoint !== p)
+      text("weather", "Spectating · " + this.players[m.viewpoint.id]);
     for (const { prize, badge, timer } of this.perks) {
       const seconds = p[prize.key];
       badge.hidden = !p.alive || !seconds;

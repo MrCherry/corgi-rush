@@ -286,6 +286,11 @@ nav {
     left: 135%;
   }
 }
+nav [data-action="online"] {
+  height: 2.52em;
+  font-size: 1.34em;
+  background: linear-gradient(#239ccb, #1555a5 78%);
+}
 nav .btn.gold {
   font-size: 2.44em;
   height: 2.07em;

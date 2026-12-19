@@ -66,7 +66,8 @@ export function mount() {
     <div id="main-menu">
       <h1><img draggable="false" alt="Corgi Rush" src="/royale/ui/wordmark.webp"><span class="ribbon">${icon("star")} Battle Royale ${icon("star")}</span></h1>
       <nav>
-        ${button("play", "play", "Play", true)}
+        ${button("play", "play", "Play solo", true)}
+        ${button("online", "paw", "Play online")}
         <div class="row">${button("wardrobe", "shirt", "My corgi")}${button("help", "pad", "How to play")}</div>
       </nav>
     </div>
@@ -215,7 +216,8 @@ export function help() {
   dialog(
     "How to play",
     `
-    <p>Outlast 15 rivals. Stay inside the shrinking ring and grab bone treats for health, rage and stamina.</p>
+    <p>Outlast the other corgis. Stay inside the shrinking ring and grab bone treats for health, rage and stamina.</p>
+    <p>Play solo against 15 bots or host a room for up to 16 players. Online matches continue when paused. Keep the host tab open.</p>
     <p>When the light turns green, left-click to jump. <strong>Right-click in freefall to open your parachute above 30 m.</strong> It never opens automatically. You can also tap the prompts or press Space separately for each action. Steer with WASD and hold Shift to dive.</p>
     <p>Press M or tap the radar to see the full map. The dashed circle shows the next safe area. On the ground, only nearby opponents in the open show on radar.</p>
     <p>Triangles mark rooftop chests. Long drops hurt your paws and cost HP. A feather gives you 16 seconds of low gravity for higher jumps and softer landings.</p>
@@ -227,7 +229,7 @@ export function help() {
       <div><kbd>V</kbd> Hold to walk</div><div><kbd>M</kbd> Map</div>
       <div><kbd>Wheel</kbd> Zoom</div><div><kbd>Esc</kbd> Pause</div>
     </div>
-    <p>${prefs.mouse ? "Play captures the mouse for continuous turns and vertical orbits. If your cursor stays visible, hold it at an edge to keep turning. Esc releases the mouse and pauses. Enable Keep horizon level in Settings to avoid flipping over." : "Drag with the middle mouse button to look around."} Press C to reset the camera.</p>
+    <p>${prefs.mouse ? "Click the game to capture the mouse for continuous turns and vertical orbits. If your cursor stays visible, hold it at an edge to keep turning. Esc releases the mouse and pauses. Enable Keep horizon level in Settings to avoid flipping over." : "Drag with the middle mouse button to look around."} Press C to reset the camera.</p>
     <p>Look for the gold fangs above a nearby rival. Hold the left mouse button to keep biting. Sprint into a bite for a bigger hit, or launch a tennis ball at them.</p>
     <p>Sprint for five seconds on a full bar. Release Shift to recover. Bones refill stamina. Some cases give 15 seconds of unlimited sprint.</p>
     <p>Dance for two seconds to send a shockwave and build rage. At full charge, unleash seven seconds of angry chomps!</p>
@@ -252,10 +254,30 @@ export function settings() {
    ${button("close", "check", "Done", true)}`,
   );
 }
-export function paused() {
+export function disconnected() {
   dialog(
-    "Paused",
-    `<div class="stack">${button("resume", "play", "Resume", true)}${button("help", "pad", "How to play")}${button("settings", "gear", "Settings")}${button("home", "home", "Main menu")}</div>`,
+    "Match disconnected",
+    `<p>The host left or the connection was interrupted.</p>${button("online", "paw", "Find a room", true)}`,
+  );
+}
+export function paused(network?: {
+  slot: number;
+  direct: number;
+  relay: number;
+}) {
+  const slot = network?.slot;
+  const route = network
+    ? `<p>${slot === 0 ? "Hosting" : "Connected"} · ${network.direct} direct · ${network.relay} via server</p>`
+    : "";
+  const leave =
+    slot === undefined
+      ? "Main menu"
+      : slot === 0
+        ? "Leave & end match"
+        : "Leave match";
+  dialog(
+    slot === undefined ? "Paused" : "Match continues",
+    `${route}<div class="stack">${button("resume", "play", "Resume", true)}${button("help", "pad", "How to play")}${button("settings", "gear", "Settings")}${button("home", "home", leave)}</div>`,
     false,
   );
 }
@@ -264,16 +286,18 @@ export function result(
   kos: number,
   time: number,
   reason: string,
+  online = false,
 ) {
   const win = place === 1;
   dialog(
     win ? "Top dog!" : "Finished #" + place,
     `
-    <div id="summary">${win ? icon("crown") : "<span>" + reason + "</span>"}
+    <div id="summary">${win ? icon("crown") : '<span id="reason"></span>'}
     <div><b>${kos}</b> KOs <b>${Math.floor(time)}s</b> Survived <b>#${prefs.best}</b> Best</div></div>
-    <div class="stack">${button("rematch", "play", "Play again", true)}${button("home", "home", "Main menu")}</div>`,
+    <div class="stack">${button("rematch", "play", online ? "Find a room" : "Play again", true)}${button("home", "home", "Main menu")}</div>`,
     false,
   );
+  if (!win) el("reason").textContent = reason;
 }
 export function errorDialog() {
   dialog(

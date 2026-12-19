@@ -126,6 +126,8 @@ export class FlightView {
     );
     this.shade.start(z);
     for (let i = 0; i < flight.seats.length; i++) {
+      if (match.pups[i].absent)
+        this.chutes[flight.seats[i].id].root.visible = false;
       if (!flight.seats[i].onDeck) continue;
       const at = motion.dogs[i].at;
       this.shade.contact(at.x, high, at.z);
@@ -216,9 +218,9 @@ export class FlightView {
   }
   pose(match: Match, id: number, dog: Dog, visibility: number) {
     const flight = match.flight;
-    const chute = this.chutes[id],
-      s = flight?.seats[id];
+    const s = flight?.seats[id];
     if (!flight || !s) return;
+    const chute = this.chutes[s.id];
     chute.material.opacity = visibility;
     if (!s.flying) {
       const fold = unfold((flight.time - s.landed) / 0.58);
@@ -237,16 +239,16 @@ export class FlightView {
       1,
       max(0, (dog.root.position.y - match.pups[id].floor) * 0.65),
     );
-    const roll = air * land * (s.bank * 0.18 + 0.038 * sin(3 * t + id));
+    const roll = air * land * (s.bank * 0.18 + 0.038 * sin(3 * t + s.id));
     const pitch =
       air *
       land *
-      (0.46 * (1 - s.canopy) - 0.108 * s.canopy + 0.038 * cos(2 * t + id));
+      (0.46 * (1 - s.canopy) - 0.108 * s.canopy + 0.038 * cos(2 * t + s.id));
     dog.root.rotation.z = roll;
     dog.root.rotation.x = pitch;
     chute.root.position.copy(dog.root.position);
     chute.root.rotation.copy(dog.root.rotation);
-    chute.update(t + 0.13 * id, s.canopy, s.bank);
+    chute.update(t + 0.13 * s.id, s.canopy, s.bank);
   }
 
   // The packed rig is strapped to the torso, pivoting at the body's

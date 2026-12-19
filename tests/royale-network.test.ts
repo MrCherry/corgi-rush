@@ -1,0 +1,127 @@
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import R from "@dimforge/rapier3d-compat";
+import WebSocket from "ws";
+import { createLobby } from "../server/index.mjs";
+import { connect } from "../src/royale/online/link";
+import { createOnlineRound } from "../src/royale/online/game";
+import type { Callbacks, Room } from "../src/royale/online/protocol";
+import { doorsOpen } from "../src/royale/drop";
+import { still } from "../src/royale/match";
+
+beforeAll(async () => {
+  await R.init();
+});
+const cleanup: Array<() => void> = [];
+afterEach(() => {
+  for (const close of cleanup.splice(0)) close();
+  vi.unstubAllGlobals();
+});
+
+async function hostGame() {
+  const server = createLobby(340);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanup.push(() => server.close());
+  vi.stubGlobal("location", {
+    protocol: "http:",
+    host: "127.0.0.1:" + server.address().port,
+  });
+  vi.stubGlobal("WebSocket", WebSocket);
+}
+
+function joinAs(name: string, ears: "left" | "right") {
+  const state: {
+    game?: ReturnType<typeof createOnlineRound>;
+    room?: Room | null;
+    available?: Room[];
+    packets: number;
+  } = { packets: 0 };
+  const lost = vi.fn();
+  const callbacks: Callbacks = {
+    rooms(list) {
+      state.available = list;
+    },
+    room(room) {
+      state.room = room;
+    },
+    start(round) {
+      const game = createOnlineRound(round, link, callbacks, lost);
+      state.game = game;
+      const receive = callbacks.packet;
+      callbacks.packet = (sender, data) => {
+        state.packets++;
+        receive(sender, data);
+      };
+      cleanup.push(game.close, () => game.match.dispose());
+    },
+    packet: vi.fn(),
+    departed: vi.fn(),
+    closed: lost,
+    error: lost,
+  };
+  const link = connect(
+    { name, ears, sex: "female", bandana: 2, coat: 3 },
+    callbacks,
+  );
+  cleanup.push(link.close);
+  return { link, state, lost };
+}
+
+async function startPair() {
+  await hostGame();
+  const host = joinAs("Socks", "left");
+  const guest = joinAs("Panda", "right");
+  host.link.create(3, false);
+  await vi.waitFor(() => expect(guest.state.available?.length).toBe(1));
+  guest.link.join(guest.state.available![0].id);
+  await vi.waitFor(
+    () => expect(host.state.game && guest.state.game).toBeDefined(),
+    { timeout: 5000 },
+  );
+  return { host, guest, a: host.state.game!, b: guest.state.game! };
+}
+
+it("starts from the room roster and relays a guest jump to the host without bots", async () => {
+  const { host, guest, a, b } = await startPair();
+  expect(a.match.region).toBe(3);
+  expect(a.match.alive).toBe(2);
+  expect(b.roster[0].name).toBe("Panda");
+  expect(b.roster[1]).toMatchObject({
+    name: "Socks",
+    ears: "left",
+    coat: 3,
+    sex: "female",
+  });
+  expect(a.roster[1].ears).toBe("right");
+  a.match.flight!.time = doorsOpen + 0.1;
+  b.advance({ ...still, jump: true });
+  b.advance(still);
+  await vi.waitFor(() => expect(host.state.packets).toBeGreaterThan(0));
+  for (let i = 0; i < 3; i++) a.advance(still);
+  await vi.waitFor(() => expect(guest.state.packets).toBeGreaterThan(0));
+  b.advance(still);
+  expect(b.match.flight!.player.exited).toBeCloseTo(
+    a.match.flight!.seats[1].exited,
+  );
+  expect(b.match.flight!.player.exited).toBeGreaterThan(doorsOpen);
+  expect(a.match.flight!.player.aboard).toBe(true);
+  expect(host.lost).not.toHaveBeenCalled();
+  expect(guest.lost).not.toHaveBeenCalled();
+}, 10000);
+
+it("finishes on the guest when the host closes the tab before the next rendered frame", async () => {
+  const { guest, a, b } = await startPair();
+  expect(b.connection()).toMatchObject({ direct: 0, relay: 1 });
+  a.match.flight!.time = doorsOpen + 0.1;
+  a.advance({ ...still, jump: true });
+  for (let tick = 0; tick < 280 && !a.match.done; tick++) {
+    a.match.events.length = 0;
+    a.advance(still);
+  }
+  expect(a.match.done).toBe(true);
+  expect(a.match.viewpoint).toBe(a.match.pups[1]);
+  a.close();
+  await vi.waitFor(() => expect(b.match.done).toBe(true));
+  expect(b.match.player.alive).toBe(true);
+  expect(b.match.pups[1].place).toBe(2);
+  expect(guest.lost).not.toHaveBeenCalled();
+}, 10000);

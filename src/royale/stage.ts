@@ -98,6 +98,10 @@ export class Stage {
       this.cursor,
     );
     [this.makeDog] = await Promise.all([loadDogs(), loadCatCoats()]);
+    this.restorePack();
+    this.resize();
+  }
+  restorePack() {
     this.change();
     for (let i = 1; i < packSize; i++) {
       this.change(i, {
@@ -106,7 +110,6 @@ export class Stage {
         coat: i % coats.length,
       });
     }
-    this.resize();
   }
   change(
     seat = 0,
@@ -309,9 +312,9 @@ export class Stage {
   show(match: Match, control: Controls, dt: number, finish = 0, alpha = 1) {
     this.motion.sample(match, alpha);
     this.time += dt;
-    const player = match.player,
-      victory = match.done && player.alive;
-    const pos = this.motion.dogs[0].at;
+    const player = match.viewpoint,
+      victory = match.done && match.player.alive;
+    const pos = this.motion.dogs[player.id].at;
     this.orbit = smooth(this.orbit, control.angle, dt, 40);
     this.elevation = smooth(this.elevation, control.pitch, dt, 40);
     this.zoom = smooth(this.zoom, control.zoom, dt);
@@ -373,7 +376,8 @@ export class Stage {
           0.04,
           0.22,
         ));
-    const combat = prefs.shake && !close && player.alive && !player.descending;
+    const canFight = match.player.alive && !player.descending;
+    const combat = prefs.shake && !close && canFight;
     if (!combat) this.biteCamera.reset();
     const overShoulder = combat
       ? this.biteCamera.update(match, look, this.elevation, dt) * (1 - frame)
@@ -552,7 +556,7 @@ export class Stage {
       view.pose.attentive = target >= 0;
       dog.pose(view.pose);
       if (seat?.flying && seat.canopy < 1)
-        this.flight.attach(i, dog, seat.canopy);
+        this.flight.attach(seat.id, dog, seat.canopy);
       this.normal.set(-dx, 1, -dz).normalize();
       s.quaternion.setFromUnitVectors(this.up, this.normal);
       if (!i) this.cursor.quaternion.copy(s.quaternion);
@@ -594,7 +598,7 @@ export class Stage {
     this.cursor.material.color.setHex(
       player.fury ? 0xff391e : player.dancing ? 0x49fffe : 0xffea48,
     );
-    this.paws.copy(this.dogs[0].root.position);
+    this.paws.copy(this.dogs[player.id].root.position);
     const hiddenLanding = this.arena.lodges.update(
       this.paws,
       this.camera.position,

@@ -243,6 +243,17 @@
   padding: 0.25em 0.6em;
   border-radius: 0.48em;
 }
+#feed div,
+.label span,
+#weather {
+  max-width: min(38vw, 24em);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.label span {
+  display: block;
+}
 #feed .special {
   color: var(--gold);
 }

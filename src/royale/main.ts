@@ -4,11 +4,15 @@ import R from "@dimforge/rapier3d-compat";
 import { pawSurface } from "./audio/surface";
 import { Soundtrack } from "./audio";
 import { Controls } from "./input";
-import { Match, names, type Notice } from "./match";
+import { openLobby } from "./online/lobby";
+import { connect } from "./online/link";
+import { createOnlineRound } from "./online/game";
+import type { Callbacks } from "./online/protocol";
+import { Match, names, still, type Command, type Notice } from "./match";
 import { regions } from "./regions";
 import { step } from "./physics";
 import { Stage } from "./stage";
-import { doorsOpen } from "./drop";
+import { doorsOpen, type Airlift } from "./drop";
 import { rampWidth } from "./air/layout";
 import { insideShelter, obstructed, shelters } from "./shelters";
 import { Hud } from "./hud";
@@ -21,6 +25,7 @@ const hud = new Hud();
 const modal = el("modal") as HTMLDialogElement;
 type Screen =
   | "home"
+  | "rooms"
   | "loading"
   | "wardrobe"
   | "battle"
@@ -30,6 +35,7 @@ type Screen =
 let screen: Screen = "loading";
 let stage: Stage;
 let match: Match | undefined;
+let online: ReturnType<typeof createOnlineRound> | undefined;
 let pause = false,
   boogie = 0,
   finish = 0,
@@ -37,6 +43,7 @@ let pause = false,
 let reason = "";
 const pickArena = ui.createArenaPicker();
 let arenaChoice = ui.randomArena;
+let editingForRoom = false;
 const playing = () => screen === "battle";
 const controls = new Controls(
   el("game") as HTMLCanvasElement,
@@ -64,7 +71,7 @@ function suspend() {
   pause = true;
   controls.clear();
   sound.mode("pause");
-  ui.paused();
+  ui.paused(online?.connection());
 }
 function resume() {
   pause = false;
@@ -79,7 +86,45 @@ function resume() {
         : "battle",
   );
 }
+function showRooms() {
+  ui.closeModal();
+  screen = "rooms";
+  const { coat, bandana, sex, ears } = prefs;
+  let callbacks: Callbacks;
+  openLobby(
+    { name: "Corgi", coat, bandana, sex, ears },
+    (profile, hooks) => {
+      callbacks = hooks;
+      return connect(profile, hooks);
+    },
+    (round, link) => {
+      try {
+        online = createOnlineRound(round, link, callbacks, () => {
+          home();
+          ui.disconnected();
+        });
+        void start(false);
+      } catch (error) {
+        link.close();
+        fail(error);
+      }
+    },
+    () => {
+      screen = "home";
+    },
+    () => {
+      editingForRoom = true;
+      void start(true);
+    },
+  );
+}
 function home() {
+  if (online) {
+    online.close();
+    online = undefined;
+    stage.restorePack();
+  }
+  el("waiting").hidden = true;
   ui.closeModal();
   screen = "home";
   match?.dispose();
@@ -91,8 +136,13 @@ function home() {
   pause = false;
   controls.clear(true);
   sound.mode("lobby");
+  if (editingForRoom) {
+    editingForRoom = false;
+    showRooms();
+  }
 }
 function fail(error: unknown) {
+  online?.close();
   console.error(error);
   screen = "error";
   controls.clear();
@@ -106,13 +156,15 @@ async function start(dressing: boolean) {
   controls.clear(true);
   el("waiting").hidden = false;
   screen = "loading";
-  if (!dressing) controls.capture();
+  if (!dressing && !online) controls.capture();
   match?.dispose();
-  match = undefined;
+  match = online?.match;
+  reason = "";
   try {
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => resolve()),
-    );
+    if (!online)
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
     if (dressing) {
       el("game").setAttribute("aria-label", "Corgi preview");
       stage.start();
@@ -126,13 +178,17 @@ async function start(dressing: boolean) {
       sound.mode("lobby");
       sound.play("bark");
     } else {
-      const region = pickArena(arenaChoice);
-      match = new Match(undefined, region);
-      match.flyIn();
-      el("game").setAttribute("aria-label", regions[region].name);
-      await stage.start(match);
-      stage.motion.capture(match, true);
-      hud.reset();
+      if (!match) {
+        match = new Match(undefined, pickArena(arenaChoice));
+        match.flyIn();
+      }
+      online?.roster.forEach((look, i) => stage.change(i, look));
+      el("game").setAttribute("aria-label", regions[match.region].name);
+      const current = match;
+      await stage.start(current);
+      if (current !== match) return;
+      stage.motion.capture(current, true);
+      hud.reset(online?.roster.map((p, i) => (i ? p.name : names[0])));
       acc = finish = 0;
       screen = "battle";
       stage.show(match, controls, 0.05);
@@ -148,7 +204,7 @@ async function start(dressing: boolean) {
   }
 }
 function close() {
-  if (pause) ui.paused();
+  if (pause) ui.paused(online?.connection());
   else if (screen !== "error" && screen !== "result") ui.closeModal();
 }
 
@@ -195,6 +251,9 @@ document.addEventListener("click", (e) => {
     case "help":
       ui.help();
       break;
+    case "online":
+      showRooms();
+      break;
     case "play":
       ui.showArenas();
       break;
@@ -202,7 +261,10 @@ document.addEventListener("click", (e) => {
       ui.settings();
       break;
     case "rematch":
-      void start(false);
+      if (online) {
+        home();
+        showRooms();
+      } else void start(false);
       break;
     case "wardrobe":
       void start(true);
@@ -273,6 +335,7 @@ modal.addEventListener("cancel", (e) => e.preventDefault());
 window.addEventListener(
   "keydown",
   (e) => {
+    if (screen === "rooms") return;
     if (e.repeat && screen === "home" && e.code === "Enter") e.preventDefault();
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
     if (
@@ -361,9 +424,12 @@ function respond(m: Match, e: Notice) {
             ? "Clawed by a house cat"
             : e.source === -1
               ? "Caught in the storm"
-              : "Chomped by " + names[e.source!];
+              : "Chomped by " +
+                (online?.roster[e.source!]?.name ?? names[e.source!]);
 }
 function finished(m: Match) {
+  pause = false;
+  ui.closeModal();
   screen = "finish";
   sound.mode("end");
   if (m.flight?.player.crashed) sound.play("crash");
@@ -388,12 +454,22 @@ function barkOnBeat(before: number, after: number) {
       sound.play("bark", 0.8);
   }
 }
+function playDepartures(flight: Airlift, previousTime: number) {
+  // A guest frame can span several takeoffs.
+  for (const seat of flight.seats) {
+    if (seat.lifted <= previousTime || seat.lifted > flight.time) continue;
+    sound.takeoff(seat === flight.player, (2 * seat.station.x) / rampWidth);
+  }
+}
 function playFrame(m: Match, dt: number) {
   if (screen === "battle") {
     acc += dt;
     while (acc >= step) {
       const flight = m.flight!;
-      const command = controls.read(m.player.descending, flight.player.onDeck);
+      const command: Command =
+        pause || !m.player.alive
+          ? still
+          : controls.read(m.player.descending, flight.player.onDeck);
       if (
         !m.player.descending &&
         command.rage &&
@@ -411,19 +487,12 @@ function playFrame(m: Match, dt: number) {
         airborne = m.player.descending;
       const turn = flight.player.turnAt(flight.time);
       const opening = flight.time < doorsOpen;
-      m.advance(command);
+      const previousTime = flight.time;
+      if (online) online.advance(command);
+      else m.advance(command);
       if (opening && flight.time >= doorsOpen) sound.play("go");
       controls.angle += flight.player.turnAt(flight.time) - turn;
-      if (onDeck) {
-        // Lift is stamped on the simulation tick when the hind paws leave.
-        // Each lane stays on its side of the centre aisle in the ramp shot.
-        for (const seat of flight.seats)
-          if (seat.lifted === flight.time)
-            sound.takeoff(
-              seat === flight.player,
-              (2 * seat.station.x) / rampWidth,
-            );
-      }
+      if (onDeck) playDepartures(flight, previousTime);
       if (packed && flight.player.deployed >= 0) sound.deploy();
       if (!danger && flight.player.danger) sound.play("warning");
       if (airborne && !m.player.descending && !flight.player.crashed) {
@@ -434,7 +503,7 @@ function playFrame(m: Match, dt: number) {
       for (const event of m.events) respond(m, event);
       m.events.length = 0;
       acc -= step;
-      if (m.done || !m.player.alive) {
+      if (m.done || (!online && !m.player.alive)) {
         finished(m);
         break;
       }
@@ -452,9 +521,10 @@ function playFrame(m: Match, dt: number) {
     if (finish > 1.8) {
       screen = "result";
       el("hud").hidden = true;
-      ui.result(m.player.place || 1, m.player.kos, m.time, reason);
+      ui.result(m.player.place || 1, m.player.kos, m.time, reason, !!online);
     }
   }
+  if (document.hidden) return;
   const p = m.player,
     v = p.velocity;
   if (screen === "battle" && !p.descending) {
@@ -510,9 +580,9 @@ function frame(now: number) {
   const dt = Math.min(0.09, Math.max(0, (now - prev) / 1000));
   measure(now, now - prev);
   prev = now;
-  if (!pause && !document.hidden) {
+  if ((!pause || online) && !document.hidden) {
     try {
-      if (screen === "home") {
+      if (screen === "home" || screen === "rooms") {
         stage.lobby(dt);
         sound.update(dt);
       } else if (screen === "wardrobe") {
@@ -532,6 +602,20 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Background tabs stop receiving animation frames. Keep the host simulating
+// with neutral input, without spending GPU time on an invisible canvas.
+setInterval(() => {
+  if (!document.hidden || !online || !playing()) return;
+  const now = performance.now();
+  const elapsed = Math.min(1, (now - prev) / 1000);
+  prev = now;
+  try {
+    playFrame(online.match, elapsed);
+  } catch (error) {
+    fail(error);
+  }
+}, 100);
 
 async function boot() {
   const launch = el("launch");
@@ -553,6 +637,7 @@ async function boot() {
     );
     el("lobby").hidden = false;
     screen = "home";
+    if (new URL(location.href).searchParams.has("room")) showRooms();
     launch.style.opacity = "0";
     launch.style.pointerEvents = "none";
     launch.addEventListener("transitionend", (e) => {

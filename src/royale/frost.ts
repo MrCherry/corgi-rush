@@ -1,7 +1,7 @@
 import { footpaths } from "./valley/paths";
 import { groves } from "./groves";
 import { growForest } from "./frost/forest";
-import { bakeWinterLight } from "./frost/weather";
+import { bakeWinterLight, skiScale } from "./frost/weather";
 import * as T from "three";
 import { elevationAt } from "./ground";
 import {
@@ -9,11 +9,10 @@ import {
   terrainBlendEnd,
   terrainGrid,
   landscapeLight,
-  ranges,
 } from "./valley/terrain";
 import { Batch, TAU } from "./valley/geometry";
 import { cableway } from "./frost/lift";
-import { winterSky } from "./frost/night";
+import { winterSky, winterSkyGLSL } from "./frost/night";
 import { bank, village, lampCount } from "./frost/village";
 
 function buildSlopes(radius: number) {
@@ -26,24 +25,21 @@ function buildSlopes(radius: number) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       z = pos.getZ(i);
-    const y =
-      bank(radius, x, z) +
-      elevationAt(2, x, z) +
-      ranges(x, z, radius + 42) * 32;
+    const r = Math.hypot(x, z);
+    const y = r <= radius + 1 ? elevationAt(2, x, z) : bank(radius, x, z);
     pos.setY(i, y);
 
-    const r = Math.hypot(x, z);
     const section = TAU / lampCount;
     const delta = ((Math.atan2(x, -z) + TAU) % section) - 0.5 * section;
     const falloff = (r - lampRadius) ** 2 + (delta * lampRadius) ** 2;
     const glow = Math.exp(-0.068 * falloff);
     const ripple =
-      0.58 +
-      0.055 * Math.sin(0.53 * x + 0.32 * z) +
-      0.045 * Math.sin(0.73 * z - 0.26 * x) +
-      0.03 * Math.sin(x * 1.1 - 0.58 * z);
+      0.69 +
+      0.048 * Math.sin(0.15 * x + 0.062 * z) +
+      0.04 * Math.sin(0.24 * z - 0.18 * x) +
+      0.021 * Math.sin(x * 0.63 - 0.39 * z);
     const light =
-      ripple * (1 - 0.38 * T.MathUtils.smoothstep(r, radius + 4, radius + 26));
+      ripple * (1 - 0.56 * T.MathUtils.smoothstep(r, radius + 4, radius + 78));
     colors.setXYZ(
       i,
       light * 0.87 + glow * 1.6,
@@ -80,7 +76,7 @@ function addSnowfield(
   scene: T.Scene,
   radius: number,
   loader: T.TextureLoader,
-  clock: { value: number },
+  sky: ReturnType<typeof winterSky>,
   weather: T.DataTexture,
 ) {
   const paths = footpaths(2);
@@ -93,7 +89,7 @@ function addSnowfield(
   floor.receiveShadow = true;
 
   floor.material.onBeforeCompile = (shader) => {
-    shader.uniforms.polarTime = clock;
+    Object.assign(shader.uniforms, sky);
     shader.uniforms.viewer = viewer;
     shader.uniforms.weather = { value: weather };
     shader.uniforms.trails = { value: paths.map };
@@ -118,7 +114,7 @@ function addSnowfield(
         )
         .replace(
           "#include <color_vertex>",
-          `float ribbon=.5+.5*sin(slopePoint.z*.16+slopePoint.x*.23+polarTime*.124);
+          `float ribbon=.5+.5*sin(slopePoint.z*.067+slopePoint.x*.043+polarTime*.124);
          vColor.xyz=mix(color,far_color,morph)*mix(vec3(.94,.91,1.08),vec3(.89,1.09,1.),ribbon);`,
         )
         .replace(
@@ -129,6 +125,7 @@ function addSnowfield(
 
     shader.fragmentShader =
       vertex +
+      winterSkyGLSL +
       `uniform sampler2D trails,weather;
        uniform float valleySpan,trailSpan;
        ` +
@@ -136,27 +133,59 @@ function addSnowfield(
         .replace(
           "#include <map_fragment>",
           `#include <map_fragment>
-        vec3 path=texture2D(trails,slopePoint.xz/trailSpan+.5).rgb;
+        vec2 crystals=texture2D(normalMap,vNormalMapUv*.41).rg-.5;
+        vec2 looseSnow=slopePoint.xz+crystals*.44;
+        vec3 path=texture2D(trails,looseSnow/trailSpan+.5).rgb;
         float falloff=smoothstep(23.,44.,length(slopePoint-viewer));
-        float hearth=texture2D(weather,slopePoint.xz/valleySpan+.5).g;
-        float packedSnow=smoothstep(.03,.93,path.r);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.61,.74,.87),packedSnow);
+        vec3 cover=texture2D(weather,slopePoint.xz/valleySpan+.5).rgb;
+        float hearth=cover.g;
+        float packedSnow=smoothstep(.03,.93,path.r+.29*crystals.y);
+        float offset=abs((cover.b*255.-128.)/${skiScale}.+.027*crystals.x);
+        float width=.033+min(.08,.51*fwidth(offset));
+        float runner=abs(offset-.226);
+        float lane=smoothstep(.31,.67,cover.r)*packedSnow*(1.-falloff);
+        float groove=(1.-smoothstep(.028,.028+width,runner))*lane;
+        float rim=(1.-smoothstep(.08,.165,runner))*lane;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.55,.69,.79),packedSnow);
+        diffuseColor.rgb*=1.+.21*rim-.61*groove;
         diffuseColor.rgb*=(1.-.33*path.g)*(1.-.5*path.b*falloff);`,
         )
         .replace(
+          "#include <normal_fragment_maps>",
+          `
+          #include <normal_fragment_maps>
+          float impression=(1.-smoothstep(.028,.1,runner))*lane;
+          normal=normalize(normal+vec3(-dFdx(impression),-dFdy(impression),0.)*.29);
+        `,
+        )
+        .replace(
           "#include <opaque_fragment>",
-          `float flake=texture2D(normalMap,vNormalMapUv*.41).r;
+          `float flake=crystals.r+.5;
         float glint=smoothstep(.727,.91,flake)*smoothstep(.15,.43,normal.x);
         outgoingLight+=glint*vec3(.47,.89,1.12)*(1.-smoothstep(4.,10.,length(vViewPosition)));
         outgoingLight+=hearth*hearth*vec3(.69,.245,.048);
         #include <opaque_fragment>`,
+        )
+        .replace(
+          "#include <fog_fragment>",
+          `#include <fog_fragment>
+         vec3 ray=slopePoint-cameraPosition;
+         float fade=smoothstep(275.,478.,length(ray));
+         if(fade>0.){
+           vec4 skyline=linearToOutputTexel(vec4(sampleWinterSky(ray),1.));
+           gl_FragColor.rgb=mix(gl_FragColor.rgb,skyline.rgb,fade);
+         }`,
         );
   };
 
   scene.add(tiledFloor(floor, 8, levels));
-  return (focus: T.Vector3) => {
-    viewer.value.copy(focus);
-    for (const update of levels) update(focus);
+  return {
+    radius,
+    surface: floor.geometry,
+    update(focus: T.Vector3) {
+      viewer.value.copy(focus);
+      for (const update of levels) update(focus);
+    },
   };
 }
 
@@ -259,8 +288,12 @@ export function makeFrost(
   moon.shadow.mapSize.set(2048, 2048);
   const fill = new T.DirectionalLight(0xffc798, 1.04);
   fill.position.set(1, 1, 1);
+
   scene.fog = new T.FogExp2(0x354e81, 0.0048);
-  const follow = landscapeLight(moon, radius, scene.fog, 0.44);
+  const fog = scene.fog;
+  const dusk = fog.color.clone();
+  const mist = new T.Color().setRGB(0.099, 0.17, 0.286);
+  const follow = landscapeLight(moon, radius, fog, 0.34);
   scene.add(
     moon,
     moon.target,
@@ -270,10 +303,11 @@ export function makeFrost(
 
   const loader = new T.TextureLoader().setPath("/royale/frost/");
   const weather = bakeWinterLight(radius);
-  const clock = winterSky(scene, loader, random, weather, radius);
-  const ground = addSnowfield(scene, radius, loader, clock, weather);
   const valley = new T.TextureLoader().setPath("/royale/valley/");
-  const forest = growForest(scene, groves(2), valley, random, clock);
+  const sky = winterSky(scene, loader, valley, random, weather, radius);
+  const clock = sky.polarTime;
+  const ground = addSnowfield(scene, radius, loader, sky, weather);
+  const forest = growForest(scene, groves(2), valley, random, clock, ground);
   village(scene, radius, random, clock);
   const lift = cableway(scene, radius);
   const step = tracks(scene);
@@ -281,8 +315,9 @@ export function makeFrost(
   return {
     update(time: number, _dt: number, focus: T.Vector3) {
       follow(focus);
+      fog.color.lerpColors(dusk, mist, T.MathUtils.smoothstep(focus.y, 6, 72));
       clock.value = time;
-      ground(focus);
+      ground.update(focus);
       forest(focus);
       lift(time);
       step(time, focus);

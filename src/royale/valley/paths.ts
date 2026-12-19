@@ -140,6 +140,7 @@ function bake(region: number) {
       }
     }
   }
+  const routes: Point[][] = [];
   function linkDoors() {
     // A relative neighbourhood graph keeps every front door connected and
     // produces a few loops without crossing the valley with long spokes.
@@ -206,6 +207,7 @@ function bake(region: number) {
             }
           }
         }
+        routes.push(line);
         // Taper into a footpath between close trunks. Keep a continuous
         // worn strip through the gap without painting across the tree base.
         for (let k = 0; k < n; k++) {
@@ -234,7 +236,7 @@ function bake(region: number) {
       ? 0
       : wear[(u + width * v) * channels] / 255;
   };
-  return { map, at, span };
+  return { map, at, span, routes };
 }
 export function footpaths(region: number) {
   let map = paths.get(region);

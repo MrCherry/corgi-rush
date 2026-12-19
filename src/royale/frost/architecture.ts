@@ -222,6 +222,70 @@ function drapeSnow(b: Structure, h: Shelter, index: number, side: number) {
   }
 }
 
+function rackSkis(b: Structure, h: Shelter, index: number) {
+  const x = (index % 2 ? 1 : -1) * (h.width * 0.5 - 0.72);
+  const enamel = [0xba2531, 0x208fa1, 0xea7430, 0x36538a][index % 4];
+  const height = 1.74 + 0.19 * Math.cos(index * 1.72) ** 2;
+  b.box(x, 0.076, 0.25, 0.72, 0.155, 0.42, pine, cedar);
+  b.box(x, 1.31, 0.164, 0.69, 0.14, 0.313, pine, cedar);
+  for (const sign of sides) {
+    const u = x + sign * 0.116;
+    b.box(u, height * 0.5, 0.373, 0.148, height, 0.048, enamel);
+    b.box(u, height + 0.029, 0.407, 0.148, 0.154, 0.04, enamel, paint, 0, 0.62);
+    b.oval(u, height + 0.106, 0.462, 0.146, 0.138, 0.049, enamel);
+
+    b.detail = true;
+    for (const side of sides) {
+      b.box(u + side * 0.067, height * 0.5, 0.399, 0.012, height, 0.01, snow);
+      const binding = height * 0.45 + side * 0.166;
+      b.box(u, binding, 0.433, 0.12, 0.143, 0.097, iron, metal);
+      b.box(u, binding, 0.489, 0.086, 0.084, 0.022, brass, metal);
+    }
+    const label = height - 0.207;
+    b.box(u, label, 0.404, 0.131, 0.17, 0.011, snow, paint, sign * 0.204);
+    b.box(u, label, 0.411, 0.13, 0.085, 0.011, enamel, paint, sign * 0.204);
+    b.box(x + sign * 0.216, 1.31, 0.37, 0.056, 0.072, 0.195, iron, metal);
+    b.detail = false;
+  }
+}
+
+function settleDrifts(b: Structure, h: Shelter, index: number, side: number) {
+  const length = h.walls[1].w;
+  const edge = h.width / 2;
+  for (const sign of sides) {
+    for (let i = 0; i < 4; i++) {
+      const x = sign * (edge - 0.198 - (i * (length - 0.96)) / 4);
+      const depth =
+        0.47 + 0.17 * Math.sin(1.71 * index + i * 2.83 + sign + side);
+      b.oval(x, -0.047, 0.064, length * 0.49, depth, 0.89, snow);
+    }
+  }
+}
+
+function dressUpperWindows(
+  b: Structure,
+  h: Shelter,
+  index: number,
+  side: number,
+  span: number,
+) {
+  if (!h.loft) return;
+  const wide = h.style === 1;
+  const width = wide ? 1.76 : 1.26;
+  const high = wide ? 1.38 : 1.26;
+  const y = (h.height + h.loft.height) * 0.5;
+  for (let i = 0; i < 4; i++) {
+    const x = ((i - 1.5) * span) / 4;
+    b.box(x, y - high * 0.5 - 0.017, 0.267, width + 0.32, 0.105, 0.253, snow);
+    if ((index + side + i) % 3 !== 0) continue;
+    b.silhouette = true;
+    const tint = i % 2 ? 0xef9961 : 0xffba70;
+    b.box(x, y + 0.153, 0.092, width, high - 0.306, 0.024, tint, light);
+    b.silhouette = false;
+    b.box(x, y - high * 0.5 + 0.306, 0.098, width, 0.042, 0.053, pine, cedar);
+  }
+}
+
 export function decorateLodge(
   b: Structure,
   h: Shelter,
@@ -235,9 +299,20 @@ export function decorateLodge(
     b.section = side > 0 ? 3 : 4;
     frameCorners(b, h, timber);
     trimBay(b, h, index, timber);
+    settleDrifts(b, h, index, side);
+    if (side > 0) rackSkis(b, h, index);
+    dressUpperWindows(b, h, index, side, h.width);
     b.section = roof;
     coverPorch(b, h, door, accent);
     drapeSnow(b, h, index, side);
+
+    b.face(side * h.width * 0.5, 0, (side * Math.PI) / 2);
+    b.section = side > 0 ? 1 : 2;
+    dressUpperWindows(b, h, index + 1, side, h.depth);
+    if (!h.loft) continue;
+    const y = h.loft.height;
+    b.box(0, y, 0.177, h.depth + 0.29, 0.261, 0.24, timber, cedar);
+    b.box(0, y + 0.158, 0.198, h.depth + 0.39, 0.079, 0.335, snow);
   }
   b.face(0, 0, 0);
 }

@@ -141,6 +141,8 @@ export interface Notice {
   contact?: Contact;
 }
 export class Pup {
+  human: boolean;
+  absent = false;
   hp = 100;
   charge = 0;
   fury = 0;
@@ -190,7 +192,9 @@ export class Pup {
     readonly body: R.RigidBody,
     public facing: number,
     readonly region: number,
-  ) {}
+  ) {
+    this.human = id === 0;
+  }
 
   get feather() {
     return this.lightTime;
@@ -283,10 +287,41 @@ export class Match {
   storm = false;
   final = false;
   flight?: Airlift;
+  localSlot = 0;
+  configureSeats(slot: number, humans: number, bots: boolean) {
+    this.localSlot = slot;
+    for (const p of this.pups) {
+      p.human = p.id < humans;
+      if (!bots && !p.human) this.removeSeat(p);
+    }
+    this.final = this.alive === 2;
+  }
+
+  removeSeat(p: Pup) {
+    if (!p.alive || this.done) return;
+    p.absent = true;
+    p.human = false;
+    p.place = this.alive--;
+    p.death = -10;
+    p.hp = 0;
+    p.descending = false;
+    p.body.setEnabled(false);
+    this.clearTumble(p);
+    this.flight?.removeSeat(p.id);
+    this.final = this.alive <= 2;
+    this.done = this.alive === 1;
+  }
+
+  clearTumble(p: Pup) {
+    if (!p.tumble) return;
+    for (const link of p.tumble.links) this.world.removeRigidBody(link);
+    p.tumble = undefined;
+  }
+
   flyIn() {
     if (this.time || this.flight) return;
     this.flight = new Airlift(this);
-    for (const p of this.pups) p.descending = true;
+    for (const p of this.pups) p.descending = !p.absent;
     this.nextEvent = this.region === 0 ? 38 : 18;
   }
   get delay() {
@@ -640,7 +675,8 @@ export class Match {
       p.connected = false;
       p.jaw = undefined;
       p.cooldown =
-        (p.id ? 0.89 + this.random() * 0.53 : 0.54) * (p.fury > 0 ? 0.69 : 1);
+        (p.human ? 0.54 : 0.89 + this.random() * 0.53) *
+        (p.fury > 0 ? 0.69 : 1);
       this.notify("bite", p);
     }
     const lunge = p.bite > 0.16;
@@ -817,12 +853,12 @@ export class Match {
       p.combo = this.time - p.lastHit < 3 ? p.combo + 1 : 1;
       p.lastHit = this.time;
       const heavy = p.sprintBite || p.combo % 3 === 0 || p.fury > 0;
-      const base = p.id ? (dog.id ? 17 : 15) : 25;
+      const base = p.human ? 25 : dog.human ? 15 : 17;
       this.hit(
         p,
         dog,
         Math.round(
-          (base + (heavy ? (p.id ? 6 : 12) : 0)) * (p.power ? 1.35 : 1),
+          (base + (heavy ? (p.human ? 12 : 6) : 0)) * (p.power ? 1.35 : 1),
         ),
         heavy ? 10 : 4.7,
         contact,
@@ -1016,16 +1052,16 @@ export class Match {
       p.launching = false;
       if (p.tumble.update()) {
         p.tumble = undefined;
-        p.invulnerable = p.id ? 0.48 : 0.76;
+        p.invulnerable = p.human ? 0.76 : 0.48;
         if (!p.alive) p.body.setEnabled(false);
       }
     }
   }
   // On the ground, omitting input allows the AI to play every surviving dog.
-  advance(input?: Command) {
+  advance(input?: Command, commands?: readonly Command[]) {
     if (this.done) return;
     if (this.flight?.active) {
-      this.flight.update(this, input);
+      this.flight.update(this, input, commands);
       if (!this.flight.grounded || this.done) return;
     }
     this.time += step;
@@ -1046,7 +1082,8 @@ export class Match {
         }
       }
       if (p.tumble) continue;
-      if (p.id === 0 && input) p.input = input;
+      const command = p.id === 0 ? input : commands?.[p.id];
+      if (p.human && command) p.input = command;
       else if ((p.brain -= step) <= 0) {
         p.input = decide(this, p);
         p.brain = 0.115 + this.random() * 0.095;

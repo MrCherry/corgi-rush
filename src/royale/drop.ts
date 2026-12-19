@@ -48,7 +48,7 @@ export class Jumper {
   constructor(
     readonly departure: number,
     readonly target: Point,
-    id: number,
+    readonly id: number,
   ) {
     this.station = boardingSpot(id);
     this.windup = (13 + ((id * 3) % 5)) * step;
@@ -81,11 +81,12 @@ export class Airlift {
   readonly altitude: number;
   readonly speed: number;
   readonly seats: Jumper[];
+  private passengers = 0;
   grounded = 0;
   lastLanding = -1;
   get active() {
     return (
-      this.grounded < this.seats.length || this.time - this.lastLanding < 0.62
+      this.grounded < this.passengers || this.time - this.lastLanding < 0.62
     );
   }
   get z() {
@@ -95,6 +96,7 @@ export class Airlift {
     return this.seats[0];
   }
   constructor(match: Match) {
+    this.passengers = match.pups.length;
     const valley = match.region === 0;
     this.altitude = valley ? 96 : 49 + match.size * 0.24;
     this.deadline = valley ? lastExit : 13.9 + match.size * 0.041;
@@ -107,7 +109,7 @@ export class Airlift {
     // Vary the spacing, but keep a clear interval between consecutive exits.
     const spacing = (this.deadline - doorsOpen - 0.9) / 15;
     const exits = match.pups.map((p) =>
-      p.id === 0
+      p.human
         ? this.deadline
         : doorsOpen + 0.48 + (p.id - 1 + match.random() * 0.37) * spacing,
     );
@@ -153,11 +155,22 @@ export class Airlift {
       }
       if (i) goals.push(goal);
       p.body.setEnabled(false);
-      const seat = new Jumper(exits[i], goal, i);
+      const station = i === 0 ? match.localSlot : i === match.localSlot ? 0 : i;
+      const seat = new Jumper(exits[i], goal, station);
       this.board(p, seat);
       return seat;
     });
+    for (const p of match.pups) if (p.absent) this.removeSeat(p.id);
   }
+
+  removeSeat(id: number) {
+    const seat = this.seats[id];
+    this.passengers--;
+    if (!seat.flying) this.grounded--;
+    seat.exited = seat.lifted = seat.landed = 0;
+    seat.canopy = 0;
+  }
+
   private board(p: Pup, jumper: Jumper) {
     const { x: lane, z: seat } = jumper.station;
     const remaining = Math.max(0, jumper.departure - this.time);
@@ -166,7 +179,11 @@ export class Airlift {
     // only as their own departure approaches.
     const arrival = unfold((this.time - 2.94) / (doorsOpen - 2.94));
     let row = firstRow + (readyLine - firstRow) * arrival;
-    if (p.id) {
+    if (p.human && jumper.id) {
+      const file = Math.floor((jumper.id - 1) / 4);
+      row += (seat - firstRow) * (1 - arrival) + file * 1.94 * arrival;
+    }
+    if (!p.human) {
       const stack = Math.floor((p.id - 1) / 4);
       const start = 3.04 + 0.175 * (p.id % 4) + 0.21 * stack;
       const queue = 4.14 + 3.53 * stack + 0.55 * Math.sin(p.id * 4.4);
@@ -183,7 +200,8 @@ export class Airlift {
     if (!jumper.aboard) {
       const f = Math.min(1, (this.time - jumper.exited) / jumper.windup);
       // One last stride. Trot through for the pack, load from rest for the player.
-      row = readyLine - (readyLine - 0.025) * (p.id ? f : f * f);
+      const start = p.human ? row : readyLine;
+      row = start - (start - 0.025) * (p.human ? f * f : f);
     }
     jumper.walk = Math.max(0, (jumper.row - row) / step);
     jumper.row = row;
@@ -199,14 +217,14 @@ export class Airlift {
     );
     p.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
   }
-  update(match: Match, input?: Command) {
+  update(match: Match, local?: Command, commands?: readonly Command[]) {
     this.time += step;
     for (const p of match.pups) {
       const s = this.seats[p.id];
+      if (match.done) return;
       if (!s.flying) continue;
-      // Seat zero never inherits the bots' opening schedule, even on a tick
-      // without input. Only accept an explicit pull after clearing the ramp.
-      const pilot = p.id === 0;
+      const pilot = p.human;
+      const input = p.id === 0 ? local : commands?.[p.id];
       const pull = s.canDeploy && input?.deploy;
       if (s.onDeck) {
         if (
@@ -223,7 +241,7 @@ export class Airlift {
         // The impulse is relative to the moving floor. World velocity still
         // includes the transport's forward speed until drag carries it away.
         s.vz = 6.85 + 0.65 * Math.sin(p.id * 2.31) - this.speed;
-        s.vx = p.id
+        s.vx = !pilot
           ? Math.sign(s.target.x) * (1.55 + 0.67 * Math.cos(p.id))
           : 0;
         s.vy = s.spring;

@@ -29,6 +29,7 @@ class Snapshot {
   clearance = 0;
   bite = 0;
   sore = 0;
+  brace = 0;
   turn = 0;
   dance = 0;
   limp = 0;
@@ -46,6 +47,7 @@ class Snapshot {
       (1 - MathUtils.smoothstep(this.limp, 0, 1));
     this.bite = p.bite / biteDuration;
     this.sore = p.sore;
+    this.brace = p.balance.lean;
     this.turn = p.spin;
     this.dance = p.dancing;
     this.parts = p.tumble?.pose();
@@ -111,6 +113,7 @@ class DogMotion {
     pose.clearance = lerp(a.clearance, b.clearance, t);
     pose.activeRecovery = !!(a.parts || b.parts);
     pose.speed = lerp(a.speed, b.speed, t);
+    pose.brace = lerp(a.brace, b.brace, t);
     pose.turn = lerp(a.turn, b.turn, t);
     // Start at the loaded pose. Interpolating up from zero would play
     // the whole recovery backwards on the first frame after impact.

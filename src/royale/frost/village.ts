@@ -2,7 +2,7 @@ import * as T from "three";
 import { Batch, point, TAU } from "../valley/geometry";
 import { roofLayout } from "../roof";
 import { houseWorld, shelters } from "../shelters";
-import { FairyLights, chimneySmoke, peaks } from "./night";
+import { FairyLights, chimneySmoke } from "./night";
 
 const V = T.Vector3;
 const snow = 0xf8fdff;
@@ -11,21 +11,20 @@ const spectrum = [0xff383a, 0xffcf48, 0x33fdb4, 0x56b6ff, 0xfb51ff];
 
 export function bank(radius: number, x: number, z: number) {
   const edge = Math.hypot(x, z) - radius;
-  const u = T.MathUtils.smoothstep(edge, 5, 21);
-  const angle = Math.atan2(x, -z);
-  const ridge =
-    T.MathUtils.smoothstep(edge, 26, 38) *
-    (4.15 +
-      1.43 * Math.sin(angle * 15) +
-      0.85 * Math.cos(angle * 34) +
-      0.48 * Math.sin(angle * 57)) *
-    (1 - 0.72 * T.MathUtils.smoothstep(Math.cos(angle), 0.63, 1));
+  if (edge <= 8) return 0;
+  const drift =
+    1.65 +
+    0.48 * Math.sin(0.13 * x + 0.21 * z) +
+    0.53 * Math.cos(0.23 * x - 0.14 * z);
+  const folds =
+    0.56 * Math.sin(0.027 * x + 0.019 * z + 1.27 * Math.sin(0.031 * z)) +
+    0.34 * Math.cos(0.038 * z - 0.023 * x) +
+    0.1 * Math.cos(0.064 * x + 0.077 * z);
+  const crest = 1 - folds ** 2;
+  const foothills = 3 + 11 * Math.cos(0.019 * x + 0.011 * z) ** 2 + 7 * crest;
   return (
-    u *
-      (1.9 +
-        0.67 * Math.sin(0.28 * x + 0.43 * z) +
-        0.61 * Math.cos(0.47 * x - 0.14 * z)) +
-    ridge
+    drift * T.MathUtils.smoothstep(edge, 8, 24) +
+    foothills * T.MathUtils.smoothstep(edge, 19, 136)
   );
 }
 
@@ -193,16 +192,16 @@ function fir(
   random: () => number,
   p: T.Vector3,
   h: number,
-  lights?: FairyLights,
+  lights: FairyLights,
 ) {
   b.at(p, 0, h);
   b.beam(new V(), new V(0, 0.89, 0), 0.017, wood);
-  const levels = lights ? 9 : 6;
+  const levels = 9;
   for (let j = 0; j < levels; j++) {
     const height = 0.14 + (0.77 * j) / levels;
     const w = 0.193 * (1 - (0.77 * j) / levels);
     const top = new V(0, Math.min(1, height + 0.28), 0);
-    const count = lights ? 28 : 16;
+    const count = 28;
     const rim = Array.from({ length: count }, (_, i) =>
       point(
         j * 1.71 + (TAU * i) / count,
@@ -213,12 +212,12 @@ function fir(
     for (let i = 0; i < count; i++) {
       const a = rim[i],
         d = rim[(i + 1) % count];
-      const frost = lights ? 0.24 : 0.74;
+      const frost = 0.24;
       const edgeA = top.clone().lerp(a, frost);
       const edgeB = top.clone().lerp(d, frost);
       b.face(i % 2 ? 0x0d5255 : 0x0e3c4c, a, d, edgeB, edgeA);
       b.face(i % 2 ? 0xd4e7fc : 0xe9f9ff, edgeA, edgeB, top);
-      if (lights && i % 2 === 0)
+      if (i % 2 === 0)
         lights.add(
           a.clone().multiplyScalar(h).add(p),
           spectrum[(i + j) % spectrum.length],
@@ -226,22 +225,20 @@ function fir(
         );
     }
   }
-  if (lights) {
-    const star = new V(0, 1.045, 0);
-    for (let i = 0; i < 5; i++) {
-      const tip = (TAU * i) / 5;
-      const v = (a: number, r: number) =>
-        new V(Math.sin(a) * r, Math.cos(a) * r, 0).add(star);
-      b.face(
-        0xffc521,
-        v(tip - 0.6, 0.028),
-        v(tip, 0.071),
-        v(tip + 0.6, 0.028),
-        star,
-      );
-    }
-    lights.add(star.clone().multiplyScalar(h).add(p), 0xffbd36, 6.75);
+  const star = new V(0, 1.045, 0);
+  for (let i = 0; i < 5; i++) {
+    const tip = (TAU * i) / 5;
+    const v = (a: number, r: number) =>
+      new V(Math.sin(a) * r, Math.cos(a) * r, 0).add(star);
+    b.face(
+      0xffc521,
+      v(tip - 0.6, 0.028),
+      v(tip, 0.071),
+      v(tip + 0.6, 0.028),
+      star,
+    );
   }
+  lights.add(star.clone().multiplyScalar(h).add(p), 0xffbd36, 6.75);
 }
 
 const ball = new T.SphereGeometry(1, 14, 8);
@@ -408,19 +405,6 @@ export function village(
     );
   }
 
-  for (let i = 0; i < 234; i++) {
-    const a = random() * TAU;
-    const near = huts.some((angle) => Math.cos(a - angle) > 0.989);
-    const p = point(a, radius + (near ? 16 : 9) + random() * 20);
-    p.y = bank(radius, p.x, p.z) - 0.2;
-    fir(
-      trees,
-      random,
-      p,
-      (4 + random() * 5) *
-        (1 - 0.52 * T.MathUtils.smoothstep(Math.cos(a), 0.92, 1)),
-    );
-  }
   for (const a of [-0.32, 0.81, 2.38, 3.54, 4.69]) {
     fir(trees, random, point(a, radius + 8.9), 8.35, lights);
   }
@@ -439,7 +423,6 @@ export function village(
   scene.add(built(cabins), built(sculptures), trees.mesh(), glass);
   lights.build(scene, time);
   iceFalls(scene, radius, random);
-  peaks(scene, radius, random);
   chimneySmoke(scene, vents, time);
 }
 

@@ -68,7 +68,7 @@ export class Stage {
       toneMapped: false,
     }),
   );
-  private center = new T.Vector3();
+  private readonly center = this.rig.center;
   private aim = new T.Vector3();
   private paws = new T.Vector3();
   private normal = new T.Vector3();
@@ -321,13 +321,8 @@ export class Stage {
     const look = this.orbit;
     const speedUp = player.sprinting;
     this.disco = match.event === 1;
-    const chasing = player.tumble ? 12 : 21;
-    this.center.lerp(pos, 1 - Math.exp(-chasing * dt));
-    this.center.y = T.MathUtils.clamp(
-      this.center.y,
-      pos.y - 0.28,
-      pos.y + 0.28,
-    );
+    this.rig.track(player, pos, dt);
+
     this.shake *= Math.exp(-14 * dt);
     const offset = (f: number) => this.shake * 0.46 * Math.sin(f * this.time);
     const close = victory || player.dancing > 0;

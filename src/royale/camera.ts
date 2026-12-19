@@ -7,7 +7,7 @@ import {
   shelters,
   type Shelter,
 } from "./shelters";
-import type { Match } from "./match";
+import type { Match, Pup } from "./match";
 import { firstTree } from "./groves";
 
 const identity = { x: 0, y: 0, z: 0, w: 1 };
@@ -185,12 +185,28 @@ export class BiteCamera {
 // Cast from the current dog on *every* frame, before damping the extension.
 // Smoothing the constrained position itself would interpolate through walls.
 export class FollowCamera {
+  readonly center = new Vector3();
   private body = new Vector3();
   private dir = new Vector3();
   private length = Infinity;
+  private target?: Pup;
 
   reset() {
     this.length = Infinity;
+    this.target = undefined;
+  }
+
+  track(player: Pup, pos: Vector3, dt: number) {
+    if (this.target !== player) {
+      this.target = player;
+      this.length = Infinity;
+      this.center.copy(pos);
+      return;
+    }
+
+    const chasing = player.tumble ? 12 : 21;
+    this.center.lerp(pos, 1 - Math.exp(-chasing * dt));
+    this.center.y = MathUtils.clamp(this.center.y, pos.y - 0.28, pos.y + 0.28);
   }
 
   private clearance(

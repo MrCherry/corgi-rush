@@ -1,5 +1,7 @@
 import { beforeAll, expect, it } from "vitest";
 import R from "@dimforge/rapier3d-compat";
+import { Vector3 } from "three";
+import { FollowCamera } from "../src/royale/camera";
 import { Match, still, type Command } from "../src/royale/match";
 import { createSession } from "../src/royale/online/sync";
 import { Motion } from "../src/royale/motion";
@@ -320,3 +322,82 @@ it("recovers a lost dance tap, notice and final frame without replaying duplicat
     guest.dispose();
   }
 });
+
+function recoverFromBite(room: ReturnType<typeof startRoom>, winner: number) {
+  const host = room.matches[0];
+  const survivor = host.pups[winner];
+  const attacker = host.pups[2];
+  for (const [p, z] of [
+    [survivor, 90],
+    [attacker, 88.75],
+  ] as const) {
+    const y = elevationAt(host.region, 65, z) + 0.52;
+    p.body.setTranslation({ x: 65, y, z }, true);
+    p.facing = 0;
+  }
+
+  room.tick([still, still, { ...still, bite: true }]);
+  for (let i = 0; i < 20; i++) room.tick();
+  expect(room.matches[winner].player.tumble).toBeDefined();
+  for (let i = 0; i < 90; i++) room.tick();
+  expect(room.matches[winner].player.tumble).toBeUndefined();
+}
+
+function expectCameraAboveHill(match: Match, rig: FollowCamera) {
+  const pos = new Vector3().copy(match.viewpoint.pos);
+  rig.track(match.viewpoint, pos, step);
+  const aim = rig.center.clone();
+  aim.y += 0.46;
+  const eye = aim.clone().add(new Vector3(0, 1, 4));
+  rig.resolve(match.world, match.region, [], pos, aim, eye, step);
+
+  expect(aim.distanceTo(pos)).toBeLessThan(1);
+  const ground = elevationAt(match.region, eye.x, eye.z);
+  expect(ground).toBeGreaterThan(3);
+  expect(eye.y).toBeGreaterThan(ground + 0.1);
+}
+
+function expectFinishAboveHill(match: Match, won: boolean) {
+  expect(match.done).toBe(true);
+  expect(match.player.alive).toBe(won);
+
+  const rig = new FollowCamera();
+  for (let i = 0; i < 84; i++) {
+    match.settle();
+    expectCameraAboveHill(match, rig);
+  }
+}
+
+it.each([0, 1])(
+  "keeps spectators and winner %i above the hill after a bite and the final elimination",
+  (winner) => {
+    const room = startRoom(3, false, false);
+    try {
+      recoverFromBite(room, winner);
+
+      const host = room.matches[0];
+      const loser = 1 - winner;
+      const spectator = room.matches[loser];
+      const rig = new FollowCamera();
+      rig.track(
+        spectator.player,
+        new Vector3().copy(spectator.player.pos),
+        step,
+      );
+
+      host.time = 1000;
+      host.pups[loser].hp = 1;
+      for (let i = 0; i < 6; i++) room.tick();
+      expect(spectator.player.alive).toBe(false);
+      expect(spectator.done).toBe(false);
+      expectCameraAboveHill(spectator, rig);
+
+      host.pups[2].hp = 1;
+      room.tick();
+      for (const [id, m] of room.matches.entries())
+        expectFinishAboveHill(m, id === winner);
+    } finally {
+      room.close();
+    }
+  },
+);

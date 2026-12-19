@@ -298,7 +298,7 @@ export class Match {
 
   clearTumble(p: Pup) {
     if (!p.tumble) return;
-    for (const link of p.tumble.links) this.world.removeRigidBody(link);
+    p.tumble.dispose();
     p.tumble = undefined;
   }
 

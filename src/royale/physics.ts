@@ -630,18 +630,23 @@ export class Tumble {
         7 + rise * 25,
       );
     }
+
     if (this.remaining > 1e-8) return false;
     const p = this.links[0].translation();
     const v = this.links[0].linvel();
-    this.links.forEach((link) => this.world.removeRigidBody(link));
+    this.dispose();
     this.body.setEnabled(true);
-    this.groups.forEach((group, i) =>
-      this.body.collider(i).setCollisionGroups(group),
-    );
     this.body.setTranslation(p, true);
     this.body.setLinvel(v, true);
     this.body.setRotation(this.heading, true);
     return true;
+  }
+
+  dispose() {
+    for (const link of this.links) this.world.removeRigidBody(link);
+    this.groups.forEach((group, i) =>
+      this.body.collider(i).setCollisionGroups(group),
+    );
   }
 }
 export function bumper(

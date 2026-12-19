@@ -1,4 +1,12 @@
-import type { Callbacks, Link, Profile, Round, Room } from "./protocol";
+import { Route } from "./route";
+import type {
+  Latency,
+  Callbacks,
+  Link,
+  Profile,
+  Round,
+  Room,
+} from "./protocol";
 
 const maskedSnapshot = 254,
   finalSnapshot = 255,
@@ -22,7 +30,15 @@ function getId() {
 }
 type EventMessage =
   | { type: "rooms"; rooms: Room[] }
-  | { type: "room"; room: Room | null; slot: number }
+  | {
+      type: "room";
+      room: Room | null;
+      slot: number;
+      keys?: number[];
+      stunUrl?: string;
+    }
+  | { type: "probe"; seq: number; rows: Latency[] }
+  | { type: "echo"; from: number; seq: number }
   | ({
       type: "start";
       stunUrl?: string;
@@ -37,6 +53,7 @@ function createPeer(
   stunUrl: string | undefined,
   signal: (sdp: string) => void,
   receive: (data: ArrayBuffer) => void,
+  echo: (seq: number) => void,
 ) {
   const iceServers = stunUrl ? [{ urls: stunUrl }] : [];
   const pc = new RTCPeerConnection({ iceServers });
@@ -49,6 +66,11 @@ function createPeer(
 
   channel.binaryType = "arraybuffer";
   channel.onmessage = ({ data }) => {
+    if (typeof data === "string" && /^\d{1,10}$/.test(data)) {
+      if (offer) echo(Number(data));
+      else if (canSend()) channel.send(data);
+      return;
+    }
     if (
       data instanceof ArrayBuffer &&
       data.byteLength &&
@@ -89,10 +111,11 @@ function createPeer(
     accept(sdp: string) {
       negotiate(sdp).catch(close);
     },
-    send(data: ArrayBuffer) {
+    send(data: ArrayBuffer | string) {
       if (!canSend()) return false;
       try {
-        channel.send(data);
+        if (typeof data === "string") channel.send(data);
+        else channel.send(data);
         return true;
       } catch {
         close();
@@ -102,13 +125,29 @@ function createPeer(
   };
 }
 
+interface Path {
+  key: number;
+  slot: number;
+  peer?: ReturnType<typeof createPeer>;
+  route: Route;
+}
+
+function useDirect(path: Path) {
+  return path.route.direct && path.peer?.canSend();
+}
+
 export function connect(profile: Profile, callbacks: Callbacks): Link {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(scheme + "://" + location.host + "/lobby");
   socket.binaryType = "arraybuffer";
   let useRelayMask = false;
   const pending: string[] = [];
-  const peers = new Map<number, ReturnType<typeof createPeer> | null>();
+  const peers = new Map<number, Path>();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let slot = -1;
+  let seq = 0;
+  let sentAt = 0;
+  let playing = false;
 
   function control(message: object) {
     const json = JSON.stringify(message);
@@ -118,49 +157,118 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   }
 
   function clear() {
-    for (const peer of peers.values()) peer?.close();
+    clearInterval(timer);
+    timer = undefined;
+    playing = false;
+    for (const path of peers.values()) path.peer?.close();
     peers.clear();
   }
 
-  function start(round: Round, stunUrl?: string) {
-    clear();
-    round.room.players.forEach((_, to) => {
-      if ((round.slot === 0) === (to === 0)) return;
-      if (typeof RTCPeerConnection === "undefined") {
-        peers.set(to, null);
-        return;
-      }
-      try {
-        const peer = createPeer(
-          round.slot === 0,
-          stunUrl,
-          (sdp) => control({ type: "signal", to, sdp }),
-          (data) => callbacks.packet(to, data),
-        );
-        peers.set(to, peer);
-      } catch {
-        peers.set(to, null);
-      }
+  function measure() {
+    const rows: Latency[] = [null];
+    for (const path of peers.values()) {
+      rows[path.slot] = path.route.choose(seq, !!path.peer?.isOpen());
+    }
+    const stats = rows.map(
+      (row, index) => row && { ...row, key: peers.get(index)?.key },
+    );
+    seq++;
+    sentAt = performance.now();
+    control({ type: "probe", seq, stats });
+    for (const path of peers.values()) path.peer?.send(String(seq));
+    if (!playing) callbacks.latency?.(rows);
+  }
+
+  function sendSignal(path: Path, early: boolean, sdp: string) {
+    queueMicrotask(() => {
+      if (peers.get(path.slot) !== path) return;
+      control({
+        type: "signal",
+        to: path.slot,
+        key: early ? path.key : undefined,
+        sdp,
+      });
     });
-    callbacks.start(round);
+  }
+
+  function openPath(to: number, key: number, stunUrl?: string, early = false) {
+    const path: Path = { slot: to, key, route: new Route() };
+    if (typeof RTCPeerConnection === "undefined") return path;
+    try {
+      path.peer = createPeer(
+        slot === 0,
+        stunUrl,
+        (sdp) => sendSignal(path, early, sdp),
+        (data) => {
+          if (playing && peers.get(path.slot) === path)
+            callbacks.packet(path.slot, data);
+        },
+        (id) => {
+          if (id === seq) path.route.rtc.record(id, performance.now() - sentAt);
+        },
+      );
+    } catch {
+      path.route.direct = false;
+    }
+    return path;
+  }
+
+  function prepare(keys: number[], stunUrl?: string, early = true) {
+    const previous = new Map(
+      Array.from(peers.values(), (path) => [path.key, path]),
+    );
+    peers.clear();
+    keys.forEach((key, to) => {
+      if ((slot === 0) === (to === 0)) return;
+      const path = previous.get(key) ?? openPath(to, key, stunUrl, early);
+      path.slot = to;
+      peers.set(to, path);
+      previous.delete(key);
+    });
+    for (const path of previous.values()) path.peer?.close();
+    if (early && slot === 0 && !timer) timer = setInterval(measure, 1000);
   }
 
   function onControl(msg: EventMessage) {
     switch (msg.type) {
       case "rooms":
         return callbacks.rooms(msg.rooms);
+      case "echo":
+        if (slot === 0 && msg.seq === seq)
+          peers.get(msg.from)?.route.ws.record(seq, performance.now() - sentAt);
+        return;
+      case "probe": {
+        const host = peers.get(0);
+        if (!host) return;
+        control({ type: "probe", seq: msg.seq });
+        const row = msg.rows[slot];
+        if (row) host.route.direct = row.direct;
+        if (!playing) callbacks.latency?.(msg.rows);
+        return;
+      }
       case "room":
+        slot = msg.slot;
+        if (!msg.room) clear();
+        else if (msg.keys) prepare(msg.keys, msg.stunUrl);
         return callbacks.room(msg.room, msg.slot);
       case "start": {
-        const { room, slot, seed, version } = msg;
+        const { room, seed, version } = msg;
+        slot = msg.slot;
         useRelayMask = slot === 0 && msg.relayMask === true;
         const round = { room, slot, seed, version };
-        return start(round, msg.stunUrl);
+        if (!peers.size)
+          prepare(
+            room.players.map((_, i) => i),
+            msg.stunUrl,
+            false,
+          );
+        playing = true;
+        return callbacks.start(round);
       }
       case "signal":
-        return peers.get(msg.from)?.accept(msg.sdp);
+        return peers.get(msg.from)?.peer?.accept(msg.sdp);
       case "departed":
-        peers.get(msg.slot)?.close();
+        peers.get(msg.slot)?.peer?.close();
         peers.delete(msg.slot);
         return callbacks.departed(msg.slot);
       case "error":
@@ -179,9 +287,9 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   }
 
   function send(to: number, data: ArrayBuffer) {
-    if (!peers.has(to) || !data.byteLength || data.byteLength > maxPacket)
-      return;
-    if (peers.get(to)?.send(data)) return;
+    const path = peers.get(to);
+    if (!path || !data.byteLength || data.byteLength > maxPacket) return;
+    if (useDirect(path) && path.peer?.send(data)) return;
     if (socket.bufferedAmount <= maxQueue) relay(to, data);
   }
 
@@ -192,7 +300,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   socket.onmessage = ({ data }) => {
     if (typeof data === "string") return onControl(JSON.parse(data));
     const from = new Uint8Array(data)[0];
-    if (peers.has(from)) callbacks.packet(from, data.slice(1));
+    if (playing && peers.has(from)) callbacks.packet(from, data.slice(1));
   };
   socket.onerror = () => socket.close();
   socket.onclose = () => {
@@ -216,13 +324,13 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
     send,
     routes() {
       let direct = 0;
-      for (const peer of peers.values()) if (peer?.isOpen()) direct++;
+      for (const peer of peers.values()) if (useDirect(peer)) direct++;
       return { direct, relay: peers.size - direct };
     },
     getDirectMask() {
       if (!useRelayMask) return 0;
       let mask = 0;
-      for (const [to, peer] of peers) if (peer?.canSend()) mask |= 1 << to;
+      for (const [to, peer] of peers) if (useDirect(peer)) mask |= 1 << to;
       return mask;
     },
     broadcast(data, reliable = false, recipients) {
@@ -232,9 +340,9 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
 
       const congested = socket.bufferedAmount > maxQueue;
       let mask = 0;
-      for (const [to, peer] of peers) {
+      for (const [to, path] of peers) {
         if (recipients !== undefined && !(recipients & (1 << to))) continue;
-        if (!reliable && peer?.send(data)) continue;
+        if (!reliable && useDirect(path) && path.peer?.send(data)) continue;
         if (congested) continue;
         if (useRelayMask) mask |= 1 << to;
         else relay(to, data);

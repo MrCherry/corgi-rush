@@ -2,7 +2,14 @@ import countdowns from "../../../server/countdowns.json";
 import { coats } from "../coats";
 import { scarves } from "../appearance";
 import { regions } from "../regions";
-import type { Callbacks, Link, Profile, Room, Round } from "./protocol";
+import type {
+  Callbacks,
+  Latency,
+  Link,
+  Profile,
+  Room,
+  Round,
+} from "./protocol";
 import "./lobby.css";
 
 const nameKey = "corgi-rush-name";
@@ -167,18 +174,22 @@ function buildInvite(id: string) {
   return invite;
 }
 
-function renderPlayers(room: Room, slot: number) {
+function renderPlayers(room: Room, slot: number, labels: HTMLElement[]) {
   const team = make("div", "pack-team");
   room.players.forEach((player, index) => {
     const row = make("div", "pack-row");
     const role = [index === 0 ? "Host" : "", slot === index ? "You" : ""]
       .filter(Boolean)
       .join(" · ");
-    row.append(
-      buildPortrait(player),
-      make("b", "pack-info", player.name),
-      make("small", "", role),
+    const info = make("div", "pack-info");
+    const label = make(
+      "div",
+      "pack-muted",
+      index ? "Measuring…" : "Local · 0 ms",
     );
+    labels.push(label);
+    info.append(make("b", "", player.name), label);
+    row.append(buildPortrait(player), info, make("small", "", role));
     team.append(row);
   });
   return team;
@@ -189,6 +200,7 @@ function buildWaitingRoom(leave: () => void) {
   panel.hidden = true;
   const clock = make("strong");
   const exit = makeButton("Leave room", leave);
+  const labels: HTMLElement[] = [];
   let current: Room | null = null;
   let invite: HTMLElement;
   function tick() {
@@ -203,6 +215,7 @@ function buildWaitingRoom(leave: () => void) {
   function show(room: Room | null, slot: number) {
     panel.hidden = !room;
     if (room && current?.id !== room.id) invite = buildInvite(room.id);
+    labels.length = 0;
     current = room;
     if (!room) return;
 
@@ -212,18 +225,27 @@ function buildWaitingRoom(leave: () => void) {
       make("strong", "", regions[room.region].name),
     );
     const mode = room.bots ? "Bot fill on" : "Players only";
-    const slots = `${room.players.length}/${capacity} players · ${mode}`;
+    const slots = `${room.players.length}/${capacity} players · ${mode} · Ping to host`;
     panel.replaceChildren(
       banner,
       clock,
       invite,
       make("span", "pack-muted", slots),
-      renderPlayers(room, slot),
+      renderPlayers(room, slot, labels),
       exit,
     );
     tick();
   }
-  return { panel, tick, show, exit };
+  function latency(rows: Latency[]) {
+    labels.forEach((node, index) => {
+      if (!index) return;
+      const row = rows[index];
+      node.textContent = row
+        ? (row.direct ? "WebRTC" : "WebSocket") + " · " + row.ms + " ms"
+        : "Measuring…";
+    });
+  }
+  return { panel, tick, show, exit, latency };
 }
 
 function buildLobby(profile: Profile, back: () => void, retry: () => void) {
@@ -515,6 +537,9 @@ export function openLobby(
       {
         rooms(available) {
           if (link === connection) showRooms(available);
+        },
+        latency(rows) {
+          if (link === connection) waiting.latency(rows);
         },
         room(room, slot) {
           if (link === connection) showRoom(room, slot);

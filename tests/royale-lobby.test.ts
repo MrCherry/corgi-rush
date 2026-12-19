@@ -372,3 +372,14 @@ it("prepares only the joined arena during the countdown, once across roster chan
   callbacks.room({ ...room, startsAt, players: [profile, profile] }, 0);
   expect(prepare).toHaveBeenCalledExactlyOnceWith(room.region);
 });
+
+it("updates each guest route and ping while waiting", () => {
+  const { callbacks, find } = openPage();
+  callbacks.room({ ...room, players: [profile, profile] }, 1);
+  callbacks.latency!([null, { direct: true, ms: 17 }]);
+  expect(find("Local · 0 ms")).toBeDefined();
+  expect(find("WebRTC · 17 ms")).toBeDefined();
+  callbacks.latency!([null, { direct: false, ms: 32 }]);
+  expect(find("WebSocket · 32 ms")).toBeDefined();
+  expect(find("WebRTC · 17 ms")).toBeUndefined();
+});

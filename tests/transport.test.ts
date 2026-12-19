@@ -19,9 +19,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function listen(stunUrl?: string) {
+async function listen(stunUrl?: string, countdown = 600) {
   vi.stubEnv("STUN_URL", stunUrl);
-  const server = createLobby(600);
+  const server = createLobby(countdown);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanup.push(() => server.close());
   const host = "127.0.0.1:" + server.address().port;
@@ -32,6 +32,7 @@ async function listen(stunUrl?: string) {
 
 function openPlayer() {
   const events = {
+    latency: vi.fn(),
     packet: vi.fn(),
     departed: vi.fn(),
     error: vi.fn(),
@@ -190,7 +191,7 @@ function capturePeers() {
   return channels;
 }
 
-test.each([undefined, "stun:relay.example.org:3478"])(
+test.each([undefined, "", "stun:relay.example.org:3478"])(
   "negotiates with server STUN setting %s and relays failed channels and the final snapshot",
   async (stunUrl) => {
     await listen(stunUrl);
@@ -208,9 +209,13 @@ test.each([undefined, "stun:relay.example.org:3478"])(
       { timeout: 2500 },
     );
 
+    expect(guest.state.round).toBeUndefined();
+    await vi.waitFor(() => expect(guest.state.round).toBeDefined());
     for (const peer of channels) {
       expect(peer.config.iceServers).toEqual(
-        stunUrl ? [{ urls: stunUrl }] : [],
+        stunUrl === ""
+          ? []
+          : [{ urls: stunUrl ?? "stun:stun.cloudflare.com:3478" }],
       );
     }
 
@@ -526,4 +531,26 @@ test("shares the delta between direct and relayed guests while recovering one di
   expect(first.state.packet).not.toHaveBeenCalled();
   expect(second.state.packet).not.toHaveBeenCalled();
   expect(third.state.packet).toHaveBeenCalledExactlyOnceWith(0, delta);
+});
+
+test("shows host round trips to both players before the countdown ends", async () => {
+  await listen(undefined, 10000);
+  const host = openPlayer(),
+    guest = openPlayer();
+  host.link.create(0, false);
+  await vi.waitFor(() => expect(host.state.room).toBeTruthy());
+  guest.link.join(host.state.room!.id);
+  await vi.waitFor(
+    () =>
+      expect(guest.state.latency).toHaveBeenCalledWith([
+        null,
+        { direct: false, ms: expect.any(Number) },
+      ]),
+    { timeout: 3500 },
+  );
+  expect(host.state.latency).toHaveBeenCalledWith(
+    guest.state.latency.mock.calls.at(-1)![0],
+  );
+  expect(guest.state.round).toBeUndefined();
+  expect(host.state.packet).not.toHaveBeenCalled();
 });

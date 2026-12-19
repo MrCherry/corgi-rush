@@ -43,9 +43,10 @@ function send(client, message) {
 function reject(client, message = "Invalid request.") {
   send(client, { type: "error", message });
 }
-function findPeer(client, to) {
+function findPeer(client, to, waiting = false) {
   const game = client.game;
-  if (!game?.started || !inRange(to, 0, capacity - 1)) return;
+  if (!game || (!waiting && !game.started)) return;
+  if (!inRange(to, 0, capacity - 1)) return;
   if ((client.slot === 0) === (to === 0)) return;
   return game.members[to];
 }
@@ -86,12 +87,35 @@ function relay(client, data) {
   data[0] = client.slot;
   send(peer, data);
 }
-function signal(client, { to, sdp }) {
-  const peer = findPeer(client, to);
-  if (!peer || typeof sdp !== "string" || client.signalled.has(to)) return;
+function signal(client, { to, sdp, key }) {
+  if (key !== undefined && client.slot === 0 && client.game)
+    to = client.game.members.findIndex((member) => member?.key === key);
+  const peer = findPeer(client, to, key !== undefined);
+  if (!peer || (key !== undefined && key !== peer.key)) return;
+  if (typeof sdp !== "string" || client.signalled.has(peer.key)) return;
   if (!sdp || Buffer.byteLength(sdp) > 12000) return;
-  client.signalled.add(to);
+  client.signalled.add(peer.key);
   send(peer, { type: "signal", from: client.slot, sdp });
+}
+
+function probe(client, { seq, stats }) {
+  const game = client.game;
+  if (!game || !inRange(seq, 1, 0x7fffffff)) return;
+  if (client.slot) {
+    send(game.members[0], { type: "echo", from: client.slot, seq });
+    return;
+  }
+  if (!Array.isArray(stats) || stats.length > capacity) return;
+  if (Date.now() < game.nextProbe) return;
+  game.nextProbe = Date.now() + 500;
+  const rows = game.members.map((member, slot) => {
+    const row = stats[slot];
+    if (!member || !slot || row?.key !== member.key) return null;
+    if (!inRange(row.ms, 0, 60000)) return null;
+    return { direct: row.direct === true, ms: row.ms };
+  });
+  for (const guest of game.members.slice(1))
+    if (guest) send(guest, { type: "probe", seq, rows });
 }
 
 function createRooms(clients, countdown, stunUrl) {
@@ -141,9 +165,10 @@ function createRooms(clients, countdown, stunUrl) {
       room.startsAt = Date.now() + game.delay;
       game.timer = setTimeout(() => start(game), game.delay);
     }
+    const keys = members.map((member) => member.key);
     members.forEach((member, slot) => {
       member.slot = slot;
-      send(member, { type: "room", room, slot });
+      send(member, { type: "room", room, slot, stunUrl, keys });
     });
     publish();
   }
@@ -154,6 +179,7 @@ function createRooms(clients, countdown, stunUrl) {
     if (game.members.length && client.version !== game.members[0].version)
       return reject(client, reloadMessage);
 
+    client.key = ++game.lastKey;
     game.members.push(client);
     client.game = game;
     client.signalled.clear();
@@ -165,6 +191,13 @@ function createRooms(clients, countdown, stunUrl) {
       return reject(client);
     if (!inRange(region, -1, 5) || typeof bots !== "boolean")
       return reject(client);
+    const delay = seconds === undefined ? countdown : seconds * 1000;
+    const game = createRoom(region, bots, delay);
+    waiting.set(game.room.id, game);
+    enter(client, game);
+  }
+
+  function createRoom(region, bots, delay) {
     const id = randomBytes(9).toString("base64url");
     const room = {
       id,
@@ -173,10 +206,14 @@ function createRooms(clients, countdown, stunUrl) {
       players: [],
       startsAt: 0,
     };
-    const delay = seconds === undefined ? countdown : seconds * 1000;
-    const game = { room, delay, members: [], started: false };
-    waiting.set(id, game);
-    enter(client, game);
+    return {
+      room,
+      delay,
+      members: [],
+      started: false,
+      lastKey: 0,
+      nextProbe: 0,
+    };
   }
 
   function reset(client) {
@@ -208,6 +245,7 @@ function createRooms(clients, countdown, stunUrl) {
         if (peer) send(peer, { type: "departed", slot });
     } else {
       game.members.splice(slot, 1);
+      game.members[0].signalled.delete(client.key);
       update(game);
     }
     reset(client);
@@ -237,6 +275,7 @@ function createRooms(clients, countdown, stunUrl) {
   function handle(client, msg) {
     if (!client.profile) return register(client, msg);
     if (msg?.type === "leave") return leave(client);
+    if (msg?.type === "probe") return probe(client, msg);
     if (msg?.type === "signal") return signal(client, msg);
     if (client.game) return reject(client, "Leave your room first.");
     switch (msg?.type) {
@@ -286,7 +325,7 @@ function receive(client, rooms, data, binary) {
 }
 
 function readStunUrl() {
-  const url = process.env.STUN_URL?.trim();
+  const url = process.env.STUN_URL?.trim() ?? "stun:stun.cloudflare.com:3478";
   if (!url) return;
   const endpoint =
     /^stun:(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[([a-f0-9:]+)\])(?::([1-9]\d{0,4}))?$/i.exec(

@@ -29,7 +29,9 @@ export interface Link {
   getDirectMask?(): number;
   broadcast(data: ArrayBuffer, reliable?: boolean, recipients?: number): void;
 }
+export type Latency = { direct: boolean; ms: number } | null;
 export interface Callbacks {
+  latency?(rows: Latency[]): void;
   rooms(rooms: Room[]): void;
   room(room: Room | null, slot: number): void;
   start(round: Round): void;

@@ -77,16 +77,20 @@ function createPeer(
     if (sdp === undefined || !offer) await pc.setLocalDescription();
   }
 
+  function canSend() {
+    return channel.readyState === "open" && channel.bufferedAmount <= maxQueue;
+  }
+
   if (offer) negotiate().catch(close);
   return {
     close,
+    canSend,
     isOpen: () => channel.readyState === "open",
     accept(sdp: string) {
       negotiate(sdp).catch(close);
     },
     send(data: ArrayBuffer) {
-      if (channel.readyState !== "open" || channel.bufferedAmount > maxQueue)
-        return false;
+      if (!canSend()) return false;
       try {
         channel.send(data);
         return true;
@@ -215,7 +219,13 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       for (const peer of peers.values()) if (peer?.isOpen()) direct++;
       return { direct, relay: peers.size - direct };
     },
-    broadcast(data, reliable = false) {
+    getDirectMask() {
+      if (!useRelayMask) return 0;
+      let mask = 0;
+      for (const [to, peer] of peers) if (peer?.canSend()) mask |= 1 << to;
+      return mask;
+    },
+    broadcast(data, reliable = false, recipients) {
       if (!peers.size || !data.byteLength || data.byteLength > maxPacket)
         return;
       if (reliable && !peers.has(0)) return relay(finalSnapshot, data);
@@ -223,6 +233,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       const congested = socket.bufferedAmount > maxQueue;
       let mask = 0;
       for (const [to, peer] of peers) {
+        if (recipients !== undefined && !(recipients & (1 << to))) continue;
         if (!reliable && peer?.send(data)) continue;
         if (congested) continue;
         if (useRelayMask) mask |= 1 << to;

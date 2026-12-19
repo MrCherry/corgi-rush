@@ -516,3 +516,35 @@ test.each(["dev", "preview"])(
     }
   },
 );
+
+test("shares the delta between direct and relayed guests while recovering one direct guest", async () => {
+  await listen();
+  const sockets = captureSockets();
+  const peers = capturePeers();
+  const [host, first, second, third, fourth] = await startRoom(4);
+  await vi.waitFor(() => expect(host.link.routes().direct).toBe(4));
+  const [direct, slow, ...others] = peers.filter(
+    (p) => p.localDescription?.sdp === "offer",
+  );
+  for (const peer of others) peer.close();
+  expect(host.link.getDirectMask!()).toBe(6);
+  slow.channel.bufferedAmount = 32768;
+  expect(host.link.getDirectMask!()).toBe(2);
+  slow.channel.bufferedAmount = 0;
+
+  const upload = vi.spyOn(sockets[0], "send");
+  const delta = new Uint8Array([5]).buffer;
+  const full = new Uint8Array([8]).buffer;
+  host.link.broadcast(delta, false, 26);
+  host.link.broadcast(full, false, 4);
+  await vi.waitFor(() =>
+    expect(fourth.state.packet).toHaveBeenCalledWith(0, delta),
+  );
+
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(direct.channel.send).toHaveBeenCalledExactlyOnceWith(delta);
+  expect(slow.channel.send).toHaveBeenCalledExactlyOnceWith(full);
+  expect(first.state.packet).not.toHaveBeenCalled();
+  expect(second.state.packet).not.toHaveBeenCalled();
+  expect(third.state.packet).toHaveBeenCalledExactlyOnceWith(0, delta);
+});

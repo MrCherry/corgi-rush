@@ -14,6 +14,7 @@ import {
   receiptBytes,
   GuestHistory,
   HostHistory,
+  type Broadcast,
 } from "./delta";
 import type R from "@dimforge/rapier3d-compat";
 
@@ -90,8 +91,9 @@ function createHost(
   match: Match,
   humans: number,
   bots: boolean,
-  broadcast: (data: ArrayBuffer) => void,
+  broadcast: Broadcast,
   compact: boolean,
+  getDirectMask?: () => number,
 ) {
   const history = compact ? new HostHistory(humans) : undefined;
   const writer = new SnapshotWriter(compact);
@@ -168,9 +170,13 @@ function createHost(
 
   function publish() {
     const full = writer.encode(match, tick, events, previousTick, previous);
-    const frame = history && !match.done ? history.encode(tick, full) : full;
-    const copies = match.done ? 3 : 1;
-    for (let i = 0; i < copies; i++) broadcast(frame);
+    if (history && !match.done)
+      history.publish(tick, full, broadcast, getDirectMask);
+    else {
+      const copies = match.done ? 3 : 1;
+      for (let i = 0; i < copies; i++) broadcast(full);
+    }
+
     previous = events;
     previousTick = tick;
     events = [];
@@ -354,11 +360,12 @@ export function createSession(
   humans: number,
   bots: boolean,
   send: (to: number, data: ArrayBuffer) => void,
-  broadcast: (data: ArrayBuffer) => void,
+  broadcast: Broadcast,
   compact = true,
+  getDirectMask?: () => number,
 ) {
   match.configureSeats(slot, humans, bots);
   return slot === 0
-    ? createHost(match, humans, bots, broadcast, compact)
+    ? createHost(match, humans, bots, broadcast, compact, getDirectMask)
     : createGuest(match, slot, send, compact);
 }

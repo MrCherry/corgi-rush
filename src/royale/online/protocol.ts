@@ -26,7 +26,8 @@ export interface Link {
   leave(): void;
   close(): void;
   send(to: number, data: ArrayBuffer): void;
-  broadcast(data: ArrayBuffer, reliable?: boolean): void;
+  getDirectMask?(): number;
+  broadcast(data: ArrayBuffer, reliable?: boolean, recipients?: number): void;
 }
 export interface Callbacks {
   rooms(rooms: Room[]): void;

@@ -3,6 +3,13 @@ export const receiptBytes = 6;
 const historySize = 16;
 const deltaFlag = 0x80000000;
 const headerSize = 7;
+export type Broadcast = (frame: ArrayBuffer, recipients?: number) => void;
+
+function countGuests(mask: number) {
+  let count = 0;
+  for (; mask; mask &= mask - 1) count++;
+  return count;
+}
 
 export function readTick(data: ArrayBuffer) {
   return new DataView(data).getUint32(0) & ~deltaFlag;
@@ -88,15 +95,49 @@ export class HostHistory {
     }
   }
 
-  encode(tick: number, data: ArrayBuffer) {
+  publish(
+    tick: number,
+    data: ArrayBuffer,
+    broadcast: Broadcast,
+    getDirectMask?: () => number,
+  ) {
     this.frames.set(tick, { data, confirmed: 0 });
     this.frames.delete(tick - historySize * cadence);
+
     for (let age = 1; age < historySize; age++) {
       const frame = this.frames.get(tick - age * cadence);
       if (frame && (frame.confirmed & this.guests) === this.guests)
-        return packFrame(data, frame.data, age);
+        return broadcast(packFrame(data, frame.data, age));
     }
-    return data;
+
+    const direct = getDirectMask?.();
+    if (!direct || this.frames.size < historySize) return broadcast(data);
+    const base = this.findSharedBase(tick, direct);
+    if (!base) return broadcast(data);
+
+    const delta = packFrame(data, base.data, base.age);
+    if (delta === data) return broadcast(data);
+    broadcast(delta, this.guests & ~base.missing);
+    // Every snapshot repeats the previous notices, so alternate full frames retain all events.
+    if (tick % (2 * cadence) === 0) broadcast(data, base.missing);
+  }
+
+  private findSharedBase(tick: number, direct: number) {
+    let best: { data: ArrayBuffer; age: number; missing: number } | undefined;
+    let limit = countGuests(this.guests) / 2;
+    for (let age = 1; age < historySize; age++) {
+      const frame = this.frames.get(tick - age * cadence);
+      if (!frame) continue;
+
+      const missing = this.guests & ~frame.confirmed;
+      if (missing & ~direct) continue;
+      const count = countGuests(missing);
+      if (count >= limit) continue;
+
+      best = { data: frame.data, age, missing };
+      limit = count;
+    }
+    return best;
   }
 }
 

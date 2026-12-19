@@ -691,97 +691,118 @@ kbd {
   padding: 2px 6px;
   white-space: nowrap;
 }
-#arena-choice {
-  position: absolute;
-  top: var(--edge);
-  left: var(--edge);
-  display: flex;
-  align-items: center;
-  gap: 0.45em;
-  padding: 0 1em 0 0.76em;
-  height: 2.9em;
-  background: #09234ad9;
-  border-radius: 0.85em;
-  border: 2px solid #fffa;
-  box-shadow:
-    0 3px 0 #07152f,
-    0 5px 10px #0f172945;
-  font: 900 clamp(14px, 1.98vmin, 26px) / 1 Barlow;
-  text-transform: uppercase;
+dialog:has(#locations) {
+  width: min(94vw, 66em);
+  max-height: 96dvh;
+  font-size: clamp(14px, 2vmin, 23px);
+  padding: clamp(16px, 3vmin, 36px);
+  background: radial-gradient(ellipse at top, #184772, #091d39 55%, #040e20);
+  border-color: #4882ac;
+  text-align: center;
 }
-#arena-choice svg:first-child {
-  color: var(--gold);
-  width: 1.28em;
-  height: 1.28em;
+dialog:has(#locations)::backdrop {
+  background: #020b1ce0;
 }
-#arena-choice svg:last-child {
-  width: 0.9em;
-  margin-left: 0.15em;
+dialog:has(#locations) h2 {
+  font-size: clamp(20px, 5vmin, 58px);
+  color: white;
+  margin-bottom: 0.4em;
 }
 #locations {
   display: grid;
-  gap: 0.7em;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1em;
 }
-#locations button {
-  border: 3px solid #ffffff94;
-  display: grid;
-  gap: 0.26em;
+#locations .gold {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: min(90%, 15em);
+  margin-bottom: 0.25em;
+}
+.arena {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.2em;
+  min-height: clamp(9em, 26dvh, 14em);
+  padding: 1em;
   text-align: left;
-  background:
-    linear-gradient(90deg, #02102be6, transparent),
-    var(--art) center var(--row) / 100% auto;
-  border-radius: 0.84em;
-  padding: 1.1em 1em;
+  border: 2px solid #759cc4;
+  border-radius: 0.9em;
+  background: #0a2141;
   text-shadow: 0 2px 3px #041633;
+  box-shadow: 0 0.25em #020d20;
 }
-#locations button:last-child {
-  background: linear-gradient(145deg, #1d568e, #143360);
+.arena::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  height: 100%;
+  aspect-ratio: 3;
+  min-width: 100%;
+  background:
+    linear-gradient(transparent 25%, #031126e6 83%),
+    var(--art) center var(--row) / 100% 300%;
 }
-#locations button[aria-pressed="true"] {
+.arena:is(:hover, :focus-visible) {
   border-color: var(--gold);
-  box-shadow: 0 0 0 3px var(--ink);
 }
-#locations button[aria-pressed="true"] strong {
-  color: var(--gold);
-}
-#locations strong {
+.arena strong {
   font: var(--font);
-  font-size: 1.35em;
+  font-size: 1.48em;
   text-transform: uppercase;
 }
-#locations span {
-  font-size: 0.87em;
+.arena span {
+  color: #d3eaff;
+  font-size: 0.9em;
 }
 @media (max-aspect-ratio: 1) {
-  #arena-choice {
-    top: 2.4dvh;
-    left: 4vw;
-    font-size: clamp(11px, 3.3vw, 16px);
-    height: 43px;
-    max-width: 48%;
-  }
   header {
     gap: 7px;
     right: 4vw;
   }
 }
-@media (min-width: 740px) {
-  dialog:has(#locations) {
-    width: min(94vw, 45em);
-  }
+@media (max-width: 730px) and (orientation: portrait) {
   #locations {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75em;
   }
-  #locations button {
-    aspect-ratio: 3;
-    padding: 1em;
-    align-content: center;
+  .arena {
+    min-height: clamp(8.5em, 21dvh, 13em);
+    padding: 0.65em;
   }
-  #locations button:last-child {
-    grid-column: 1/-1;
-    aspect-ratio: auto;
-    justify-items: center;
-    padding: 0.7em;
+  .arena strong {
+    font-size: 1.18em;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  dialog:has(#locations) h2 {
+    text-align: left;
+    margin: 0;
+    line-height: 2.4em;
+  }
+  #locations {
+    gap: 0.7em;
+  }
+  #locations .gold {
+    position: absolute;
+    top: 0.8em;
+    right: 4em;
+    width: 8em;
+    font-size: 1.1em;
+  }
+  .arena {
+    min-height: 30dvh;
+    padding: 0.6em;
+  }
+  .arena strong {
+    font-size: 1.2em;
   }
 }
 dialog .credits {

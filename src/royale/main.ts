@@ -35,20 +35,8 @@ let pause = false,
   finish = 0,
   acc = 0;
 let reason = "";
-let prevRegion = -1;
-let bag: number[] = [];
-function chooseRegion() {
-  if (prefs.region >= 0 && prefs.region < regions.length) return prefs.region;
-  if (!bag.length) bag = regions.map((_, i) => i);
-  const next =
-    prevRegion === -1 ? 0 : bag[Math.floor(Math.random() * bag.length)];
-  const pick =
-    next === prevRegion && bag.length > 1
-      ? bag[(bag.indexOf(next) + 1) % bag.length]
-      : next;
-  bag.splice(bag.indexOf(pick), 1);
-  return pick;
-}
+const pickArena = ui.createArenaPicker();
+let arenaChoice = ui.randomArena;
 const playing = () => screen === "battle";
 const controls = new Controls(
   el("game") as HTMLCanvasElement,
@@ -138,10 +126,9 @@ async function start(dressing: boolean) {
       sound.mode("lobby");
       sound.play("bark");
     } else {
-      const region = chooseRegion();
+      const region = pickArena(arenaChoice);
       match = new Match(undefined, region);
       match.flyIn();
-      prevRegion = region;
       el("game").setAttribute("aria-label", regions[region].name);
       await stage.start(match);
       stage.motion.capture(match, true);
@@ -179,10 +166,8 @@ document.addEventListener("click", (e) => {
   sound.unlock();
   sound.play("click");
   if (action.startsWith("region-")) {
-    prefs.region = Number(action.slice(7));
-    ui.selectMap();
-    save();
-    ui.closeModal();
+    arenaChoice = Number(action.slice(7));
+    void start(false);
     return;
   }
   if (action.startsWith("coat-") || action.startsWith("color-")) {
@@ -212,13 +197,13 @@ document.addEventListener("click", (e) => {
     case "help":
       ui.help();
       break;
-    case "arenas":
-      ui.arenas();
+    case "play":
+      ui.showArenas();
       break;
     case "settings":
       ui.settings();
       break;
-    case "play":
+    case "rematch":
       void start(false);
       break;
     case "wardrobe":
@@ -290,6 +275,7 @@ modal.addEventListener("cancel", (e) => e.preventDefault());
 window.addEventListener(
   "keydown",
   (e) => {
+    if (e.repeat && screen === "home" && e.code === "Enter") e.preventDefault();
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
     if (
       e.code === "KeyM" &&
@@ -314,8 +300,9 @@ window.addEventListener(
       e.code === "Enter" &&
       !(e.target instanceof HTMLButtonElement)
     ) {
+      e.preventDefault();
       sound.unlock();
-      void start(false);
+      ui.showArenas();
     }
   },
   true,

@@ -4,8 +4,6 @@ import { regions } from "./regions";
 import { scarves } from "./match";
 
 const defaults = {
-  region: 0,
-  valleyLaunch: true,
   coat: 0,
   bandana: scarves.length,
   music: 56,
@@ -29,7 +27,6 @@ export const prefs = { ...defaults };
 try {
   const loaded = JSON.parse(localStorage.getItem("pinepeak-v2") || "{}");
   if (loaded.dogs === undefined) loaded.dogs = loaded.effects;
-  if (!loaded.valleyLaunch) delete loaded.region;
   for (const [key, value] of Object.entries(defaults))
     if (typeof loaded[key] === typeof value)
       Object.assign(prefs, { [key]: loaded[key] });
@@ -66,7 +63,6 @@ export function mount() {
         <div class="row">${button("wardrobe", "shirt", "My corgi")}${button("help", "pad", "How to play")}</div>
       </nav>
     </div>
-    <button id="arena-choice" data-action="arenas" aria-label="Choose arena">${icon("pin")}<span id="arena-name"></span>${icon("down")}</button>
     <header><span id="audio-button">${audioButton()}</span>${small("settings", "gear", "Settings")}${document.fullscreenEnabled ? small("fullscreen", "full", "Fullscreen") : ""}</header>
   </main>
   <div id="wardrobe" hidden>
@@ -119,27 +115,48 @@ export function mount() {
   </div>
   <div id="waiting" hidden><span>${icon("paw")} Rounding up corgis…</span></div>
   <div id="performance" hidden></div><dialog id="modal"></dialog>`;
-  selectMap();
+  moveHint();
 }
 export function moveHint() {
   el("look-help").innerHTML = prefs.mouse
     ? "<kbd>Mouse</kbd> Look  <kbd>Wheel</kbd> Zoom"
     : "<kbd>MMB</kbd> Drag to look";
 }
-export function selectMap() {
-  moveHint();
-  el("arena-name").textContent =
-    regions[prefs.region]?.name ?? "Shuffle arenas";
+export const randomArena = -1;
+
+export function createArenaPicker(random = Math.random) {
+  let previous = randomArena;
+  let remaining: number[] = [];
+  return (choice: number) => {
+    if (choice !== randomArena) {
+      remaining = [];
+      previous = choice;
+      return choice;
+    }
+
+    if (!remaining.length) remaining = regions.map((_, i) => i);
+    const candidates = remaining.filter((i) => i !== previous);
+    previous = candidates[Math.floor(random() * candidates.length)];
+    remaining.splice(remaining.indexOf(previous), 1);
+    return previous;
+  };
 }
-export function arenas() {
+
+export function showArenas() {
+  const cards = regions.map(
+    ({ name, feature }, i) => `
+    <button class="arena" style="--art:url(/royale/ui/arenas${i < 3 ? "" : "2"}.webp);--row:${(i % 3) * 50}%" data-action="region-${i}">
+      <strong>${name}</strong><span>${feature}</span>
+    </button>`,
+  );
   dialog(
     "Choose arena",
-    `
-    <div id="locations">
-    ${regions.map((r, i) => `<button style="--art:url(/royale/ui/arenas${i < 3 ? "" : "2"}.webp);--row:${(i % 3) * 50}%" data-action="region-${i}" aria-pressed="${prefs.region === i}"><strong>${r.name}</strong><span>${r.feature}</span></button>`).join("")}
-    <button data-action="region--1" aria-pressed="${prefs.region === -1}"><strong>Shuffle arenas</strong><span>Switch locations after each match</span></button>
+    `<div id="locations">
+      ${button(`region-${randomArena}`, "play", "Random", true)}
+      ${cards.join("")}
     </div>`,
   );
+  el("locations").querySelector("button")!.focus();
 }
 export function audioIcon() {
   el("audio-button").innerHTML = audioButton();
@@ -225,7 +242,7 @@ export function result(
     `
     <div id="summary">${win ? icon("crown") : "<span>" + reason + "</span>"}
     <div><b>${kos}</b> KOs <b>${Math.floor(time)}s</b> Survived <b>#${prefs.best}</b> Best</div></div>
-    <div class="stack">${button("play", "play", "Play again", true)}${button("home", "home", "Main menu")}</div>`,
+    <div class="stack">${button("rematch", "play", "Play again", true)}${button("home", "home", "Main menu")}</div>`,
     false,
   );
 }

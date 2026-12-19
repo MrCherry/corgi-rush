@@ -17,17 +17,42 @@ const bronze = 0xb77839;
 const iron = 0x453731;
 const sides = [-1, 1];
 const shops = [
-  "SALOON",
-  "BANK",
-  "RANCH",
-  "HOTEL",
-  "ASSAY",
-  "POST",
-  "MINE",
-  "JAIL",
+  ["OLD MINE", "SALOON"],
+  ["MINERS", "BANK"],
+  ["ORE", "ASSAY"],
+  ["GOLD PAN", "HOTEL"],
+  ["DEPOT", "POST"],
+  ["WESTERN", "STAGE"],
+  ["PONY", "STABLES"],
+  ["COPPER", "ASSAY"],
+  ["BLUFF", "STORE"],
+  ["EAGLE", "MINE"],
+  ["SILVER", "BANK"],
+  ["LOOKOUT", "HOTEL"],
+  ["RANGER", "POST"],
+  ["RIDGE", "CAFE"],
+  ["SPUR", "STABLES"],
+  ["SUNSET", "RANCH"],
+  ["MUSTANG", "CORRAL"],
+  ["CLOVER", "FEED"],
+  ["RODEO", "HALL"],
+  ["MAIN ST", "BANK"],
+  ["SHERIFF", "JAIL"],
+  ["PAINTED", "SALOON"],
+  ["RED GULCH", "POST"],
+  ["CANYON", "HOTEL"],
+  ["ARCH", "CAFE"],
+  ["COYOTE", "STORE"],
+  ["OASIS", "RANCH"],
+  ["MESA", "POST"],
+  ["DUSTY", "SALOON"],
+  ["CAMP", "SADDLES"],
+  ["STAR", "MOTEL"],
+  ["TRAIL", "CAFE"],
 ];
 
 const letters: Record<string, number[][]> = {
+  " ": [],
   A: [
     [0, 0, 2, 6, 4, 0],
     [1, 2, 3, 2],
@@ -37,10 +62,16 @@ const letters: Record<string, number[][]> = {
     [3, 3, 4, 2, 4, 1, 3, 0, 0, 0],
   ],
   C: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0, 3, 0, 4, 1]],
+  D: [[0, 0, 0, 6, 3, 6, 4, 5, 4, 1, 3, 0, 0, 0]],
   E: [
     [4, 0, 0, 0, 0, 6, 4, 6],
     [0, 3, 3, 3],
   ],
+  F: [
+    [0, 0, 0, 6, 4, 6],
+    [0, 3, 3, 3],
+  ],
+  G: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0, 3, 0, 4, 1, 4, 3, 2, 3]],
   H: [
     [0, 0, 0, 6],
     [0, 3, 4, 3],
@@ -71,6 +102,9 @@ const letters: Record<string, number[][]> = {
     [0, 6, 4, 6],
     [2, 0, 2, 6],
   ],
+  U: [[0, 6, 0, 1, 1, 0, 3, 0, 4, 1, 4, 6]],
+  V: [[0, 6, 2, 0, 4, 6]],
+  W: [[0, 6, 0, 0, 2, 3, 4, 0, 4, 6]],
   Y: [
     [0, 6, 2, 3, 4, 6],
     [2, 3, 2, 0],
@@ -290,7 +324,7 @@ export function decorateLodge(
   const width = paired ? h.width * 0.566 - 1.65 : Math.min(7, h.width * 0.76);
   const z = h.style === 0 ? 1.81 : 1.61;
   const y = h.height + (h.style === 0 ? 0.38 : 0.028);
-  const word = shops[index % shops.length];
+  const [name, trade] = shops[index];
   const color = [0x6a231c, 0x293d39, 0x412a22, 0x263e50][index % 4];
 
   b.section = roof;
@@ -302,8 +336,8 @@ export function decorateLodge(
   buildCornice(b, width, y + 1.49, accent, (index + Math.floor(index / 3)) % 3);
   b.silhouette = false;
 
-  paintSign(b, word, width - 0.47, y + 0.745, color);
+  paintSign(b, name, width - 0.47, y + 0.745, color);
   addMarqueeLights(b, width - 0.42, y + 1.326);
   if (h.style !== 1) shadeWindows(b, h, accent);
-  dressEntrances(b, h, word, color);
+  dressEntrances(b, h, trade, color);
 }

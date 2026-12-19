@@ -200,7 +200,12 @@ function scatterTumbleweeds(
   };
 }
 
-export function ranch(scene: T.Scene, radius: number, random: () => number) {
+export function ranch(
+  scene: T.Scene,
+  radius: number,
+  random: () => number,
+  botanic: T.Texture,
+) {
   const buildings = new Batch();
   for (const a of [-0.76, 1.15, 3.28, 4.52]) {
     buildings.at(point(a, radius + 9), -a);
@@ -226,7 +231,7 @@ export function ranch(scene: T.Scene, radius: number, random: () => number) {
   const west = windmill(scene, 0.43, radius + 8.8);
   const east = windmill(scene, 2.63, radius + 9);
   const mine = createMine(scene, radius);
-  const scatter = scatterDesert(scene, radius, random);
+  const scatter = scatterDesert(scene, radius, random, botanic);
   const roll = scatterTumbleweeds(scene, radius, random);
 
   return (time: number, focus: T.Vector3) => {

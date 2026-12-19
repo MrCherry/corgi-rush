@@ -29,6 +29,16 @@ function getCover(region: number) {
   }
   return index;
 }
+
+function getTrunkSize(region: number, birch: boolean, growth: number) {
+  if (region === 3) {
+    const height = 2.76 + 3.42 * growth;
+    return { height, r: (birch ? 0.071 : 0.109) + height * 0.028 };
+  }
+  const height = (birch ? 5.8 : 6.7) + (birch ? 6.7 : 10.1) * growth;
+  return { height, r: birch ? 0.086 + 0.018 * height : 0.116 + 0.024 * height };
+}
+
 function growCover(region: number) {
   const forest: Tree[] = [];
   const nearby = Array.from({ length: stride * stride }, (): Tree[] => []);
@@ -107,6 +117,7 @@ function growCover(region: number) {
         : Math.sqrt((i - 4) / (clusters - 4)) * (radius - 11);
     const cx = Math.sin(a) * d,
       cz = Math.cos(a) * d;
+
     const variety = [0.62, 0.31, 0.16, 0.5, 0.69, 0.42][region];
     const deciduous =
       random() <
@@ -114,6 +125,7 @@ function growCover(region: number) {
     const count = Math.floor(10 + random() * 20);
     const across = 9 + random() * 14;
     const orient = random() * Math.PI;
+
     for (let j = 0; j < count; j++) {
       const b = random() * Math.PI * 2;
       const offset = across * Math.sqrt(random());
@@ -121,17 +133,14 @@ function growCover(region: number) {
         v = Math.cos(b) * offset * 0.66;
       const x = cx + u * Math.cos(orient) - v * Math.sin(orient);
       const z = cz + u * Math.sin(orient) + v * Math.cos(orient);
+
       const birch = deciduous !== random() < 0.11;
-      const h = (birch ? 5.8 : 6.7) + (birch ? 6.7 : 10.1) * random();
-      plant(
-        x,
-        z,
-        birch ? "birch" : "pine",
-        h,
-        birch ? 0.086 + 0.018 * h : 0.116 + 0.024 * h,
-      );
+      const growth = random();
+      const { height, r } = getTrunkSize(region, birch, growth);
+      plant(x, z, birch ? "birch" : "pine", height, r);
     }
   }
+
   for (const tree of forest) {
     nearby[cell(tree.x) + stride * cell(tree.z)].push(tree);
     widest = Math.max(widest, tree.r);

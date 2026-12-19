@@ -13,7 +13,7 @@
       content="16 corgis, six arenas. Bite, dance and dodge your way to the crown in Corgi Rush."
     />
     <title>Corgi Rush · Battle Royale</title>
-    <link rel="icon" href="/royale/ui/paw.svg" />
+    <link rel="icon" href="./public/royale/ui/paw.svg" />
     <style>
       #launch {
         position: fixed;
@@ -59,10 +59,10 @@
         text-transform: uppercase;
       }
     </style>
-    <link rel="preload" as="image" href="/royale/ui/wordmark.webp" />
+    <link rel="preload" as="image" href="./public/royale/ui/wordmark.webp" />
     <link
       rel="preload"
-      href="/royale/ui/Barlow-BlackItalic.ttf"
+      href="./public/royale/ui/Barlow-BlackItalic.ttf"
       as="font"
       type="font/ttf"
       crossorigin
@@ -70,12 +70,12 @@
   </head>
   <body>
     <div id="launch" role="status">
-      <img src="/royale/ui/wordmark.webp" alt="Corgi Rush" />
+      <img src="./public/royale/ui/wordmark.webp" alt="Corgi Rush" />
       <div><i id="progress"></i></div>
       <span id="load-text">Loading corgis…</span>
     </div>
     <canvas id="game" aria-label="Corgi Rush" tabindex="-1"></canvas>
     <div id="app"></div>
-    <script type="module" src="/src/royale/main.ts"></script>
+    <script type="module" src="./src/royale/main.ts"></script>
   </body>
 </html>

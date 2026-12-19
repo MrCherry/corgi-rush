@@ -1,24 +1,22 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { precompressGame } from "./precompress";
 
 const assetName = "assets/[name]-[hash].[ext]";
 
-function resolveGamePaths(root: string): Bun.BunPlugin {
-  return {
-    name: "game-paths",
-    setup(builder) {
-      builder.onResolve({ filter: /./ }, ({ importer, kind, path }) => {
-        if (!isAbsolute(path)) return;
-        const fromHtml = importer.endsWith(".html");
-        const file = fromHtml ? relative(process.cwd(), path) : path;
-        if (kind === "url-token" && existsSync(join(root, "public", file)))
-          return { path, external: true };
-        if (fromHtml) return { path: join(root, file) };
-      });
-    },
-  };
-}
+const publicStyles: Bun.BunPlugin = {
+  name: "public-styles",
+  setup(builder) {
+    builder.onResolve(
+      { filter: /public\/royale\// },
+      ({ importer, kind, path }) => {
+        if (kind !== "url-token" || !importer.endsWith(".css")) return;
+        return { path: path.slice(path.indexOf("/royale/")), external: true };
+      },
+    );
+  },
+};
 
 async function bundleGame(root: string, development: boolean) {
   const index = resolve(root, "index.html");
@@ -30,8 +28,8 @@ async function bundleGame(root: string, development: boolean) {
     splitting: true,
     minify: !development,
     publicPath: "/",
-    naming: { chunk: assetName, asset: assetName },
-    plugins: [resolveGamePaths(root)],
+    naming: { chunk: assetName, asset: "royale/ui/[name].[ext]" },
+    plugins: [publicStyles],
   });
 
   return result.outputs.filter(
@@ -66,6 +64,7 @@ export async function buildGame(
   try {
     await cp(join(root, "public"), staging, { recursive: true });
     for (const file of files) await Bun.write(join(staging, file.path), file);
+    if (!development) await precompressGame(staging);
     await replaceBuild(staging, outdir);
   } finally {
     await rm(staging, { recursive: true, force: true });

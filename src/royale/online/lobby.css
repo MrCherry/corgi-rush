@@ -130,7 +130,7 @@
   flex: 1;
 }
 .pack-empty {
-  background: url(/royale/ui/paw.svg) center 30%/52px no-repeat;
+  background: url(../../../public/royale/ui/paw.svg) center 30%/52px no-repeat;
   color: #c7dcf8;
   text-align: center;
   padding: 150px 12% 36px;

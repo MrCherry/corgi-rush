@@ -2,19 +2,19 @@
   font-family: Barlow;
   font-style: italic;
   font-weight: 900;
-  src: url("/royale/ui/Barlow-BlackItalic.ttf");
+  src: url("../../public/royale/ui/Barlow-BlackItalic.ttf");
 }
 @font-face {
   font-family: Barlow;
   font-style: normal;
   font-weight: 900;
-  src: url("/royale/ui/Barlow-Black.ttf");
+  src: url("../../public/royale/ui/Barlow-Black.ttf");
 }
 @font-face {
   font-family: Barlow;
   font-style: normal;
   font-weight: 700;
-  src: url("/royale/ui/Barlow-Bold.ttf");
+  src: url("../../public/royale/ui/Barlow-Bold.ttf");
 }
 :root {
   --ink: #071733;

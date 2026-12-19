@@ -1,5 +1,5 @@
-import { afterEach, expect, test, vi } from "vitest";
-import { createServer, preview } from "vite";
+import { afterEach, expect, test, vi } from "bun:test";
+import { createGameServer } from "../scripts/serve";
 import WebSocket from "ws";
 import { createLobby } from "../server/index.mjs";
 import { connect } from "../src/royale/online/link";
@@ -484,36 +484,15 @@ test("allows a player connecting just before a heartbeat to finish registration"
   await register(socket);
 });
 
-async function startVite(mode: string) {
-  const host = "127.0.0.1";
-  const config = {
-    cacheDir: ".cache/vite-lobby",
-    optimizeDeps: { noDiscovery: true },
-    server: { host, watch: null },
-    preview: { host, port: 0 },
-  };
-  if (mode === "preview") return preview(config);
-
-  const vite = await createServer(config);
-  await new Promise<void>((resolve) =>
-    vite.httpServer!.listen(0, host, resolve),
-  );
-  return vite;
-}
-
-test.each(["dev", "preview"])(
-  "Vite %s accepts local players on the game's own port",
+test.each(["dev", "preview"] as const)(
+  "%s accepts local players on the game's own port",
   async (mode) => {
-    const vite = await startVite(mode);
-    try {
-      const address = vite.httpServer?.address();
-      if (!address || typeof address === "string")
-        throw Error("Missing Vite port");
-      const socket = await openSocket("localhost:" + address.port);
-      await register(socket);
-    } finally {
-      await vite.close();
-    }
+    const server = await createGameServer(mode);
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    cleanup.push(() => server.close());
+
+    const socket = await openSocket("localhost:" + server.address().port);
+    await register(socket);
   },
 );
 

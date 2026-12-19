@@ -6,7 +6,7 @@ import { createGameServer } from "../scripts/serve";
 
 it("notifies the running game after rebuilding scripts, public files and HTML", async () => {
   const root = await mkdtemp(join(tmpdir(), "corgi-dev-"));
-  const entry = '<script type="module" src="/src/game/main.ts"></script>';
+  const entry = '<script type="module" src="./src/game/main.ts"></script>';
   await mkdir(join(root, "src/game"), { recursive: true });
   await mkdir(join(root, "public"));
   await writeFile(join(root, "index.html"), entry);

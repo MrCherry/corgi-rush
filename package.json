@@ -3,15 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "test": "vitest run",
-    "test:bun": "bun test --parallel --timeout=30000 --timings=.cache/bun-test-times.json --update-timings",
-    "start": "node server/index.mjs",
-    "host": "npm run build && npm start",
-    "host:bun": "bun --bun run build && bun server/index.mjs"
+    "dev": "bun scripts/serve.ts dev",
+    "typecheck": "bun check --incremental",
+    "build": "bun run typecheck && bun scripts/build.ts",
+    "preview": "bun scripts/serve.ts preview",
+    "test": "bun test --parallel --timeout=30000 --timings=.cache/bun-test-times.json --update-timings",
+    "start": "bun server/index.mjs",
+    "host": "bun run build && bun run start"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.19.0",
@@ -20,10 +23,8 @@
     "ws": "8.23.4"
   },
   "devDependencies": {
+    "@types/bun": "1.5.0",
     "@types/three": "0.180.0",
-    "prettier": "3.6.2",
-    "typescript": "7.1.2",
-    "vite": "8.4.4",
-    "vitest": "5.1.2"
+    "prettier": "3.6.2"
   }
 }

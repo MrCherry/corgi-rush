@@ -7,8 +7,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { build } from "vite";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { buildGame } from "../scripts/build";
+import { afterAll, beforeAll, expect, it } from "bun:test";
 import { createLobby } from "../server/index.mjs";
 
 const model = "royale/dog/shortstack.glb";
@@ -23,19 +23,20 @@ beforeAll(async () => {
   await writeFile(join(root, "public", model), Buffer.alloc(65536, 7));
   await writeFile(
     join(root, "index.html"),
-    '<script type="module" src="/main.js"></script>',
+    '<html><head></head><body><img src="./public/royale/ui/paw.svg"><script type="module" src="./main.js"></script></body></html>',
   );
   await writeFile(
     join(root, "main.js"),
     'import "./game.css"; document.title="Corgi";',
   );
-  await writeFile(join(root, "game.css"), "body{background:#071225}");
+  await writeFile(
+    join(root, "game.css"),
+    "body{background:url(./public/royale/ui/paw.svg) #071225}",
+  );
+  await mkdir(join(root, "public/royale/ui"));
+  await writeFile(join(root, "public/royale/ui/paw.svg"), "<svg/>");
 
-  await build({
-    root,
-    configFile: resolve("vite.config.ts"),
-    logLevel: "silent",
-  });
+  await buildGame(root);
   server = createLobby(undefined, join(root, "dist"));
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   origin = "http://127.0.0.1:" + server.address().port;
@@ -44,6 +45,39 @@ beforeAll(async () => {
 afterAll(async () => {
   server?.close();
   if (root) await rm(root, { recursive: true, force: true });
+});
+
+it("resolves the browser entry directly with the Bun CLI", async () => {
+  const output = join(root, "browser");
+  const build = Bun.spawn(
+    [process.execPath, "build", "./index.html", "--outdir", output],
+    {
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+  );
+  expect(await build.exited, await build.stderr.text()).toBe(0);
+  const html = await readFile(join(output, "index.html"), "utf8");
+  expect(html).toMatch(/<script [^>]*src="[^"]+\.js"/);
+  expect(html).not.toContain("main.ts");
+});
+
+it("bundles the game and serves public references from HTML and CSS", async () => {
+  const page = await fetch(origin + "/?quality=low");
+  const html = await page.text();
+  expect(html).toContain('src="/royale/ui/paw.svg"');
+  expect(html).not.toContain("./main.js");
+  const scripts = html.match(/src="([^"]+\.js)"/);
+  const styles = html.match(/href="([^"]+\.css)"/);
+  expect(scripts).toBeTruthy();
+  expect(styles).toBeTruthy();
+
+  const js = await fetch(new URL(scripts![1], origin));
+  const css = await fetch(new URL(styles![1], origin));
+  expect(await js.text()).toContain("Corgi");
+  expect(await css.text()).toContain("/royale/ui/paw.svg");
+  const icon = await fetch(origin + "/royale/ui/paw.svg");
+  expect(await icon.text()).toBe("<svg/>");
 });
 
 it.each(["glb", "js", "css"])(

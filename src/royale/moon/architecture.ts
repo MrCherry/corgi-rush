@@ -62,10 +62,104 @@ function fitLockFrame(b: Structure, half: number, accent: number, h: Shelter) {
   b.silhouette = false;
 }
 
-function fitAirlock(b: Structure, half: number, accent: number, h: Shelter) {
+const digits = [
+  "abcdef",
+  "bc",
+  "abged",
+  "abgcd",
+  "fgbc",
+  "afgcd",
+  "afgecd",
+  "abc",
+  "abcdefg",
+  "abcdfg",
+];
+const segments = [
+  ["a", 0, 0.155],
+  ["b", 0.084, 0.078],
+  ["c", 0.084, -0.078],
+  ["d", 0, -0.155],
+  ["e", -0.084, -0.078],
+  ["f", -0.084, 0.078],
+  ["g", 0, 0],
+] as const;
+
+function lightModuleNumber(b: Structure, number: number) {
+  b.box(0, 3.225, 0.57, 1.336, 0.477, 0.136, seal, metal);
+  for (const s of [-1, 1]) {
+    b.box(s * 0.458, 3.224, 0.647, 0.261, 0.048, 0.03, guide, light);
+    const digit = digits[s < 0 ? Math.floor(number / 10) : number % 10];
+    for (const [name, x, y] of segments) {
+      if (!digit.includes(name)) continue;
+      b.box(
+        s * 0.142 + x,
+        3.224 + y,
+        0.647,
+        x ? 0.034 : 0.144,
+        x ? 0.123 : 0.032,
+        0.031,
+        0xd8f7ff,
+        light,
+      );
+    }
+  }
+}
+
+function fitShutters(
+  b: Structure,
+  center: number,
+  width: number,
+  accent: number,
+) {
+  const panel = Math.min(width - 0.88, 2.52);
+  b.silhouette = true;
+  b.box(center, 0.845, 0.084, panel, 0.425, 0.153, 0x8999ab, metal);
+  b.box(
+    center,
+    2.84,
+    0.222,
+    panel + 0.25,
+    0.173,
+    0.518,
+    ceramic,
+    metal,
+    0,
+    0.24,
+  );
+  b.silhouette = false;
+  b.box(center, 2.76, 0.483, panel + 0.25, 0.094, 0.069, accent, metal);
+  b.box(center, 2.739, 0.501, panel * 0.59, 0.043, 0.058, 0xffbb60, light);
+
+  b.detail = true;
+  for (let i = 0; i < 3; i++) {
+    b.box(
+      center,
+      0.74 + 0.097 * i,
+      0.179,
+      panel - 0.22,
+      0.049,
+      0.043,
+      seal,
+      metal,
+    );
+  }
+  for (const s of [-1, 1]) {
+    const x = center + s * (panel / 2 - 0.078);
+    b.box(x, 0.83, 0.174, 0.078, 0.316, 0.057, accent, metal);
+    b.box(x, 2.873, 0.204, 0.097, 0.23, 0.391, accent, metal, 0, 0.24);
+  }
+  b.detail = false;
+}
+
+function fitAirlock(
+  b: Structure,
+  half: number,
+  accent: number,
+  h: Shelter,
+  index: number,
+) {
   fitLockFrame(b, half, accent, h);
-  b.box(0, 3.2, 0.548, 1.18, 0.175, 0.09, seal, metal);
-  b.box(0, 3.2, 0.604, 0.97, 0.075, 0.03, guide, light);
+  lightModuleNumber(b, index + 1);
   b.box(0, 0.017, 0.25, 2 * half, 0.052, 0.59, seal, metal);
 
   for (const side of [-1, 1]) {
@@ -148,7 +242,8 @@ export function decorateLodge(
     if (front) {
       if (wall.x < 0) continue;
       b.face(0, (sign * h.depth) / 2, sign > 0 ? 0 : Math.PI);
-      fitAirlock(b, wall.x - wall.w / 2, accent, h);
+      fitAirlock(b, wall.x - wall.w / 2, accent, h, index);
+      for (const side of [-1, 1]) fitShutters(b, side * wall.x, wall.w, accent);
       continue;
     }
 

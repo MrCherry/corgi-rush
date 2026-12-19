@@ -8,6 +8,7 @@ export function makeSky(scene: THREE.Scene, loader: THREE.TextureLoader) {
     if (srgb) map.colorSpace = THREE.SRGBColorSpace;
     return { value: map };
   };
+
   const time = { value: 0 };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(1, 32, 16),
@@ -55,7 +56,7 @@ export function makeSky(scene: THREE.Scene, loader: THREE.TextureLoader) {
         col+=vec3(.04,.012,.14)*exp(-12.*abs(d.y-.04-.14*sin(d.x*3.)));
         // Shade an orthographic sphere in sky space so walking around the base
         // changes its occlusion against the peaks but never its parallax.
-        vec3 axis=normalize(vec3(-.193,.104,-1.));
+        vec3 axis=normalize(vec3(-.193,.155,-1.));
         vec3 tangent=normalize(cross(axis,vec3(0.,1.,0.)));
         vec2 xy=vec2(dot(tangent,d),dot(cross(tangent,axis),d))/.203;
         float r=length(xy);
@@ -83,12 +84,12 @@ export function makeSky(scene: THREE.Scene, loader: THREE.TextureLoader) {
             col=mix(col,globeColor,1.-smoothstep(.994,1.008,r));
           }
         }
-        col=mix(vec3(.0075,.0091,.0395),col,smoothstep(-.048,.008,d.y));
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
       }`,
     }),
   );
+
   dome.frustumCulled = false;
   dome.renderOrder = 90;
   scene.add(dome);

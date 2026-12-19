@@ -284,6 +284,10 @@ export class Soundtrack {
 
   private duckForBite(gain: number) {
     if (!this.graph || gain < 0.46) return;
+    const effects = this.clips && this.levels.effects;
+    const voice = this.kennel && this.levels.dogs;
+    if (!effects && !voice) return;
+
     const { ctx, biteBed, air } = this.graph;
     const now = ctx.currentTime;
     const direct = gain >= 0.8;
@@ -401,7 +405,7 @@ export class Soundtrack {
     delay: number,
     bus: Channel,
     muffled = false,
-    combat?: BiteVoice | "jaw" | "rush" | "snap",
+    combat?: BiteVoice | "jaw" | "rush",
   ) {
     if (!this.graph || !buffer || level <= 0.003) return;
     const g = this.graph;
@@ -410,6 +414,7 @@ export class Soundtrack {
     source.buffer = buffer;
     const start = ctx.currentTime + delay;
     source.playbackRate.value = rate;
+
     if (combat === "hurt") {
       // A sharp pitch rise and falling whimper distinguish injury from a woof.
       source.playbackRate.setValueAtTime(rate, start);
@@ -421,10 +426,7 @@ export class Soundtrack {
     }
     const stage = channel(ctx, g[bus], level);
     if (combat === "rush") stage.gain.setTargetAtTime(0, start + 0.032, 0.002);
-    if (combat === "snap") {
-      stage.gain.value = 0;
-      stage.gain.setTargetAtTime(level, start, 0.001);
-    }
+
     let last: AudioNode = source;
     if (muffled) {
       const filter = ctx.createBiquadFilter();
@@ -438,6 +440,7 @@ export class Soundtrack {
       last = last.connect(position);
     }
     last.connect(stage);
+
     source.start(start, span[0], span[1]);
     if (combat) this.combat.add(source);
     this.playing.set(source, stage);
@@ -569,21 +572,15 @@ export class Soundtrack {
     muffled = false,
     event?: Pick<Notice, "id" | "contact">,
   ) {
-    if (!this.graph || gain <= 0.013) return;
+    if (!this.graph || gain <= 0.013 || cue === "snap") return;
     if (this.scene === "pause" && cue !== "click" && cue !== "hover") return;
+
     const now = this.graph.ctx.currentTime;
     const wound = (cue === "hit" || cue === "bonk") && !!event?.contact;
-    const jaw = cue === "bite" || cue === "snap" || wound;
+    const jaw = cue === "bite" || wound;
+    if (jaw && !muffled) this.duckForBite(gain);
+
     if (jaw || cue === "catHit" || cue === "fall") {
-      // Cooldowns are already per dog in the match. Preserve simultaneous
-      // attacks at their own stereo positions and trim only the crowd.
-      if (
-        jaw &&
-        !muffled &&
-        ((this.clips && this.levels.effects) ||
-          (cue !== "snap" && this.kennel && this.levels.dogs))
-      )
-        this.duckForBite(gain);
       // A lunge starts two layers. Each additional bot recedes as other
       // layers overlap, including when dog voices are disabled.
       if (gain < 0.8) gain *= 0.94 / Math.sqrt(1 + this.combat.size * 0.72);
@@ -592,14 +589,14 @@ export class Soundtrack {
         if (now - this.lastGrip < 0.075) gain *= 0.38;
         this.lastGrip = now;
       }
-      if (cue !== "snap")
-        this.biteVoice(
-          cue === "bite" ? "attack" : "hurt",
-          event?.id ?? 0,
-          clamp(gain) * (cue === "bite" ? 1.18 : wound ? 0.93 : 0.48),
-          pan,
-          muffled,
-        );
+
+      this.biteVoice(
+        cue === "bite" ? "attack" : "hurt",
+        event?.id ?? 0,
+        clamp(gain) * (cue === "bite" ? 1.18 : wound ? 0.93 : 0.48),
+        pan,
+        muffled,
+      );
     } else {
       const previous = this.last.get(cue);
       const interval = (separation[cue] ?? 0.072) * (gain < 0.6 ? 1.9 : 1);
@@ -611,6 +608,7 @@ export class Soundtrack {
         return;
       this.last.set(cue, { time: now, level: gain });
     }
+
     const fx = (id: Clip, level: number, rate = 1, delay = 0) => {
       if (this.levels.effects)
         this.sample(
@@ -627,6 +625,7 @@ export class Soundtrack {
     const close = gain >= 0.8;
     const vocal = (kind: keyof typeof barks, level: number, delay = 0) =>
       this.dog(kind, level * clamp(gain), pan, delay, muffled);
+
     switch (cue) {
       case "hover":
         this.sample("hover", 0.076);
@@ -665,8 +664,7 @@ export class Soundtrack {
         fx("impact", 0.34, roll(0.78, 0.91));
         break;
       case "bite":
-        // Split the gust from the jaw (51 ms into this take). Only the
-        // animation knows how long the dog will pivot before closing.
+        // The impact baked into this take starts at 51 ms.
         if (this.levels.effects)
           this.emit(
             this.clips,
@@ -680,38 +678,15 @@ export class Soundtrack {
             "rush",
           );
         break;
-      case "snap":
-        fx("tick", 0.3, roll(2.85, 3.35));
-        if (this.levels.effects)
-          this.emit(
-            this.clips,
-            [clips.bite[0] + 0.046, clips.bite[1] - 0.046],
-            roll(0.46, 0.525) * gain,
-            pan,
-            roll(0.94, 1.08),
-            0,
-            "room",
-            muffled,
-            "snap",
-          );
-        break;
       case "bark":
         vocal("play", 0.46);
         break;
       case "hit":
       case "bonk":
         if (wound) {
-          // Contact arrests the lunge. The jaws finish closing 52 ms
-          // later, followed by the grip and a startled yelp.
-          fx(
-            cue === "hit" ? "impact" : "bonk",
-            roll(0.49, 0.59),
-            roll(0.9, 1.08),
-          );
-          fx("tick", 0.295, roll(2.85, 3.35), contactClose);
           fx(
             pick("chomp0", "chomp1"),
-            0.32,
+            0.12,
             roll(1.05, 1.23),
             contactClose + 0.01,
           );

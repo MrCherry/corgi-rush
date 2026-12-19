@@ -25,7 +25,7 @@ The chase begins when six dogs remain or the ring reaches 69% of its starting ra
 - [Paws](paws.md) covers 73 recorded and layered clips for movement across seven surfaces, takeoff, landing, breathing and collar sounds.
 - [Dogs](dogs.md) covers 15 recorded calls, including playful barks, alerts, snarls and growls. The game keeps their natural pitch and shuffles each group.
 - [Announcer](announcer.md) covers 27 English cues for ten events. During a match, the [director](../../../src/royale/audio/direction.ts) tracks the lines already played, skips repeated reactions, spaces out calls and queues important announcements. The music drops under the voice and fades back up.
-- [Effects](effects.md) covers 35 cues, including bite, collision, pickup and wind layers. The [mixer](../../../src/royale/audio.ts) pans nearby activity relative to the camera. Walls muffle distant action. Entering a building introduces short reflections and reduces wind and music levels.
+- [Effects](effects.md) covers 25 cues, including bite, collision, pickup and wind layers. The [mixer](../../../src/royale/audio.ts) pans nearby activity relative to the camera. Walls muffle distant action. Entering a building introduces short reflections and reduces wind and music levels.
 
 ## Rebuilding
 

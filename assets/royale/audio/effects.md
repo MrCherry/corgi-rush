@@ -1,6 +1,6 @@
 # Corgi Rush sound effects
 
-[The effects library](../../../public/royale/audio/effects/) contains 35 mono effects, stored as lossless 24-bit audio at 48 kHz. The [cue sheet](../../../src/royale/audio/clips.ts) gives each start time and duration in seconds. The master has 32 ms of silence between cues. The game downloads each cue separately. The wind loop ends before this padding. Commentary, dog vocalizations and background music have separate files.
+[The effects library](../../../public/royale/audio/effects/) contains 25 mono effects, stored as lossless 24-bit audio at 48 kHz. The [cue sheet](../../../src/royale/audio/clips.ts) gives each start time and duration in seconds. The master has 32 ms of silence between cues. The game downloads each cue separately. The wind loop ends before this padding. Commentary, dog vocalizations and background music have separate files.
 
 ## Source recordings
 
@@ -17,7 +17,7 @@ Both archives contain 44.1 kHz recordings. The generator mixes the channels to m
 
 [clips.py](../../../scripts/royale/audio/clips.py) synthesizes all other layers directly at 48 kHz. No external instruments, impulse responses or sample libraries are needed.
 
-- The original hop and step cuts remain in this bank for existing edits. Gameplay uses [recorded paw contacts](paws.md) for running and jumping. The filtered air rush remains in canopy deployment and the cat swipe.
+- The hop plays in the settings preview. Running, jumping and water entry use [recorded paw contacts](paws.md). The filtered air rush remains in canopy deployment and the cat swipe.
 - The bite combines two jaw contacts with a quick approach sound. Tiny overlapping cracks and a quiet water layer give treats their crunch.
 - Damped resonances shape the wooden button, rounded collision knock, bell and wind chimes. The result cues use short, original marimba phrases lasting 1.48 and 1.31 seconds.
 - Wind uses four bands of periodic noise with slower gusts and leaf rustle. The 10.24-second loop starts at a quiet zero crossing. Bird calls follow individual pitch and breath curves.
@@ -37,4 +37,4 @@ uv run --no-project --python 3.12 --with numpy==2.5.5 --with scipy==1.18.1 --wit
 bun scripts/split-audio.ts
 ```
 
-The first command regenerates both the FLAC and TypeScript cue sheet and prints duration, active RMS, full RMS and estimated true peak for each effect.
+The local master retains ten earlier movement sounds to keep the seeded mix and sample positions stable. The cue sheet lists only the 25 effects used by the game. The splitter exports those files and moves the full master out of the web build.

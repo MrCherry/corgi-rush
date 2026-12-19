@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "bun:test";
 import {
   barks,
@@ -38,9 +38,19 @@ function checkSpans(spans: Span[], count: number) {
 describe("Royale audio banks", () => {
   for (const [folder, bank, count, bits] of [
     ["voice", lines, 27, 16],
-    ["effects", clips, 35, 24],
+    ["effects", clips, 25, 24],
   ] as const) {
     it(`delivers each ${folder} cut as an independent 48 kHz recording`, () => {
+      const directory = new URL(
+        `../public/royale/audio/${folder}/`,
+        import.meta.url,
+      );
+      const recordings = readdirSync(directory).filter((file) =>
+        file.endsWith(".flac"),
+      );
+      const expected = Object.keys(bank).map((id) => id + ".flac");
+      expect(recordings.sort()).toEqual(expected.sort());
+
       checkSpans(Object.values(bank), count);
       for (const [id, [, duration]] of Object.entries(bank)) {
         const frames = readFrames(folder + "/" + id, bits);

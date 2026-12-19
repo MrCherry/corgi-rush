@@ -1,6 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import * as T from "three";
 import { makeLodges } from "../src/royale/lodges";
+import { cedar, plank } from "../src/royale/lodges/structure";
 import { lodgeEye } from "../src/royale/lodges/detail";
 
 const scene = new T.Scene();
@@ -91,3 +92,17 @@ it.each(["beach", "frost", "mesa", "sakura", "moon"])(
     decorate.mockRestore();
   },
 );
+
+it("keeps wooden chalet finishes off lunar stairs, walls and doors", () => {
+  const town = new T.Scene();
+  makeLodges(town, 5);
+  const finishes = new Set<number>();
+  for (const building of town.children) {
+    if (!(building instanceof T.Mesh)) continue;
+    const materials = building.geometry.getAttribute("finish");
+    if (materials) for (const finish of materials.array) finishes.add(finish);
+  }
+  expect(finishes.size).toBeGreaterThan(3);
+  expect(finishes).not.toContain(plank);
+  expect(finishes).not.toContain(cedar);
+});

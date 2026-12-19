@@ -87,8 +87,35 @@ function addUpperWalls(
     }
   }
 }
+function lineHabitat(b: Structure, span: number, accent: number) {
+  b.box(0, 0.52, -0.168, span, 1, 0.078, 0x8293a8, sheet);
+  b.box(0, 0.11, -0.217, span, 0.17, 0.085, 0x22334b, metal);
+  b.box(0, 1.065, -0.2, span, 0.116, 0.08, accent, metal);
+  b.detail = true;
+  const count = Math.ceil(span / 1.26);
+  for (let i = 0; i < count; i++) {
+    const width = span / count;
+    const x = (i + 0.5) * width - span / 2;
+    b.box(x, 0.57, -0.22, width - 0.056, 0.733, 0.036, 0xe0e7e8);
+    b.box(x, 0.87, -0.25, width * 0.43, 0.034, 0.029, 0x89e2fa, light);
+    if (i % 3 === 0)
+      for (let j = 0; j < 4; j++)
+        b.box(
+          x,
+          0.32 + j * 0.098,
+          -0.248,
+          width * 0.6,
+          0.047,
+          0.021,
+          0x192a3a,
+          metal,
+        );
+  }
+  b.detail = false;
+}
+
 function build(h: Shelter, region: number, index: number) {
-  const b = new Structure(h.width, h.depth, h.height);
+  const b = new Structure(h.width, h.depth, h.height, region === 5);
   const { height: H, depth: D, width: W, style: kind } = h;
   const bay = region === 1,
     mesa = region === 3,
@@ -259,7 +286,8 @@ function build(h: Shelter, region: number, index: number) {
     }
     for (const x of centres) {
       windowFrame(b, kind, x, sill, panes, trim, accent, moon);
-      bayDetails(b, kind, x, sill, panes, accent, moon);
+      if (!moon && !mesa && !japan)
+        bayDetails(b, kind, x, sill, panes, accent, moon);
       if (japan && !moon) {
         b.box(x, 2.865, 0.25, panes + 0.63, 0.122, 0.27, 0x413731);
         for (let k = -2; k <= 2; k++)
@@ -338,6 +366,10 @@ function build(h: Shelter, region: number, index: number) {
           );
       }
     }
+    if (moon) {
+      lineHabitat(b, len, accent);
+      continue;
+    }
     const stairs = !facade && !!h.loft?.stairs.some((s) => s.x * sign > 0);
     interior(
       b,
@@ -359,7 +391,17 @@ function build(h: Shelter, region: number, index: number) {
   b.section = roof;
   for (const s of [-1, 1]) {
     b.face(0, s * D * 0.5, s > 0 ? 0 : Math.PI);
-    porch(b, kind, H, door, index, accent, moon, region === 0 ? h : undefined);
+    if (!moon && !mesa)
+      porch(
+        b,
+        kind,
+        H,
+        door,
+        index,
+        accent,
+        moon,
+        region === 0 ? h : undefined,
+      );
     if (region === 0) shopfront(b, h, index, s);
   }
   architecture[region]?.decorateLodge(b, h, index, accent);

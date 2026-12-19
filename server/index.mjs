@@ -8,9 +8,12 @@ import { WebSocketServer, WebSocket } from "ws";
 
 const capacity = 16,
   heartbeatMs = 15000,
+  maskedSnapshot = 254,
   finalSnapshot = 255,
   maxPacket = 65536,
-  maxQueue = 1024 * 1024;
+  maxGameQueue = 16 * 1024,
+  maxControlQueue = 1024 * 1024,
+  reloadMessage = "Game updated. Reload this tab.";
 function inRange(value, min, max) {
   return Number.isInteger(value) && value >= min && value <= max;
 }
@@ -28,13 +31,13 @@ function readProfile(value) {
 }
 function send(client, message) {
   if (client.socket.readyState !== WebSocket.OPEN) return;
-  if (client.socket.bufferedAmount > maxQueue) {
-    if (!Buffer.isBuffer(message)) client.socket.terminate();
+  const binary = Buffer.isBuffer(message);
+  const limit = binary ? maxGameQueue : maxControlQueue;
+  if (client.socket.bufferedAmount > limit) {
+    if (!binary) client.socket.terminate();
     return;
   }
-  client.socket.send(
-    Buffer.isBuffer(message) ? message : JSON.stringify(message),
-  );
+  client.socket.send(binary ? message : JSON.stringify(message));
 }
 function reject(client, message = "Invalid request.") {
   send(client, { type: "error", message });
@@ -54,8 +57,28 @@ function broadcastResult(client, data) {
     if (guest?.socket.readyState === WebSocket.OPEN) guest.socket.send(data);
   }
 }
+function relaySnapshot(client, data) {
+  const { game, slot } = client;
+  if (!game?.started || slot !== 0 || data.length < 4) return;
+  const mask = data.readUInt16BE(1);
+  const guestSlots = (1 << game.members.length) - 2;
+  if (!mask || (mask & guestSlots) !== mask) return;
+
+  const guests = game.members.filter(
+    (guest, id) => guest && (mask & (1 << id)) !== 0,
+  );
+  if (!guests.length) return;
+  const frame = data.subarray(2);
+  const extra = guests.length - 1;
+  if (!allowTraffic(client, frame.length * extra, extra)) return;
+
+  frame[0] = slot;
+  for (const guest of guests) send(guest, frame);
+}
 function relay(client, data) {
   if (data.length < 2) return;
+  if (data[0] === maskedSnapshot) return relaySnapshot(client, data);
+  if (data.length > maxPacket + 1) return client.socket.terminate();
   if (data[0] === finalSnapshot) return broadcastResult(client, data);
   const peer = findPeer(client, data[0]);
   if (!peer) return;
@@ -101,6 +124,8 @@ function createRooms(clients, countdown, stunUrl) {
         slot: client.slot,
         seed,
         stunUrl,
+        relayMask: true,
+        version: client.version,
       });
     publish();
   }
@@ -125,6 +150,9 @@ function createRooms(clients, countdown, stunUrl) {
   function enter(client, game) {
     if (!game || game.members.length >= capacity)
       return reject(client, "Room full or no longer available.");
+    if (game.members.length && client.version !== game.members[0].version)
+      return reject(client, reloadMessage);
+
     game.members.push(client);
     client.game = game;
     client.signalled.clear();
@@ -196,6 +224,10 @@ function createRooms(clients, countdown, stunUrl) {
     if (typeof msg.id !== "string" || !/^[a-f0-9]{32}$/.test(msg.id))
       return reject(client);
 
+    if (msg.version !== undefined && msg.version !== 2)
+      return reject(client, reloadMessage);
+
+    client.version = msg.version;
     client.profile = profile;
     client.id = msg.id;
     return list(client);
@@ -220,20 +252,26 @@ function createRooms(clients, countdown, stunUrl) {
   return { handle, leave };
 }
 
+function allowTraffic(client, bytes, frames) {
+  const host = client.game?.started && client.slot === 0;
+  client.bytes += bytes;
+  client.frames += frames;
+
+  const maxBytes = host ? 32 * 1024 * 1024 : 256 * 1024;
+  if (client.bytes <= maxBytes && client.frames <= (host ? 750 : 100))
+    return true;
+  client.socket.terminate();
+  return false;
+}
+
 function receive(client, rooms, data, binary) {
   if (Date.now() >= client.resetAt) {
     client.resetAt = Date.now() + 1000;
     client.controls = client.frames = client.bytes = 0;
   }
 
-  const host = client.game?.started && client.slot === 0;
-  client.bytes += data.length;
-  if (client.bytes > (host ? 32 * 1024 * 1024 : 256 * 1024))
-    return client.socket.terminate();
-  if (binary) {
-    if (++client.frames > (host ? 750 : 100)) return client.socket.terminate();
-    return relay(client, data);
-  }
+  if (!allowTraffic(client, data.length, binary ? 1 : 0)) return;
+  if (binary) return relay(client, data);
   if (++client.controls > 40 || data.length > 16384)
     return client.socket.terminate();
 
@@ -277,7 +315,7 @@ export function attachLobby(server, countdown = 15000) {
   const sockets = new WebSocketServer({
     noServer: true,
     path: "/lobby",
-    maxPayload: maxPacket + 1,
+    maxPayload: maxPacket + 3,
     verifyClient({ origin, req }) {
       if (clients.size >= 256) return false;
       if (!origin) return true;

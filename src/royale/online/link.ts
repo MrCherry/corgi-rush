@@ -1,8 +1,9 @@
 import type { Callbacks, Link, Profile, Round, Room } from "./protocol";
 
-const finalSnapshot = 255,
+const maskedSnapshot = 254,
+  finalSnapshot = 255,
   maxPacket = 65536,
-  maxQueue = 1024 * 1024;
+  maxQueue = 16 * 1024;
 let tabId: string;
 function getId() {
   if (tabId) return tabId;
@@ -22,7 +23,11 @@ function getId() {
 type EventMessage =
   | { type: "rooms"; rooms: Room[] }
   | { type: "room"; room: Room | null; slot: number }
-  | ({ type: "start"; stunUrl?: string } & Round)
+  | ({
+      type: "start";
+      stunUrl?: string;
+      relayMask?: boolean;
+    } & Round)
   | { type: "signal"; from: number; sdp: string }
   | { type: "departed"; slot: number }
   | { type: "error"; message: string };
@@ -97,6 +102,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(scheme + "://" + location.host + "/lobby");
   socket.binaryType = "arraybuffer";
+  let useRelayMask = false;
   const pending: string[] = [];
   const peers = new Map<number, ReturnType<typeof createPeer> | null>();
 
@@ -141,11 +147,12 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
         return callbacks.rooms(msg.rooms);
       case "room":
         return callbacks.room(msg.room, msg.slot);
-      case "start":
-        return start(
-          { room: msg.room, slot: msg.slot, seed: msg.seed },
-          msg.stunUrl,
-        );
+      case "start": {
+        const { room, slot, seed, version } = msg;
+        useRelayMask = slot === 0 && msg.relayMask === true;
+        const round = { room, slot, seed, version };
+        return start(round, msg.stunUrl);
+      }
       case "signal":
         return peers.get(msg.from)?.accept(msg.sdp);
       case "departed":
@@ -157,23 +164,25 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
     }
   }
 
-  function relay(to: number, data: ArrayBuffer) {
+  function relay(to: number, data: ArrayBuffer, mask = 0) {
     if (socket.readyState !== WebSocket.OPEN) return;
-    if (to !== finalSnapshot && socket.bufferedAmount > maxQueue) return;
-    const frame = new Uint8Array(data.byteLength + 1);
+    const offset = mask ? 3 : 1;
+    const frame = new Uint8Array(data.byteLength + offset);
     frame[0] = to;
-    frame.set(new Uint8Array(data), 1);
+    if (mask) new DataView(frame.buffer).setUint16(1, mask);
+    frame.set(new Uint8Array(data), offset);
     socket.send(frame);
   }
 
   function send(to: number, data: ArrayBuffer) {
     if (!peers.has(to) || !data.byteLength || data.byteLength > maxPacket)
       return;
-    if (!peers.get(to)?.send(data)) relay(to, data);
+    if (peers.get(to)?.send(data)) return;
+    if (socket.bufferedAmount <= maxQueue) relay(to, data);
   }
 
   socket.onopen = () => {
-    control({ type: "hello", id: getId(), profile });
+    control({ type: "hello", id: getId(), profile, version: 2 });
     for (const json of pending.splice(0)) socket.send(json);
   };
   socket.onmessage = ({ data }) => {
@@ -207,12 +216,19 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       return { direct, relay: peers.size - direct };
     },
     broadcast(data, reliable = false) {
-      if (reliable) {
-        if (!peers.size || !data.byteLength || data.byteLength > maxPacket)
-          return;
-        return relay(peers.has(0) ? 0 : finalSnapshot, data);
+      if (!peers.size || !data.byteLength || data.byteLength > maxPacket)
+        return;
+      if (reliable && !peers.has(0)) return relay(finalSnapshot, data);
+
+      const congested = socket.bufferedAmount > maxQueue;
+      let mask = 0;
+      for (const [to, peer] of peers) {
+        if (!reliable && peer?.send(data)) continue;
+        if (congested) continue;
+        if (useRelayMask) mask |= 1 << to;
+        else relay(to, data);
       }
-      for (const to of peers.keys()) send(to, data);
+      if (mask) relay(maskedSnapshot, data, mask);
     },
   };
 }

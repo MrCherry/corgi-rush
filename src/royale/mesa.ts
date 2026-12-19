@@ -1,10 +1,13 @@
-import { paintPaths } from "./valley/paths";
+import { footpaths } from "./valley/paths";
+import { groves } from "./groves";
+import { plantDesert } from "./mesa/vegetation";
 import { panoramaGLSL } from "./panorama";
 import * as T from "three";
 import { elevationAt } from "./ground";
 import { elevationGLSL, groundMap } from "./height-map";
 import {
   tiledFloor,
+  terrainBlendEnd,
   terrainGrid,
   landscapeLight,
   ranges,
@@ -66,11 +69,7 @@ function sunset(scene: T.Scene, loader: T.TextureLoader) {
   return clock;
 }
 
-function desert(
-  radius: number,
-  load: (file: string, srgb?: boolean) => T.Texture,
-) {
-  const half = radius + 44;
+function makeGround(radius: number, half: number) {
   const land = terrainGrid(radius, half);
   const position = land.attributes.position;
   const colors = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
@@ -98,14 +97,26 @@ function desert(
     colors.setXYZ(i, value * 1.35, value * 0.93, value * 0.86);
   }
   land.setAttribute("color", colors);
-  paintPaths(3, position, colors);
   land.computeVertexNormals();
+  return land;
+}
+
+function createDesert(
+  radius: number,
+  load: (file: string, srgb?: boolean) => T.Texture,
+  viewer: { value: T.Vector3 },
+  levels: ((focus: T.Vector3) => void)[],
+) {
+  const half = radius + 44;
+  const land = makeGround(radius, half);
+  const paths = footpaths(3);
   const map = load("dry_ground_01");
   const normalMap = load("dry_ground_01-n", false);
   for (const tex of [map, normalMap]) {
     tex.repeat.setScalar((half * 2) / 5.6);
     tex.anisotropy = 8;
   }
+
   const material = new T.MeshStandardMaterial({
     map,
     normalMap,
@@ -116,8 +127,33 @@ function desert(
   const sand = load("red_sand");
   material.onBeforeCompile = (shader) => {
     shader.uniforms.sand = { value: sand };
+    shader.uniforms.viewer = viewer;
+    shader.uniforms.trails = { value: paths.map };
+    shader.vertexShader =
+      `uniform vec3 viewer;
+       attribute vec3 far_position,far_normal,far_color;
+       varying vec3 canyonPoint;
+      ` +
+      shader.vertexShader
+        .replace(
+          "#include <uv_vertex>",
+          `float morph=smoothstep(42.,${terrainBlendEnd}.,distance(viewer,far_position));
+         canyonPoint=mix(position,far_position,morph);
+         vec2 terrainUV=.5+canyonPoint.xz*vec2(1.,-1.)/${2 * half}.;
+         vMapUv=(mapTransform*vec3(terrainUV,1.)).xy;
+         vNormalMapUv=(normalMapTransform*vec3(terrainUV,1.)).xy;`,
+        )
+        .replace(
+          "#include <color_vertex>",
+          "vColor.xyz=mix(color,far_color,morph);",
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          "vec3 objectNormal=mix(normal,far_normal,morph);",
+        )
+        .replace("#include <begin_vertex>", "vec3 transformed=canyonPoint;");
     shader.fragmentShader =
-      "uniform sampler2D sand;\n" +
+      "varying vec3 canyonPoint; uniform sampler2D sand,trails;\n" +
       shader.fragmentShader.replace(
         "#include <map_fragment>",
         `
@@ -127,13 +163,25 @@ function desert(
       vec2 swale=texture2D(sand,p.yx*.137).rg;
       float wash=.54+.16*sin(p.x*1.26+p.y*1.08)+.15*sin(p.x*3.33-p.y*.61)+.14*(swale.x-.24);
       dust*=.94+.49*swale.y;
-      diffuseColor.rgb=mix(diffuseColor.rgb*vec3(1.22,.84,.62),dust,wash);
+      vec2 grain=texture2D(map,p.yx*1.72).rg-vec2(.21);
+      vec3 trail=texture2D(trails,(canyonPoint.xz+grain*.69)/${paths.span}.+.5).rgb;
+      float packedSoil=smoothstep(.04,.88,trail.r);
+      vec3 clay=diffuseColor.rgb*vec3(1.22,.84,.62);
+      float baked=1.;
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+        vec2 edgeUV=abs(vDirectionalShadowCoord[0].xy-.5);
+        baked=smoothstep(.34,.495,max(edgeUV.x,edgeUV.y));
+      #endif
+      vec3 soil=mix(clay,dust,wash*(1.-packedSoil*.88));
+      soil*=mix(vec3(1.),vec3(.77,.71,.64),packedSoil);
+      diffuseColor.rgb=soil*(1.-.195*trail.g)*(1.-.51*trail.b*baked);
     `,
       );
   };
+
   const floor = new T.Mesh(land, material);
   floor.receiveShadow = true;
-  return tiledFloor(floor, 6);
+  return tiledFloor(floor, 8, levels);
 }
 
 // Windblown sand stays low on the trail. Farther away, clusters of grit
@@ -145,10 +193,11 @@ function dust(
   clock: { value: number },
 ) {
   const air = new T.BufferGeometry();
-  const motes = new T.BufferAttribute(new Float32Array(1540 * 3), 3);
+  const motes = new T.BufferAttribute(new Float32Array(4880 * 3), 3);
   for (let i = 0; i < motes.count; i++)
     motes.setXYZ(i, random() * 2 - 1, random(), random() * 2 - 1);
   air.setAttribute("position", motes);
+
   const sand = new T.Points(
     air,
     new T.ShaderMaterial({
@@ -181,8 +230,8 @@ function dust(
         }else{
           p.xz=mod(p.xz*radius+vec2(clock*(2.+.22*sin(phase)),.19*clock)+radius,2.*radius)-radius;
           p.y=.12+position.y*position.y*.91;
-          size=gl_VertexID<686?1200.:66.;
-          strength=(gl_VertexID<686?.073:.42)*(1.-smoothstep(radius-4.,radius,length(p.xz)));
+          size=gl_VertexID<2030?1200.:66.;
+          strength=(gl_VertexID<2030?.073:.42)*(1.-smoothstep(radius-4.,radius,length(p.xz)));
         }
         p.y+=elevationAt(3,p.xz);
         vec4 mv=modelViewMatrix*vec4(p,1.);
@@ -204,6 +253,7 @@ function dust(
       }`,
     }),
   );
+
   sand.frustumCulled = false;
   scene.add(sand);
 }
@@ -218,6 +268,7 @@ export function makeMesa(
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+
   renderer.toneMapping = T.NeutralToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
@@ -234,24 +285,39 @@ export function makeMesa(
     fill,
     new T.HemisphereLight(0xc3e0ff, 0xe29d81, 1.44),
   );
-  scene.fog = new T.FogExp2(0xe59a81, 0.0053);
+  scene.fog = new T.FogExp2(0xe59a81, 0.00354);
   const follow = landscapeLight(key, radius, scene.fog);
+
   const loader = new T.TextureLoader().setPath("/royale/mesa/");
+  const textures = new Map<string, T.Texture>();
   const load = (file: string, srgb = true) => {
+    const saved = textures.get(file);
+    if (saved) return saved;
     const map = loader.load(file + ".webp");
     map.wrapS = map.wrapT = T.RepeatWrapping;
     if (srgb) map.colorSpace = T.SRGBColorSpace;
+    textures.set(file, map);
     return map;
   };
+
   const clock = sunset(scene, loader);
-  scene.add(desert(radius, load), canyon(radius, random, load));
+  const viewer = { value: new T.Vector3() };
+  const levels: ((focus: T.Vector3) => void)[] = [];
+  const floor = createDesert(radius, load, viewer, levels);
+  const cliffs = canyon(radius, random, load);
+  cliffs.name = "Redrock cliffs";
+  scene.add(floor, cliffs);
+  plantDesert(scene, groves(3), load);
   const animate = ranch(scene, radius, random);
   dust(scene, radius, random, clock);
+
   return {
     update(time: number, _dt: number, focus: T.Vector3) {
       follow(focus);
       clock.value = time;
-      animate(time);
+      viewer.value.copy(focus);
+      for (const adjust of levels) adjust(focus);
+      animate(time, focus);
     },
   };
 }

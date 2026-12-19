@@ -128,21 +128,21 @@ export function canyon(
     [4.57, 49, 10, 24, 7],
     [5.01, 40, 3.5, 21, 5],
   ])
-    butte(point(a, radius + d), w, h, b, a + 0.31);
+    butte(point(a, radius + d), w * 1.41, h * 1.67, b * 1.14, a + 0.31);
 
-  for (let i = 0; i < 31; i++) {
-    const a = (TAU * (i + 0.33)) / 31;
+  for (let i = 0; i < 48; i++) {
+    const a = (TAU * (i + 0.33)) / 48;
     const gap = Math.cos(a + 0.27) > 0.965;
     butte(
       point(a, radius + 64 + random() * 11),
-      9 + random() * 9,
-      gap ? 5 + random() * 3 : 7 + random() * 9,
+      12 + random() * 11,
+      gap ? 7 + random() * 3 : 15 + random() * 13,
       5 + random() * 4,
       a,
       16,
     );
   }
-  for (let i = 0; i < 49; i++) {
+  for (let i = 0; i < 86; i++) {
     const a = random() * TAU;
     butte(
       point(a, radius + 14 + random() * 12),

@@ -3,6 +3,7 @@ import R from "@dimforge/rapier3d-compat";
 import { Match, still, type Command } from "../src/royale/match";
 import { createSession } from "../src/royale/online/sync";
 import { Motion } from "../src/royale/motion";
+import { step } from "../src/royale/physics";
 import { elevationAt } from "../src/royale/ground";
 import { doorsOpen } from "../src/royale/drop";
 
@@ -113,6 +114,69 @@ it("applies guest bites once with player damage, remaps notices and shows the tu
       { id: 1, source: 0, value: 25 },
     ]);
     expect(host.pups[1].cooldown).toBeLessThan(0.54);
+  } finally {
+    room.close();
+  }
+});
+
+function shoveGuest(room: ReturnType<typeof startRoom>, side: number) {
+  const host = room.matches[0];
+  const pup = host.pups[1];
+  pup.facing = 0;
+  pup.body.setTranslation(
+    { x: 0, y: elevationAt(host.region, 0, 0) + 0.52, z: 0 },
+    true,
+  );
+  for (let i = 0; i < 3; i++) room.tick();
+
+  pup.body.applyImpulse({ x: side * 36, y: 0, z: 0 }, true);
+  for (let i = 0; i < 3; i++) room.tick();
+  return pup.balance.lean;
+}
+
+it.each([-1, 1])(
+  "shows a guest bracing against a shove from side %i and recovering",
+  (side) => {
+    const room = startRoom(2, false, false);
+    const guest = room.matches[1];
+    try {
+      const lean = shoveGuest(room, side);
+      expect(lean * side).toBeGreaterThan(0.1);
+      expect(guest.player.balance.lean).toBeCloseTo(lean / 3, 2);
+
+      for (let i = 0; i < 2; i++) room.tick();
+      const motion = new Motion();
+      motion.capture(guest, true);
+      motion.sample(guest, 1);
+      expect(motion.dogs[0].pose.brace).toBeCloseTo(lean, 2);
+      expect(motion.dogs[1].pose.brace).toBeCloseTo(0, 2);
+
+      for (let i = 0; i < 60; i++) room.tick();
+      motion.capture(guest);
+      motion.sample(guest, 1);
+      expect(motion.dogs[0].pose.brace).toBeCloseTo(0, 2);
+    } finally {
+      room.close();
+    }
+  },
+);
+
+it("shows the same moving ring and next destination across a storm phase boundary", () => {
+  const room = startRoom(2, false);
+  const [host, guest] = room.matches;
+  try {
+    const end = host.nextCircle!.end;
+    for (let i = 0; i < end / step; i++) host.time += step;
+    for (let i = 0; i < 3; i++) room.tick();
+    expect(guest.nextCircle).toEqual(host.nextCircle);
+    expect(guest.center).toEqual(host.center);
+    expect(guest.radius).toBe(host.radius);
+
+    host.time += step;
+    for (let i = 0; i < 5; i++) room.tick();
+    expect(guest.nextCircle).toEqual(host.nextCircle);
+    expect(guest.center).toEqual(host.center);
+    expect(guest.radius).toBe(host.radius);
   } finally {
     room.close();
   }

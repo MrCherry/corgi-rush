@@ -3,6 +3,7 @@ import { packSize } from "../match";
 import type { Jumper } from "../drop";
 import type R from "@dimforge/rapier3d-compat";
 
+const leanScale = 256;
 const signals: Signal[] = [
   "jump",
   "bite",
@@ -108,6 +109,10 @@ export class SnapshotWriter {
     this.view.setFloat32(this.offset, n);
     this.offset += 4;
   }
+  private writeTime(seconds: number) {
+    this.view.setFloat64(this.offset, seconds);
+    this.offset += 8;
+  }
   private writePoint(p: Point) {
     this.word(Math.round(p.x * 64));
     this.word(Math.round(p.y * 64));
@@ -129,6 +134,7 @@ export class SnapshotWriter {
     this.writePoint(p.pos);
     this.writePoint(p.velocity);
     this.float(p.facing);
+    this.byte(Math.round(p.balance.lean * leanScale));
     this.byte(flags.reduce((mask, k, i) => mask | (+p[k] << i), 0));
     this.byte(p.place);
     this.byte(p.kos);
@@ -200,7 +206,7 @@ export class SnapshotWriter {
   ) {
     this.offset = 0;
     this.uint(tick);
-    this.float(m.time);
+    this.writeTime(m.time);
     this.byte(m.alive);
     this.byte(+m.done + 2 * +m.storm + 4 * +m.final);
     this.byte(m.event + 1);
@@ -275,6 +281,12 @@ export class SnapshotReader {
     if (!Number.isFinite(n)) throw new RangeError("Invalid snapshot number");
     return n;
   }
+  private readTime() {
+    this.offset += 8;
+    const time = this.view.getFloat64(this.offset - 8);
+    if (!Number.isFinite(time)) throw new RangeError("Invalid match time");
+    return time;
+  }
   private remap(id: number) {
     if (id >= packSize) throw new RangeError("Invalid seat");
     if (id === this.slot) return 0;
@@ -310,10 +322,19 @@ export class SnapshotReader {
     if (!this.byte()) return;
     const pos = this.readPoint(),
       velocity = this.readPoint(),
-      facing = this.float();
+      facing = this.float(),
+      lean = this.signed() / leanScale;
     const fields = this.readStats();
     const seat = flying ? this.readSeat() : undefined;
-    return { pos, velocity, facing, fields, seat, tumble: this.readTumble() };
+    return {
+      pos,
+      velocity,
+      facing,
+      lean,
+      fields,
+      seat,
+      tumble: this.readTumble(),
+    };
   }
 
   private readStats() {
@@ -390,7 +411,7 @@ export class SnapshotReader {
   }
   decode(m: Match) {
     const tick = this.uint(),
-      time = this.float(),
+      time = this.readTime(),
       alive = this.byte(),
       bits = this.byte();
     const event = this.byte() - 1,

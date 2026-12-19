@@ -40,9 +40,27 @@ try {
 } catch {
   /* Local storage may be disabled. */
 }
+
+let previousQuality: number | undefined;
+if (new URLSearchParams(globalThis.location?.search).get("quality") === "low") {
+  previousQuality = prefs.quality;
+  prefs.quality = 0;
+}
+
+export function selectQuality(quality: number) {
+  prefs.quality = quality;
+  if (previousQuality === undefined) return;
+
+  previousQuality = undefined;
+  const url = new URL(location.href);
+  url.searchParams.delete("quality");
+  history.replaceState(history.state, "", url);
+}
+
 export function save() {
   try {
-    localStorage.setItem("pinepeak-v2", JSON.stringify(prefs));
+    const quality = previousQuality ?? prefs.quality;
+    localStorage.setItem("pinepeak-v2", JSON.stringify({ ...prefs, quality }));
   } catch {
     /* Keep the session playable. */
   }

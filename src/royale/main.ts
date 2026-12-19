@@ -300,6 +300,7 @@ document.addEventListener("click", (e) => {
 modal.addEventListener("input", (e) => {
   const input = e.target as HTMLInputElement;
   const option = input.dataset.option;
+
   if (
     option === "shake" ||
     option === "meter" ||
@@ -313,7 +314,7 @@ modal.addEventListener("input", (e) => {
     prefs.sensitivity = Number(input.value);
     input.nextElementSibling!.textContent = input.value + "%";
   } else if (option === "quality") {
-    prefs.quality = Number(input.value);
+    ui.selectQuality(Number(input.value));
     stage?.resize();
   } else if (
     option === "music" ||
@@ -329,6 +330,7 @@ modal.addEventListener("input", (e) => {
     }
     mix();
   }
+
   save();
 });
 modal.addEventListener("change", (e) => {

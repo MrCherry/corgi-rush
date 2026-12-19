@@ -1,3 +1,4 @@
+import { randomAppearance, type Appearance } from "./appearance";
 import { CatView } from "./cat-view";
 import { loadCatCoats } from "./cat-coat";
 import { coats } from "./coats";
@@ -75,7 +76,7 @@ export class Stage {
   private time = 0;
   private shake = 0;
   private dress = false;
-  private avatar = "";
+  private avatars: string[] = [];
   private face = 0;
   private dancing = false;
   private danceHeading = 0;
@@ -99,21 +100,22 @@ export class Stage {
     [this.makeDog] = await Promise.all([loadDogs(), loadCatCoats()]);
     this.change();
     for (let i = 1; i < packSize; i++) {
-      const dog = this.makeDog(
-        i,
-        scarves[i % scarves.length],
-        i % coats.length,
-      );
-      this.dogs.push(dog);
-      this.actors.add(dog.root);
+      this.change(i, {
+        ...randomAppearance(),
+        bandana: i % scarves.length,
+        coat: i % coats.length,
+      });
     }
     this.resize();
   }
-  change() {
-    const key = prefs.coat + "-" + prefs.bandana;
-    if (this.avatar === key) return;
-    this.avatar = key;
-    const old = this.dogs[0];
+  change(
+    seat = 0,
+    look: Appearance & { coat: number; bandana: number } = prefs,
+  ) {
+    const key = [look.coat, look.bandana, look.sex, look.ears].join("-");
+    if (this.avatars[seat] === key) return;
+    this.avatars[seat] = key;
+    const old = this.dogs[seat];
     if (old) {
       this.actors.remove(old.root);
       old.root.traverse((node) => {
@@ -123,8 +125,14 @@ export class Stage {
         }
       });
     }
-    this.dogs[0] = this.makeDog(0, scarves[prefs.bandana] ?? -1, prefs.coat);
-    this.actors.add(this.dogs[0].root);
+    const dog = this.makeDog(
+      seat,
+      scarves[look.bandana] ?? -1,
+      look.coat,
+      look,
+    );
+    this.dogs[seat] = dog;
+    this.actors.add(dog.root);
   }
   resize() {
     if (this.arena)

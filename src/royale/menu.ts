@@ -1,9 +1,14 @@
+import { defaultAppearance } from "./appearance";
 import { coats } from "./coats";
 import { icon, mouseKey, type Icon } from "./icons";
 import { regions } from "./regions";
 import { scarves } from "./match";
 
+const sexes = ["male", "female"] as const;
+const ears = ["up", "left", "right"] as const;
+
 const defaults = {
+  ...defaultAppearance,
   region: 0,
   valleyLaunch: true,
   coat: 0,
@@ -28,6 +33,8 @@ const defaults = {
 export const prefs = { ...defaults };
 try {
   const loaded = JSON.parse(localStorage.getItem("pinepeak-v2") || "{}");
+  if (!sexes.includes(loaded.sex)) delete loaded.sex;
+  if (!ears.includes(loaded.ears)) delete loaded.ears;
   if (loaded.dogs === undefined) loaded.dogs = loaded.effects;
   if (!loaded.valleyLaunch) delete loaded.region;
   for (const [key, value] of Object.entries(defaults))
@@ -73,6 +80,14 @@ export function mount() {
     <div class="sheet">
       <h2>My corgi</h2>
       <div id="records"></div>
+      <div class="traits">
+        <div><h3>Sex</h3>
+          <div class="choices" id="sex"><button data-action="sex-male">Male</button><button data-action="sex-female">Female</button></div>
+        </div>
+        <div><h3>Ears</h3>
+          <div class="choices" id="ears"><button data-action="ears-up">Both up</button><button data-action="ears-left">Left flop</button><button data-action="ears-right">Right flop</button></div>
+        </div>
+      </div>
       <h3>Coat</h3>
       <div class="choices" id="coats">${coats.map(({ name, swatch }, i) => `<button data-action="coat-${i}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="${swatch}"/><path d="M3 18 Q12 16 19 3.5 A11 11 0 0 1 3 18" fill="#efb069"/><path d="M5 20 Q17 17 22 8 A11 11 0 0 1 5 20" fill="#fff3da"/><circle cx="12" cy="12" r="11" fill="none" stroke="#fff6"/></svg>${name}</button>`).join("")}</div>
       <h3>Bandana</h3>
@@ -144,10 +159,24 @@ export function arenas() {
 export function audioIcon() {
   el("audio-button").innerHTML = audioButton();
 }
+export function selectLook(action: string) {
+  const [option, value] = action.split("-");
+  if (option === "coat") prefs.coat = Number(value);
+  else if (option === "color") prefs.bandana = Number(value);
+  else if (option === "sex")
+    prefs.sex = sexes.find((sex) => sex === value) ?? prefs.sex;
+  else if (option === "ears")
+    prefs.ears = ears.find((style) => style === value) ?? prefs.ears;
+  else return false;
+  return true;
+}
+
 export function dress() {
   el("records").innerHTML =
     `${icon("trophy")} ${prefs.wins} wins <span>·</span> ${prefs.kos} KOs <span>·</span> Best ${prefs.best ? "#" + prefs.best : "—"}`;
   for (const [section, value] of [
+    ["sex", sexes.indexOf(prefs.sex)],
+    ["ears", ears.indexOf(prefs.ears)],
     ["colors", prefs.bandana],
     ["coats", prefs.coat],
   ] as const) {

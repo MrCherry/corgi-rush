@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import { Quaternion, Vector3, type SkinnedMesh } from "three";
+import { Quaternion, Vector3, SkinnedMesh } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { loadDogs, type DogPose } from "../src/royale/dog";
+import type { Appearance } from "../src/royale/appearance";
 import { teeth } from "../src/royale/fangs";
 
 let createDog: Awaited<ReturnType<typeof loadDogs>>;
@@ -24,8 +25,8 @@ beforeAll(async () => {
   }
 });
 
-function rig(hz = 120, id = 0) {
-  const dog = createDog(id, 0xff1525, id % 4);
+function rig(hz = 120, id = 0, look?: Appearance) {
+  const dog = createDog(id, 0xff1525, id % 4, look);
   const dt = 1 / hz;
   const joint = (name: string) => dog.root.getObjectByName(name)!;
   const position = (name: string) =>
@@ -48,6 +49,32 @@ function rig(hz = 120, id = 0) {
     dog.root.updateMatrixWorld(true);
   }
   return { dt, joint, position, pose, root: dog.root, dog };
+}
+
+function getSkin(dog: ReturnType<typeof rig>) {
+  const mesh = dog.joint("Shortstack");
+  if (!(mesh instanceof SkinnedMesh)) throw new Error("Missing dog skin");
+  return mesh;
+}
+
+function findEarTip(mesh: SkinnedMesh, side: number) {
+  const points = mesh.geometry.getAttribute("position");
+  let top = -1;
+  for (let i = 0; i < points.count; i++) {
+    if (side * points.getX(i) <= 0) continue;
+    if (top < 0 || points.getY(i) > points.getY(top)) top = i;
+  }
+  return top;
+}
+
+function findFlank(mesh: SkinnedMesh, z: number) {
+  const points = mesh.geometry.getAttribute("position");
+  let widest = -1;
+  for (let i = 0; i < points.count; i++) {
+    if (Math.abs(points.getZ(i) - z) >= 0.03 || points.getY(i) >= 1.1) continue;
+    if (widest < 0 || points.getX(i) > points.getX(widest)) widest = i;
+  }
+  return widest;
 }
 
 function rolledParts(rotation: Quaternion) {
@@ -73,6 +100,55 @@ function rolledParts(rotation: Quaternion) {
 }
 
 describe("Pembroke animation", () => {
+  it.each(["left", "right"] as const)(
+    "folds only the %s ear and lets the tip swing during a run",
+    (ears) => {
+      const upright = rig();
+      const folded = rig(120, 0, { sex: "male", ears });
+      upright.pose({});
+      folded.pose({});
+      const mesh = getSkin(folded);
+      const baseline = getSkin(upright);
+
+      const side = ears === "left" ? 1 : -1;
+      for (const sign of [side, -side]) {
+        const top = findEarTip(mesh, sign);
+        const delta = mesh
+          .getVertexPosition(top, new Vector3())
+          .sub(baseline.getVertexPosition(top, new Vector3()));
+        if (sign === side) expect(delta.y).toBeLessThan(-0.09);
+        else expect(delta.length()).toBeLessThan(0.001);
+      }
+
+      const tip = folded.joint(side === 1 ? "tuftL" : "tuftR");
+      const angles = Array.from({ length: 120 }, () => {
+        folded.pose({ speed: 6 });
+        return tip.rotation.x;
+      });
+      expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(0.12);
+    },
+  );
+
+  it("narrows the female chest and cheeks without moving the paws", () => {
+    const female = rig(60, 2, { sex: "female", ears: "up" });
+    const male = rig(60, 2, { sex: "male", ears: "up" });
+    female.pose({});
+    male.pose({});
+    const mesh = getSkin(female);
+    const baseline = getSkin(male);
+
+    for (const z of [0.32, 0.8]) {
+      const widest = findFlank(mesh, z);
+      expect(mesh.getVertexPosition(widest, new Vector3()).x).toBeLessThan(
+        baseline.getVertexPosition(widest, new Vector3()).x - 0.01,
+      );
+    }
+    for (const paw of ["pawFL", "pawFR", "pawBL", "pawBR"])
+      expect(female.position(paw).distanceTo(male.position(paw))).toBeLessThan(
+        0.001,
+      );
+  });
+
   it.each([30, 60, 120])(
     "plants paws on a translating aircraft at %i Hz",
     (hz) => {

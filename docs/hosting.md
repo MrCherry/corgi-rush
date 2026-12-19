@@ -19,6 +19,12 @@ play.example.org {
 
 Serve the game at the origin root. Preserve the public Host including any nonstandard port, the browser Origin and the WebSocket upgrade. Allow idle connections for at least 60 seconds. HTTPS clients use WSS automatically. Run a single instance per lobby. Rooms live in memory and disappear at restart. Limit connection bursts at the proxy and disable access logs if you need to avoid retaining addresses and invite URLs.
 
+## When the lobby is unavailable
+
+If the game loads but Play Online cannot connect, check the `/lobby` WebSocket request in the browser's Network panel. A successful upgrade returns HTTP 101. An HTML response with HTTP 200 means the request reached a page handler. Restart any preview process that was already running when you updated the game or its Vite configuration. If the site serves only static files, run `npm run host` and forward WebSocket upgrades to that process.
+
+The lobby retries on the same origin after one second, doubling the delay up to 30 seconds. Reconnect starts a new attempt immediately. The lobby also retries when the browser comes back online. Players who lose their connection in a waiting room must create or join a room again. Closing the lobby or starting a match stops the retries.
+
 ## Direct connections
 
 By default, the game tries direct WebRTC links without contacting any external service. To help players on different networks connect directly, set `STUN_URL` to a trusted STUN endpoint before starting the server. Replace the example hostname with your own.
@@ -40,8 +46,8 @@ The browser generates a random 128-bit tab ID, saved in session storage when ava
 
 ## Operating limits and checks
 
-One process accepts up to 256 sockets and 16 participants per room. Every 15 seconds it checks registration and pongs. Per socket per second, allow up to 40 controls of at most 16 KiB each, 100 guest or 750 host binary frames, and 256 KiB total inbound for guests or 32 MiB for active hosts. Excess traffic disconnects the sender. Relay queues above 1 MiB drop ordinary game frames. Size bandwidth for a fully relayed room at 15 copies of each host snapshot, typically 20 snapshots per second.
+One process accepts up to 256 sockets and 16 participants per room. Every 15 seconds it checks registration and pongs. Each new connection gets at least 15 seconds to register. Per socket per second, allow up to 40 controls of at most 16 KiB each, 100 guest or 750 host binary frames, and 256 KiB total inbound for guests or 32 MiB for active hosts. Excess traffic disconnects the sender. Relay queues above 1 MiB drop ordinary game frames. Size bandwidth for a fully relayed room at 15 copies of each host snapshot, typically 20 snapshots per second.
 
 For capacity planning, four local 16-seat simulations on an Apple M4 Max used about 3.2–3.5 Mbit/s of outgoing game data at the host. This excludes encryption, packet headers, initial downloads and rendering. Budget more upload capacity on the host. In relay mode the server also receives and forwards that traffic. Guests send 11-byte input messages at 30 Hz. Direct links go to the host only. All clients should load the same build.
 
-Run `npm test -- tests/transport.test.ts tests/royale-network.test.ts tests/sync.test.ts` for loopback integration checks. These use 16 real WebSocket connections for the burst test and a test peer for WebRTC state transitions. To check a browser deployment, join from two devices, confirm the same countdown and arena, and open the pause screen to check direct and relayed counts. Repeat with UDP blocked to verify relay. Disconnect the host to check guest recovery.
+Run `npm test -- tests/transport.test.ts tests/royale-lobby.test.ts tests/royale-network.test.ts tests/sync.test.ts` for loopback integration checks. These use 16 real WebSocket connections for the burst test and a test peer for WebRTC state transitions. To check a browser deployment, join from two devices, confirm the same countdown and arena, and open the pause screen to check direct and relayed counts. Repeat with UDP blocked to verify relay. Disconnect the host to check guest recovery.

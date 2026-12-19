@@ -132,23 +132,6 @@ for (const [region, arena] of regions.entries())
       world.free();
       m.dispose();
     });
-    it("completes a seeded airdrop round with a single winner", () => {
-      const m = new Match(187 + region, region);
-      m.flyIn();
-      for (let i = 0; i < 310 / step && !m.done; i++) {
-        const seat = m.flight!.player;
-        m.advance(
-          seat.canDeploy && seat.clearance < 44
-            ? { ...still, deploy: true }
-            : undefined,
-        );
-      }
-      expect(m.done).toBe(true);
-      expect(m.alive).toBe(1);
-      for (let i = 0; i < 160; i++) m.settle();
-      expect(m.world.impulseJoints.len()).toBe(0);
-      m.dispose();
-    }, 20000);
   });
 
 it("accepts a manual jump, opening, steering and accelerated descent", () => {

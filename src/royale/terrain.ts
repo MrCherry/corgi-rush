@@ -1,4 +1,5 @@
 import { distanceToWash } from "./mesa/wash";
+import { sampleBasins } from "./moon/basins";
 import { regions } from "./regions";
 
 export const axes = [0.18, 1.14, -0.64, -1.34, 0.57, -0.29];
@@ -100,6 +101,7 @@ export function elevationAt(region: number, x: number, z: number) {
     land = Math.max(0, land - incision);
   }
 
+  if (region === 5) land += sampleBasins(x, z);
   const bank = region === 4 ? smooth(10, 48, Math.abs(p.z)) : 1;
   return (
     land * bank * smooth(23, 54, radius) * (1 - smooth(size - 23, size, radius))

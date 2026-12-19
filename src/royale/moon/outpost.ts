@@ -1,4 +1,4 @@
-import { addArray } from "./surface";
+import { addArray, addReceiver } from "./surface";
 import * as THREE from "three";
 import { Batch, point, TAU } from "../valley/geometry";
 
@@ -170,47 +170,7 @@ function dish(batch: Batch, lights: Batch) {
   tube(batch, new V(0, 0.46, 0), 1.92, 0.93, slate);
   taper(batch, 0, 2.67, 0, 1.28, 0.52, 3.84, frost);
   tube(batch, new V(0, 4.24, 0), 0.79, 0.79, amber);
-  const normal = new V(0.68, 0.72, 0.16).normalize();
-  const lateral = new V(0, 0, 1).cross(normal).normalize();
-  const cross = lateral.clone().cross(normal);
-  const focus = new V(0, 5.03, 0);
-  const surface = (a: number, r: number) =>
-    focus
-      .clone()
-      .addScaledVector(lateral, Math.cos(a) * r)
-      .addScaledVector(cross, Math.sin(a) * r)
-      .addScaledVector(normal, r * r * 0.117);
-  for (let n = 0; n < 28; n++) {
-    const a = (n * TAU) / 28,
-      next = ((n + 1) * TAU) / 28;
-    for (let j = 0; j < 5; j++) {
-      const r = j * 0.758,
-        s = (j + 1) * 0.758;
-      batch.face(
-        n % 2 ? frost : 0xc2cede,
-        surface(a, r),
-        surface(a, s),
-        surface(next, s),
-        surface(next, r),
-      );
-    }
-    batch.beam(surface(a, 3.79), surface(next, 3.79), 0.062, slate);
-    if (n % 7 === 0)
-      batch.beam(
-        surface(a, 3.72),
-        surface(0, 0).addScaledVector(normal, 3.23),
-        0.048,
-        alloy,
-      );
-  }
-  tube(
-    lights,
-    focus.clone().addScaledVector(normal, 3.23),
-    0.25,
-    0.42,
-    cyan,
-    normal,
-  );
+  addReceiver(batch, lights, 4.33, 2.5);
 }
 
 function lander(b: Batch, lights: Batch) {
@@ -342,6 +302,39 @@ function addPod(
   scene.add(glass);
 }
 
+function addFuelDepot(hull: Batch, lamp: Batch, angle: number, radius: number) {
+  for (const [i, offset] of [-21, -13, 17].entries()) {
+    const center = point(angle + offset / (radius + 10), radius + 10);
+    hull.at(center, -angle);
+    lamp.at(center, -angle);
+
+    const height = 10 + 3 * i;
+    const r = 2.2 + i * 0.19;
+    tube(hull, new V(0, height * 0.5, 0), r, height, frost);
+    hull.piece(dome, new V(0, height, 0), new V(r, 1.53, r), frost);
+    tube(hull, new V(0, 0.84, 0), r + 0.38, 1.72, slate);
+    tube(hull, new V(0, height * 0.63, 0), r + 0.05, 1.73, amber);
+    for (const y of [2.4, height * 0.43, height - 0.41]) {
+      tube(hull, new V(0, y, 0), r + 0.08, 0.28, alloy);
+    }
+
+    tube(lamp, new V(0, height - 0.41, 0), r + 0.12, 0.14, tangerine);
+    tube(hull, new V(0, height + 1.52, 0), 0.48, 0.67, slate);
+    tube(lamp, new V(0, height + 1.97, 0), 0.19, 0.25, rose);
+
+    for (const side of [-1, 1])
+      tube(
+        hull,
+        new V(side * 0.48, height * 0.5, r + 0.22),
+        0.14,
+        height,
+        slate,
+      );
+    for (let j = 0; j < height; j++)
+      hull.box(0, j + 0.58, r + 0.28, 1.02, 0.08, 0.08, alloy);
+  }
+}
+
 function addResearchStations(
   scene: THREE.Scene,
   hull: Batch,
@@ -376,21 +369,27 @@ export function makeOutpost(
   const hull = new Batch(),
     lamp = new Batch();
   addResearchStations(scene, hull, lamp, radius, random);
+
   for (const [angle, scale, decorate] of [
-    [0.375, 0.86, rocket],
-    [-0.752, 1.07, habitat],
-    [1.264, 1.19, dish],
-    [1.94, 1.23, lander],
-    [2.67, 0.77, rocket],
-    [3.32, 1.06, habitat],
-    [4.23, 1.17, dish],
-    [5.17, 1.26, lander],
+    [0.375, 2.03, rocket],
+    [-0.752, 1.53, habitat],
+    [1.264, 2.19, dish],
+    [1.39, 1.3, dish],
+    [1.94, 1.81, lander],
+    [2.67, 1.78, rocket],
+    [3.32, 1.77, habitat],
+    [4.23, 1.39, dish],
+    [4.36, 2.35, dish],
+    [4.49, 1.3, dish],
+    [5.17, 1.75, lander],
   ] as const) {
-    const origin = point(angle, radius + 8.5);
+    if (decorate === rocket) addFuelDepot(hull, lamp, angle, radius);
+    const origin = point(angle, radius + 11);
     hull.at(origin, -angle, scale);
     lamp.at(origin, -angle, scale);
     decorate(hull, lamp);
   }
+
   addMarkers(hull, lamp, radius, random);
   const station = new THREE.Mesh(
     hull.geometry(),

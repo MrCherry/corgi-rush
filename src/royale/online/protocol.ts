@@ -13,6 +13,7 @@ export interface Room {
   startsAt: number;
 }
 export interface Round {
+  version?: number;
   room: Room;
   slot: number;
   seed: number;

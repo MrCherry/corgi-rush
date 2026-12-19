@@ -40,11 +40,14 @@ export function createOnlineRound(
     room.bots,
     link.send,
     broadcast,
+    round.version === 2,
   );
   match.flyIn();
+
   let closed = false;
   callbacks.packet = session.receive;
   callbacks.departed = session.departed;
+
   callbacks.closed = () => {
     if (closed || match.done) return;
     // The host can leave after sending the result but before our next frame.

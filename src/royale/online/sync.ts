@@ -8,9 +8,15 @@ import {
 } from "../match";
 import { Tumble, yaw } from "../physics";
 import { SnapshotReader, SnapshotWriter, type Snapshot } from "./codec";
+import {
+  cadence,
+  readTick,
+  receiptBytes,
+  GuestHistory,
+  HostHistory,
+} from "./delta";
 import type R from "@dimforge/rapier3d-compat";
 
-const cadence = 3;
 const actions = ["bite", "jump", "deploy", "dance", "rage"] as const;
 const inputSize = 11;
 
@@ -20,8 +26,15 @@ function accumulate(previous: Command, next: Command) {
   return command;
 }
 
-function encodeCommand(tick: number, c: Command, previous?: DataView) {
-  const view = new DataView(new ArrayBuffer(inputSize));
+function encodeCommand(
+  tick: number,
+  c: Command,
+  previous?: DataView,
+  history?: GuestHistory,
+) {
+  const view = new DataView(
+    new ArrayBuffer(inputSize + (history ? receiptBytes : 0)),
+  );
   view.setUint32(0, tick);
   view.setInt8(4, Math.round(c.x * 127));
   view.setInt8(5, Math.round(c.z * 127));
@@ -43,6 +56,7 @@ function encodeCommand(tick: number, c: Command, previous?: DataView) {
     view.setUint8(9, previous.getUint8(8));
     view.setUint8(10, previous.getUint8(9));
   }
+  history?.writeReceipt(view);
   return view;
 }
 function decodeCommand(view: DataView, elapsed: number) {
@@ -64,7 +78,9 @@ function createHost(
   humans: number,
   bots: boolean,
   broadcast: (data: ArrayBuffer) => void,
+  compact: boolean,
 ) {
+  const history = compact ? new HostHistory(humans) : undefined;
   const writer = new SnapshotWriter();
   const commands: Command[] = Array(humans).fill(still);
   const sequences = new Uint32Array(humans);
@@ -79,10 +95,15 @@ function createHost(
   }
 
   function receive(from: number, data: ArrayBuffer) {
-    if (!isGuest(from) || data.byteLength !== inputSize) return;
+    if (
+      !isGuest(from) ||
+      data.byteLength !== inputSize + (history ? receiptBytes : 0)
+    )
+      return;
     const view = new DataView(data);
     const seq = view.getUint32(0);
     if (seq <= sequences[from]) return;
+    history?.confirm(from, view);
     const command = decodeCommand(view, seq - sequences[from]);
     sequences[from] = seq;
     seen[from] = tick;
@@ -118,7 +139,8 @@ function createHost(
   }
 
   function publish() {
-    const frame = writer.encode(match, tick, events, previousTick, previous);
+    const full = writer.encode(match, tick, events, previousTick, previous);
+    const frame = history && !match.done ? history.encode(tick, full) : full;
     const copies = match.done ? 3 : 1;
     for (let i = 0; i < copies; i++) broadcast(frame);
     previous = events;
@@ -127,7 +149,9 @@ function createHost(
   }
 
   function departed(id: number) {
-    if (isGuest(id)) leaving.add(id);
+    if (!isGuest(id)) return;
+    history?.remove(id);
+    leaving.add(id);
   }
   return { advance, receive, departed };
 }
@@ -232,7 +256,9 @@ function createGuest(
   m: Match,
   slot: number,
   send: (to: number, data: ArrayBuffer) => void,
+  compact: boolean,
 ) {
+  const history = compact ? new GuestHistory() : undefined;
   let tick = 0,
     remaining = 0;
   let pending: Command = still;
@@ -256,9 +282,13 @@ function createGuest(
 
   function readSnapshots() {
     for (const data of inbox) {
-      if (target && new DataView(data).getUint32(0) <= target.tick) continue;
+      const tick = readTick(data);
+      if (target && tick <= target.tick) continue;
       try {
-        const next = new SnapshotReader(data, slot).decode(m);
+        const bytes = history ? history.decode(tick, data) : data;
+        if (!bytes) continue;
+        const next = new SnapshotReader(bytes, slot).decode(m);
+        if (!next.fields.done) history?.remember(tick, bytes);
         remaining = !target || next.fields.done ? 1 : cadence;
         if (next.previousTick > (target?.tick ?? 0))
           m.events.push(...next.previous);
@@ -274,14 +304,14 @@ function createGuest(
 
   function advance(command: Command) {
     if (m.done) return;
+    if (inbox.length) readSnapshots();
     m.player.input = command;
     pending = accumulate(pending, command);
     if (++tick % 2 === 0) {
-      previous = encodeCommand(tick, pending, previous);
+      previous = encodeCommand(tick, pending, previous, history);
       send(0, previous.buffer);
       pending = still;
     }
-    if (inbox.length) readSnapshots();
     if (target && remaining > 0) applySnapshot(m, target, 1 / remaining--);
   }
   return { advance, receive, departed(_slot: number) {} };
@@ -294,9 +324,10 @@ export function createSession(
   bots: boolean,
   send: (to: number, data: ArrayBuffer) => void,
   broadcast: (data: ArrayBuffer) => void,
+  compact = true,
 ) {
   match.configureSeats(slot, humans, bots);
   return slot === 0
-    ? createHost(match, humans, bots, broadcast)
-    : createGuest(match, slot, send);
+    ? createHost(match, humans, bots, broadcast, compact)
+    : createGuest(match, slot, send, compact);
 }

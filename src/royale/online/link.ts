@@ -1,0 +1,199 @@
+import type { Callbacks, Link, Profile, Round, Room } from "./protocol";
+
+const maxPacket = 65536,
+  maxQueue = 1024 * 1024;
+let tabId: string;
+function getId() {
+  if (tabId) return tabId;
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  try {
+    const key = "rush.session";
+    const saved = sessionStorage.getItem(key);
+    if (saved && /^[a-f0-9]{32}$/.test(saved)) return (tabId = saved);
+    sessionStorage.setItem(key, id);
+  } catch {
+    return (tabId = id);
+  }
+  return (tabId = id);
+}
+type EventMessage =
+  | { type: "rooms"; rooms: Room[] }
+  | { type: "room"; room: Room | null; slot: number }
+  | ({ type: "start" } & Round)
+  | { type: "signal"; from: number; sdp: string }
+  | { type: "departed"; slot: number }
+  | { type: "error"; message: string };
+
+function createPeer(
+  offer: boolean,
+  signal: (sdp: string) => void,
+  receive: (data: ArrayBuffer) => void,
+) {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const channel = pc.createDataChannel("game", {
+    negotiated: true,
+    id: 0,
+    ordered: false,
+    maxRetransmits: 0,
+  });
+
+  channel.binaryType = "arraybuffer";
+  channel.onmessage = ({ data }) => {
+    if (
+      data instanceof ArrayBuffer &&
+      data.byteLength &&
+      data.byteLength <= maxPacket
+    )
+      receive(data);
+  };
+
+  function close() {
+    channel.onmessage = null;
+    pc.onicecandidate = null;
+    pc.close();
+  }
+
+  channel.onerror = channel.onclose = close;
+  pc.onconnectionstatechange = () => {
+    if (["failed", "disconnected"].includes(pc.connectionState)) close();
+  };
+  pc.onicecandidate = ({ candidate }) => {
+    if (!candidate && pc.localDescription) signal(pc.localDescription.sdp);
+  };
+
+  async function negotiate(sdp?: string) {
+    if (sdp !== undefined)
+      await pc.setRemoteDescription({ type: offer ? "answer" : "offer", sdp });
+    if (sdp === undefined || !offer) await pc.setLocalDescription();
+  }
+
+  if (offer) negotiate().catch(close);
+  return {
+    close,
+    accept(sdp: string) {
+      negotiate(sdp).catch(close);
+    },
+    send(data: ArrayBuffer) {
+      if (channel.readyState !== "open" || channel.bufferedAmount > maxQueue)
+        return false;
+      try {
+        channel.send(data);
+        return true;
+      } catch {
+        close();
+        return false;
+      }
+    },
+  };
+}
+
+export function connect(profile: Profile, callbacks: Callbacks): Link {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const socket = new WebSocket(scheme + "://" + location.host + "/lobby");
+  socket.binaryType = "arraybuffer";
+  const pending: string[] = [];
+  const peers = new Map<number, ReturnType<typeof createPeer> | null>();
+
+  function control(message: object) {
+    const json = JSON.stringify(message);
+    if (socket.readyState === WebSocket.CONNECTING && pending.length < 16)
+      pending.push(json);
+    else if (socket.readyState === WebSocket.OPEN) socket.send(json);
+  }
+
+  function clear() {
+    for (const peer of peers.values()) peer?.close();
+    peers.clear();
+  }
+
+  function start(round: Round) {
+    clear();
+    round.room.players.forEach((_, to) => {
+      if ((round.slot === 0) === (to === 0)) return;
+      if (typeof RTCPeerConnection === "undefined") {
+        peers.set(to, null);
+        return;
+      }
+      try {
+        const peer = createPeer(
+          round.slot === 0,
+          (sdp) => control({ type: "signal", to, sdp }),
+          (data) => callbacks.packet(to, data),
+        );
+        peers.set(to, peer);
+      } catch {
+        peers.set(to, null);
+      }
+    });
+    callbacks.start(round);
+  }
+
+  function onControl(msg: EventMessage) {
+    switch (msg.type) {
+      case "rooms":
+        return callbacks.rooms(msg.rooms);
+      case "room":
+        return callbacks.room(msg.room, msg.slot);
+      case "start":
+        return start({ room: msg.room, slot: msg.slot, seed: msg.seed });
+      case "signal":
+        return peers.get(msg.from)?.accept(msg.sdp);
+      case "departed":
+        peers.get(msg.slot)?.close();
+        peers.delete(msg.slot);
+        return callbacks.departed(msg.slot);
+      case "error":
+        return callbacks.error(msg.message);
+    }
+  }
+
+  function send(to: number, data: ArrayBuffer) {
+    if (!peers.has(to) || !data.byteLength || data.byteLength > maxPacket)
+      return;
+    if (peers.get(to)?.send(data)) return;
+    if (
+      socket.readyState !== WebSocket.OPEN ||
+      socket.bufferedAmount > maxQueue
+    )
+      return;
+    const frame = new Uint8Array(data.byteLength + 1);
+    frame[0] = to;
+    frame.set(new Uint8Array(data), 1);
+    socket.send(frame);
+  }
+
+  socket.onopen = () => {
+    control({ type: "hello", id: getId(), profile });
+    for (const json of pending.splice(0)) socket.send(json);
+  };
+  socket.onmessage = ({ data }) => {
+    if (typeof data === "string") return onControl(JSON.parse(data));
+    const from = new Uint8Array(data)[0];
+    if (peers.has(from)) callbacks.packet(from, data.slice(1));
+  };
+  socket.onerror = () => callbacks.error("Cannot reach the lobby.");
+  socket.onclose = () => {
+    clear();
+    callbacks.closed();
+  };
+
+  return {
+    list: () => control({ type: "list" }),
+    create: (region, bots) => control({ type: "create", region, bots }),
+    join: (id) => control({ type: "join", id }),
+    leave() {
+      clear();
+      control({ type: "leave" });
+    },
+    close() {
+      clear();
+      socket.close();
+    },
+    send,
+    broadcast(data) {
+      for (const to of peers.keys()) send(to, data);
+    },
+  };
+}

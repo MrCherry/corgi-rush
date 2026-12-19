@@ -77,7 +77,9 @@ The lobby retries on the same origin after one second, doubling the delay up to 
 
 The waiting room shows each player's round-trip time to the host. The host is local. WebRTC connects directly and WebSocket goes through the lobby server. Both paths are probed once per second, including during play. The host compares the last three samples with a 5 ms switching margin to avoid bouncing between similar routes. Closed or congested direct channels fall back to WebSocket immediately.
 
-By default, browsers contact [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/) at `stun:stun.cloudflare.com:3478` when joining a room with other players. The service sees network addresses. Set `STUN_URL` to another trusted STUN endpoint or use `STUN_URL="" bun run share` to disable external discovery. Direct links may still work on a LAN.
+Only `bun run share` enables external STUN by default. Local hosting, development and preview use no external STUN unless you set `STUN_URL`.
+
+In share mode, browsers contact [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/) at `stun:stun.cloudflare.com:3478` when joining a room with other players. The service sees network addresses. Set `STUN_URL` to another trusted STUN endpoint or use `STUN_URL="" bun run share` to disable external discovery. Direct links may still work on a LAN.
 
 The room creator simulates the match. A full room uses up to 15 direct channels on the host and one on each guest. Choose a host with a steady frame rate and a reliable uplink. Press Esc to check how many routes are direct. Guests also see the latest round-trip time to the host in the pause menu and the optional performance display. This includes browser scheduling. An accepted action also has to wait for a simulation step, and drawing it takes a frame.
 

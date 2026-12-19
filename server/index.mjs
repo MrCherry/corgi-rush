@@ -325,7 +325,7 @@ function receive(client, rooms, data, binary) {
 }
 
 function readStunUrl() {
-  const url = process.env.STUN_URL?.trim() ?? "stun:stun.cloudflare.com:3478";
+  const url = process.env.STUN_URL?.trim();
   if (!url) return;
   const endpoint =
     /^stun:(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[([a-f0-9:]+)\])(?::([1-9]\d{0,4}))?$/i.exec(

@@ -84,6 +84,7 @@ async function shareGame() {
 }
 
 async function serveGame(executable: string, dir: string) {
+  process.env.STUN_URL ??= "stun:stun.cloudflare.com:3478";
   const server = createLobby(undefined, dir);
   try {
     server.listen(0, "127.0.0.1");

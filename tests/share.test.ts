@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 
 function launch(path: string) {
   return Bun.spawn([process.execPath, "scripts/share.ts"], {
-    env: { ...process.env, PATH: path },
+    env: { ...process.env, PATH: path, STUN_URL: undefined },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -21,9 +21,22 @@ async function installTestTunnel(dir: string, file: string) {
     join(dir, "cloudflared"),
     `#!${process.execPath}
 const origin = process.argv[process.argv.indexOf("--url") + 1];
-await Bun.write(${JSON.stringify(file)}, origin);
 const page = await fetch(origin);
 if (!(await page.text()).includes("Corgi Rush")) process.exit(2);
+const socket = new WebSocket(origin.replace("http:", "ws:") + "/lobby");
+const profile = { name: "Scout", coat: 0, bandana: 0, sex: "male", ears: "up" };
+socket.onopen = () => {
+  socket.send(JSON.stringify({ type: "hello", version: 2, id: "a".repeat(32), profile }));
+  socket.send(JSON.stringify({ type: "create", region: 0, bots: false }));
+};
+const endpoint = await new Promise(resolve => {
+  setTimeout(() => process.exit(3), 3000);
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.type === "room") resolve(message.stunUrl);
+  };
+});
+await Bun.write(${JSON.stringify(file)}, JSON.stringify({origin, endpoint}));
 console.error("https://test-pack.trycloudflare.com");
 process.exit(7);
 `,
@@ -45,7 +58,8 @@ it.skipIf(process.platform === "win32")(
       expect(await child.stdout.text()).toContain(
         "https://test-pack.trycloudflare.com",
       );
-      const origin = await Bun.file(file).text();
+      const { origin, endpoint } = await Bun.file(file).json();
+      expect(endpoint).toBe("stun:stun.cloudflare.com:3478");
       expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       await expect(fetch(origin)).rejects.toThrow();
     } finally {

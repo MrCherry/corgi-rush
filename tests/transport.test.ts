@@ -213,9 +213,7 @@ test.each([undefined, "", "stun:relay.example.org:3478"])(
     await vi.waitFor(() => expect(guest.state.round).toBeDefined());
     for (const peer of channels) {
       expect(peer.config.iceServers).toEqual(
-        stunUrl === ""
-          ? []
-          : [{ urls: stunUrl ?? "stun:stun.cloudflare.com:3478" }],
+        stunUrl ? [{ urls: stunUrl }] : [],
       );
     }
 

@@ -18,12 +18,49 @@ export interface Round {
   slot: number;
   seed: number;
 }
+export interface RoundResult {
+  slot: number;
+  kos: number;
+  damage: number;
+  survived: number;
+  cause: number | null;
+  bot: boolean;
+}
+export interface Standing extends RoundResult {
+  name: string;
+  place: number;
+  killer?: string;
+  you: boolean;
+}
+export interface Total {
+  key: string;
+  name: string;
+  games: number;
+  wins: number;
+  places: number;
+  average: number;
+  kos: number;
+  damage: number;
+  you: boolean;
+}
+export interface RoundSummary {
+  room: string;
+  round: number;
+  last: Standing[];
+  seats: { key: number; player: string }[];
+}
+export interface Scores {
+  last: Standing[];
+  session: Total[];
+  allTime: Total[];
+}
 export interface Link {
   routes(): { direct: number; relay: number };
   list(): void;
   create(region: number, bots: boolean, seconds?: number): void;
   join(id: string): void;
   restart(): void;
+  report(rows: RoundResult[]): void;
   leave(): void;
   close(): void;
   send(to: number, data: ArrayBuffer): void;
@@ -32,6 +69,7 @@ export interface Link {
 }
 export type Latency = { direct: boolean; ms: number } | null;
 export interface Callbacks {
+  onScores?(scores: Scores): void;
   onIntermission?(delay: number | null, animationMs: number): void;
   latency?(rows: Latency[]): void;
   rooms(rooms: Room[]): void;

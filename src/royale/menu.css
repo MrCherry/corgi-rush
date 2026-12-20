@@ -884,20 +884,54 @@ kbd.mouse-key small {
 }
 
 dialog:has(#standings) {
-  width: min(94vw, 32em);
-  padding: clamp(12px, 3vmin, 30px);
+  width: min(94vw, 46em);
+  padding: clamp(12px, 2.4vmin, 30px);
   text-align: center;
 }
 dialog:has(#standings) h2 {
-  margin-bottom: 0.35em;
+  margin-bottom: 0.3em;
+}
+[data-action="scores"] svg {
+  color: var(--gold);
+}
+.score-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-radius: 0.66em;
+  background: #041934;
+  padding: 0.2em;
+  margin-bottom: 0.6em;
+}
+.score-tabs button {
+  height: 2.15em;
+  border-radius: 0.48em;
+  color: #b7dafa;
+  font: var(--font);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: transparent;
+}
+.score-tabs button[aria-pressed="true"] {
+  background: linear-gradient(#398ce2, #1d5ca0);
+  box-shadow:
+    inset 0 1px #b4e8ff,
+    0 2px 6px #0006;
+  color: white;
 }
 .standings-scroll {
   background: #071b38;
   border: 1px solid #507eb3;
   border-radius: 0.8em;
-  max-height: min(52dvh, 90dvh - 16em);
+  max-height: min(60dvh, 90dvh - 9em);
   overflow: auto;
   touch-action: pan-y;
+}
+#scoreboard .standings-scroll {
+  max-height: min(54dvh, 90dvh - 16em);
+}
+.standings-scroll p {
+  padding: 2em 1em;
+  color: #cfeaff;
 }
 #standings table {
   width: 100%;
@@ -910,46 +944,72 @@ dialog:has(#standings) h2 {
   top: 0;
   background: #245184;
   color: #d3ebff;
-  padding: 0.45em 0;
-  font-size: 0.78em;
+  padding: 0.48em 0;
+  font-size: 0.72em;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
+#standings th:first-child {
+  width: 7%;
+}
 #standings th:nth-child(2),
 #standings td:nth-child(2) {
-  width: 64%;
+  width: 27%;
   text-align: left;
+}
+#standings [data-period="last"] th:last-child,
+#standings .outcome {
+  width: 26%;
+  text-align: left;
+  padding-left: 2%;
 }
 #standings td {
   line-height: 1.16;
-  padding: 0.1em 0;
+  padding: 0.14em 0;
+  white-space: nowrap;
 }
 #standings bdi {
   display: inline-block;
-  max-width: calc(100% - 3.5em);
+  max-width: 95%;
   vertical-align: bottom;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#positions tr:nth-child(even) {
+#standings bdi:has(+ small) {
+  max-width: calc(100% - 3em);
+}
+#standings tbody tr:nth-child(even) {
   background: #ffffff09;
 }
-#positions tr:first-child {
+#standings tbody tr:first-child {
   color: var(--gold);
 }
-#positions tr.my-place {
+#standings tr.my-place {
   background: #225ca1;
   box-shadow: inset 0.23em 0 #83deff;
 }
-#positions small {
-  margin-left: 0.7em;
+#standings small {
+  margin-left: 0.6em;
   font-size: 0.65em;
   color: #b7dafa;
   text-transform: uppercase;
 }
+#standings .outcome {
+  font-size: 0.9em;
+}
+.outcome svg {
+  display: inline-block;
+  width: 1.08em;
+  height: 1.08em;
+  margin-right: 0.48em;
+  vertical-align: bottom;
+}
+#standings .outcome bdi {
+  max-width: calc(100% - 2em);
+}
 #next-round {
-  padding-block: 0.65em;
+  padding-block: 0.55em;
   font-variant-numeric: tabular-nums;
   color: #cfeaff;
 }
@@ -958,27 +1018,36 @@ dialog:has(#standings) h2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75em;
 }
-.round-actions .gold {
-  grid-column: 1 / -1;
+.round-actions:has(.gold:not([hidden])) {
+  grid-template-columns: 1.25fr 1fr 1fr;
 }
-.round-actions .btn:not(.gold) {
-  font-size: clamp(12px, 3.3vw, 0.95em);
-  height: 2.7em;
+#standings .round-actions .btn {
+  font-size: clamp(12px, 3.3vw, 1em);
+  height: 2.8em;
   padding: 0 0.35em;
 }
+@media (max-width: 650px) {
+  #standings table {
+    font-size: clamp(11px, 2.8vw, 15px);
+  }
+  #standings th {
+    letter-spacing: 0;
+  }
+  #standings td {
+    padding-block: 0.48em;
+  }
+  #standings .round-actions svg {
+    display: none;
+  }
+  .score-tabs button {
+    font-size: 0.82em;
+  }
+}
 @media (max-height: 620px) {
-  .standings-scroll {
-    max-height: max(5em, 90dvh - 11em);
+  #scoreboard .standings-scroll {
+    max-height: max(5em, 90dvh - 13em);
   }
   dialog:has(#standings) h2 {
-    font-size: 1.65em;
-  }
-  .round-actions:has(.gold:not([hidden])) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .round-actions .gold {
-    grid-column: auto;
-    font-size: 1em;
-    padding: 0;
+    font-size: 1.5em;
   }
 }

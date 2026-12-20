@@ -206,6 +206,20 @@ it.each([false, true])(
   },
 );
 
+it("keeps an eliminated player in the results when they leave a room with bots", () => {
+  const room = startRoom(3, true, false);
+  const [host] = room.matches;
+  try {
+    host.crash(host.pups[1]);
+    room.sessions[0].departed(1);
+    room.tick();
+    expect(host.pups[1].human).toBe(true);
+    expect(host.pups[1].eliminatedBy).toBe(-3);
+  } finally {
+    room.close();
+  }
+});
+
 it("moves between snapshots and replicates loot, balls and cats", () => {
   const room = startRoom(2, false, false);
   const [host, guest] = room.matches;

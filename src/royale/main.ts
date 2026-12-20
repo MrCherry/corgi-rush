@@ -8,6 +8,7 @@ import { Controls } from "./input";
 import { openLobby } from "./online/lobby";
 import { connect } from "./online/link";
 import type { createOnlineRound } from "./online/game";
+import { openHistory } from "./online/standings";
 import type { Callbacks, Round, Link } from "./online/protocol";
 import type { Match, Command, Notice } from "./match";
 import { regions } from "./regions";
@@ -116,6 +117,8 @@ async function loadGame() {
   game = await prepareGame();
 }
 
+const scoreHistory = openHistory();
+
 function enterLobby(createRound: typeof createOnlineRound) {
   screen = "rooms";
   const { coat, bandana, sex, ears } = prefs;
@@ -139,7 +142,7 @@ function enterLobby(createRound: typeof createOnlineRound) {
     { name: "Corgi", coat, bandana, sex, ears },
     (profile, hooks) => {
       callbacks = hooks;
-      return connect(profile, hooks);
+      return connect(profile, hooks, scoreHistory);
     },
     launch,
     () => {
@@ -327,6 +330,9 @@ document.addEventListener("click", (e) => {
       break;
     case "settings":
       ui.settings();
+      break;
+    case "scores":
+      ui.showHistory(scoreHistory.read());
       break;
     case "restart":
       online?.restart();
@@ -518,7 +524,8 @@ function finished(m: Match) {
   }
   prefs.games++;
   prefs.kos += m.player.kos;
-  prefs.best = Math.min(prefs.best || Infinity, m.player.place || 1);
+  const place = online?.getScores().last.find((p) => p.you)?.place;
+  prefs.best = Math.min(prefs.best || Infinity, place ?? (m.player.place || 1));
   save();
   controls.clear();
 }
@@ -601,7 +608,7 @@ function playFrame(m: Match, dt: number) {
       screen = "result";
       el("hud").hidden = true;
       if (online)
-        ui.showStandings(online.getStandings(), online.connection().slot === 0);
+        ui.showStandings(online.getScores(), online.connection().slot === 0);
       else ui.result(m.player.place || 1, m.player.kos, m.time, reason);
     }
   }

@@ -160,10 +160,13 @@ it("ranks the surviving guest first and caps both countdowns at the room delay",
     { name: "Panda", place: 1, kos: 0, bot: false },
     { name: "Socks", place: 2, kos: 0, bot: false },
   ];
-  expect(a.getStandings().map(({ you, ...row }) => row)).toEqual(expected);
-  expect(b.getStandings().map(({ you, ...row }) => row)).toEqual(expected);
-  expect(b.getStandings()[0].you).toBe(true);
-  expect(a.getStandings()[1].you).toBe(true);
+  expect(a.getScores().last).toMatchObject(expected);
+  expect(b.getScores().last).toMatchObject(expected);
+  expect(b.getScores().last[1].cause).toBe(-3);
+  expect(a.getScores().last[1].survived).toBeGreaterThan(3000);
+  expect(a.getScores().session[0]).toMatchObject({ name: "Panda", wins: 1 });
+  expect(b.getScores().last[0].you).toBe(true);
+  expect(a.getScores().last[1].you).toBe(true);
   expect(a.getCountdown()).toBe(1);
   expect(b.getCountdown()).toBe(1);
 });
@@ -183,4 +186,9 @@ it("automatically starts a fresh flight and delivers results in the same room", 
   expect(next.roster.slice(0, 2)).toEqual(a.roster.slice(0, 2));
   expect(guest.state.game!.roster[0].name).toBe("Panda");
   await finishRound(next, guest.state.game!);
+  expect(guest.state.game!.getScores().session[0]).toMatchObject({
+    name: "Panda",
+    wins: 2,
+    games: 2,
+  });
 }, 10000);

@@ -1,7 +1,8 @@
 import { Match, names, scarves, still } from "../match";
 import { coats } from "../coats";
 import { createSession } from "./sync";
-import type { Callbacks, Link, Profile, Round } from "./protocol";
+import type { Callbacks, Link, Profile, Round, Scores } from "./protocol";
+import { rankRound } from "./standings";
 
 function buildRoster({ room, slot, seed }: Round) {
   return names.map((_, seat): Profile => {
@@ -19,21 +20,6 @@ function buildRoster({ room, slot, seed }: Round) {
   });
 }
 
-function rankPlayers(match: Match, roster: Profile[]) {
-  return match.pups
-    .filter((p) => !p.absent)
-    .map((p) => ({
-      name: roster[p.id].name,
-      place: p.place || 1,
-      kos: p.kos,
-      bot: !p.human,
-      you: p === match.player,
-    }))
-    .sort((a, b) => a.place - b.place);
-}
-
-export type Standing = ReturnType<typeof rankPlayers>[number];
-
 export function createOnlineRound(
   round: Round,
   link: Link,
@@ -42,9 +28,16 @@ export function createOnlineRound(
 ) {
   const { room, slot, seed } = round;
   const match = new Match(seed, room.region);
+  const roster = buildRoster(round);
+  let scores: Scores | undefined;
+  callbacks.onScores = (result) => {
+    scores = result;
+  };
+
   let sentResult = false;
   function broadcast(frame: ArrayBuffer, recipients?: number) {
     if (sentResult) return;
+    if (match.done) link.report(rankRound(match));
     link.broadcast(frame, match.done, recipients);
     sentResult = match.done;
   }
@@ -61,7 +54,6 @@ export function createOnlineRound(
   );
   match.flyIn();
 
-  const roster = buildRoster(round);
   let closed = false;
   let countdown: { delay: number; visibleAt: number } | null | undefined;
   callbacks.onIntermission = (delay, animationMs) => {
@@ -84,7 +76,17 @@ export function createOnlineRound(
   return {
     match,
     roster,
-    getStandings: () => rankPlayers(match, roster),
+    getScores(): Scores {
+      if (scores) return scores;
+      const last = rankRound(match).map((row, i) => ({
+        ...row,
+        name: roster[row.slot].name,
+        place: i + 1,
+        you: row.slot === 0,
+        killer: row.cause === null ? undefined : roster[row.cause]?.name,
+      }));
+      return { last, session: [], allTime: [] };
+    },
     getCountdown() {
       if (closed) return "closed";
       if (countdown === undefined) return "pending";

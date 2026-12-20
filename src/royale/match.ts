@@ -14,7 +14,7 @@ import {
 import { decide, recoilFromCat } from "./brain";
 import { steeringStep } from "./locomotion";
 import { Cats } from "./cats";
-import { Airlift, safeImpactSpeed } from "./drop";
+import { Airlift, doorsOpen, safeImpactSpeed } from "./drop";
 import { firstTree, groves } from "./groves";
 import { covers, obstructed, shelters } from "./shelters";
 import {
@@ -140,6 +140,9 @@ export class Pup {
   lastAttacker = -1;
   lastHurt = -10;
   kos = 0;
+  damage = 0;
+  survived = 0;
+  eliminatedBy: number | null = null;
   place = 0;
   death = 0;
   brain = 0;
@@ -243,6 +246,7 @@ export class Match {
   eventLeft = 0;
   private bag: number[] = [];
   time = 0;
+  elapsed = 0;
   alive = packSize;
   done = false;
   storm = false;
@@ -893,10 +897,9 @@ export class Match {
     contact?: Contact,
   ) {
     if (p.invulnerable > 0 || p.bubble > 0) return;
-    const a = source.pos,
-      b = p.pos,
-      d = distance(a, b) || 1;
+
     const damage = p.fury > 0 ? Math.round(value * 0.6) : value;
+    source.damage += Math.min(p.hp, damage);
     p.hp = Math.max(0, p.hp - damage);
     p.lastAttacker = source.id;
     p.lastHurt = this.time;
@@ -904,6 +907,10 @@ export class Match {
     this.fuel(p, 12);
     p.dancing = p.bite = p.spin = 0;
     p.sprinting = false;
+
+    const a = source.pos,
+      b = p.pos,
+      d = distance(a, b) || 1;
     const strength = p.hp === 0 ? 11 : p.fury > 0 ? power * 0.6 : power;
     p.tumble = new Tumble(
       this.world,
@@ -917,7 +924,7 @@ export class Match {
       contact,
     );
     this.notify(power > 6 ? "bonk" : "hit", p, source.id, damage, contact);
-    if (p.hp === 0) this.eliminate(p);
+    if (p.hp === 0) this.eliminate(p, source.id);
   }
 
   hurtByCat(p: Pup, x: number, z: number) {
@@ -982,7 +989,10 @@ export class Match {
     p.sprinting = false;
     p.place = this.alive--;
     p.death = this.time;
+    p.survived = this.elapsed;
+    p.eliminatedBy = cause ?? -1;
     p.hp = 0;
+
     const source = cause ?? (this.time - p.lastHurt < 4 ? p.lastAttacker : -1);
     if (source >= 0) {
       const killer = this.pups[source];
@@ -992,6 +1002,7 @@ export class Match {
         this.fuel(killer, 18);
       }
     }
+
     if (p.tumble) p.tumble.extend(1.8);
     else
       p.tumble = new Tumble(
@@ -1004,6 +1015,7 @@ export class Match {
         1.8,
         this.region,
       );
+
     this.notify("out", p, source);
     if (this.alive === 2 && !this.final) {
       this.final = true;
@@ -1064,16 +1076,19 @@ export class Match {
   // On the ground, omitting input allows the AI to play every surviving dog.
   advance(input?: Command, commands?: readonly Command[]) {
     if (this.done) return;
+    if (!this.flight || this.flight.time >= doorsOpen) this.elapsed += step;
     if (this.flight?.active) {
       this.flight.update(this, input, commands);
       if (!this.flight.grounded || this.done) return;
     }
+
     this.time += step;
     this.surprises();
     if (!this.storm && this.time >= this.delay) {
       this.storm = true;
       this.notify("storm", this.player);
     }
+
     const radius = this.radius,
       center = this.center;
     for (const p of this.pups) {

@@ -1,7 +1,8 @@
 import { defaultAppearance, scarves } from "./appearance";
 import { coats } from "./coats";
 import { icon, mouseKey, type Icon } from "./icons";
-import type { Standing } from "./online/game";
+import type { Scores } from "./online/protocol";
+import { showBoard } from "./online/scoreboard";
 import { regions } from "./regions";
 
 const sexes = ["male", "female"] as const;
@@ -90,7 +91,7 @@ export function mount() {
         <div class="row">${button("wardrobe", "shirt", "My corgi")}${button("help", "pad", "How to play")}</div>
       </nav>
     </div>
-    <header><span id="audio-button">${audioButton(false)}</span>${small("settings", "gear", "Settings")}${document.fullscreenEnabled ? small("fullscreen", "full", "Fullscreen") : ""}</header>
+    <header>${small("scores", "trophy", "Leaderboard")}<span id="audio-button">${audioButton(false)}</span>${small("settings", "gear", "Settings")}${document.fullscreenEnabled ? small("fullscreen", "full", "Fullscreen") : ""}</header>
   </main>
   <div id="wardrobe" hidden>
     <div class="sheet">
@@ -327,26 +328,13 @@ export function result(
   if (!win) el("reason").textContent = reason;
 }
 
-function renderStanding(row: Standing) {
-  const tr = document.createElement("tr");
-  if (row.you) tr.className = "my-place";
-  const place = tr.insertCell();
-  place.textContent = String(row.place);
-  const player = tr.insertCell();
-  const name = document.createElement("bdi");
-  name.textContent = row.name;
-  player.append(name);
-  if (row.bot || row.you) {
-    const tag = document.createElement("small");
-    tag.textContent = row.you ? "You" : "Bot";
-    player.append(tag);
-  }
-  tr.insertCell().textContent = String(row.kos);
-  return tr;
+export function showHistory(scores: Scores) {
+  dialog("Leaderboard", '<div id="standings"></div>');
+  showBoard(el("standings"), scores);
 }
 
-export function showStandings(rows: Standing[], host: boolean) {
-  const place = rows.find((row) => row.you)?.place;
+export function showStandings(scores: Scores, host: boolean) {
+  const place = scores.last.find((row) => row.you)?.place;
   const title =
     place === 1 ? "Top dog!" : place ? "Finished #" + place : "Round over";
   const start = host ? button("restart", "play", "Start now", true) : "";
@@ -354,12 +342,7 @@ export function showStandings(rows: Standing[], host: boolean) {
     title,
     `
     <div id="standings">
-      <div class="standings-scroll">
-        <table aria-label="Round standings">
-          <thead><tr><th>Place</th><th>Player</th><th>KOs</th></tr></thead>
-          <tbody id="positions"></tbody>
-        </table>
-      </div>
+      <div id="scoreboard"></div>
       <div id="next-round" role="timer"></div>
       <div class="round-actions">
         ${start}
@@ -369,7 +352,7 @@ export function showStandings(rows: Standing[], host: boolean) {
     </div>`,
     false,
   );
-  el("positions").append(...rows.map(renderStanding));
+  showBoard(el("scoreboard"), scores);
 }
 
 const roundStatus = {

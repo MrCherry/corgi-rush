@@ -1,3 +1,4 @@
+import { openHistory } from "./standings";
 import { Route } from "./route";
 import type {
   Latency,
@@ -6,6 +7,7 @@ import type {
   Profile,
   Round,
   Room,
+  RoundSummary,
 } from "./protocol";
 
 const maskedSnapshot = 254,
@@ -13,21 +15,19 @@ const maskedSnapshot = 254,
   maxPacket = 65536,
   tagBytes = 4,
   maxQueue = 16 * 1024;
-let tabId: string;
 function getId() {
-  if (tabId) return tabId;
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
   try {
-    const key = "rush.session";
-    const saved = sessionStorage.getItem(key);
-    if (saved && /^[a-f0-9]{32}$/.test(saved)) return (tabId = saved);
-    sessionStorage.setItem(key, id);
+    const key = "rush.player";
+    const saved = localStorage.getItem(key);
+    if (saved && /^[a-f0-9]{32}$/.test(saved)) return saved;
+    localStorage.setItem(key, id);
   } catch {
-    return (tabId = id);
+    return id;
   }
-  return (tabId = id);
+  return id;
 }
 type EventMessage =
   | { type: "rooms"; rooms: Room[] }
@@ -48,6 +48,7 @@ type EventMessage =
       relayMask?: boolean;
     } & Round)
   | { type: "intermission"; delay: number | null; animationMs: number }
+  | ({ type: "scores" } & RoundSummary)
   | { type: "signal"; from: number; sdp: string }
   | { type: "departed"; slot: number }
   | { type: "error"; message: string };
@@ -140,7 +141,12 @@ function useDirect(path: Path) {
   return path.route.direct && path.peer?.canSend();
 }
 
-export function connect(profile: Profile, callbacks: Callbacks): Link {
+export function connect(
+  profile: Profile,
+  callbacks: Callbacks,
+  history = openHistory(),
+): Link {
+  const id = getId();
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(scheme + "://" + location.host + "/lobby");
   socket.binaryType = "arraybuffer";
@@ -301,6 +307,8 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       }
       case "intermission":
         return callbacks.onIntermission?.(msg.delay, msg.animationMs);
+      case "scores":
+        return callbacks.onScores?.(history.record(msg));
       case "signal":
         return peers.get(msg.from)?.peer?.accept(msg.sdp);
       case "departed":
@@ -331,7 +339,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   }
 
   socket.onopen = () => {
-    control({ type: "hello", id: getId(), profile, version: 2 });
+    control({ type: "hello", id, profile, version: 2 });
     for (const json of pending.splice(0)) socket.send(json);
   };
   socket.onmessage = ({ data }) => {
@@ -351,6 +359,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       control({ type: "create", region, bots, seconds }),
     join: (id) => control({ type: "join", id }),
     restart: () => control({ type: "restart", seed }),
+    report: (rows) => control({ type: "report", rows, seed }),
     leave() {
       clear();
       control({ type: "leave" });

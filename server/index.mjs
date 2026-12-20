@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import sirv from "sirv";
 import { WebSocketServer, WebSocket } from "ws";
 import countdowns from "./countdowns.json" with { type: "json" };
+import { getResults, readReport } from "./standings.mjs";
 
 const capacity = 16,
   heartbeatMs = 15000,
@@ -56,6 +57,11 @@ function broadcastResult(client, data, rooms) {
   const { game, slot } = client;
   if (!game?.started || slot !== 0 || game.resultSent) return;
   game.resultSent = true;
+  if (game.report) {
+    for (const member of game.members) {
+      if (member) send(member, getResults(game, member));
+    }
+  }
   data[0] = slot;
   for (const guest of game.members.slice(1)) {
     if (guest?.socket.readyState === WebSocket.OPEN) guest.socket.send(data);
@@ -158,9 +164,12 @@ function createRooms(clients, countdown, stunUrl) {
     waiting.delete(game.room.id);
     game.started = true;
     game.resultSent = false;
+    game.report = undefined;
     game.seed = randomInt(1, 2 ** 31);
     game.round++;
     game.members = game.members.filter(Boolean);
+    game.capacity = game.room.bots ? capacity : game.members.length;
+    game.seats = game.members.map(({ id, key }) => ({ id, key }));
 
     sendRoster(game, {
       type: "start",
@@ -173,6 +182,13 @@ function createRooms(clients, countdown, stunUrl) {
 
   function hasOpponents(game) {
     return game.room.bots || game.members.slice(1).some(Boolean);
+  }
+
+  function report(client, msg) {
+    const game = client.game;
+    if (client.slot !== 0 || !game?.started || game.resultSent) return;
+    if (msg.seed !== game.seed || game.report) return;
+    game.report = readReport(game, msg.rows);
   }
 
   function finish(game) {
@@ -315,6 +331,7 @@ function createRooms(clients, countdown, stunUrl) {
   function handle(client, msg) {
     if (!client.profile) return register(client, msg);
     if (msg?.type === "leave") return leave(client);
+    if (msg?.type === "report") return report(client, msg);
     if (msg?.type === "restart") return restart(client, msg.seed);
     if (msg?.type === "probe") return probe(client, msg);
     if (msg?.type === "signal") return signal(client, msg);

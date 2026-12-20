@@ -22,9 +22,15 @@ On touchscreens, steer with the left stick, swipe the field to look around and t
 
 In **Settings**, turn on **Keep horizon level** to limit vertical rotation. For slower devices choose **Graphics → Low** or append `?quality=low` to the game URL before loading the menu.
 
-## Online rematches
+## Online standings and rematches
 
-After each round, check your place and KOs on the scoreboard. Stay in the room to play again on the same map with the same bot settings. The countdown matches the one chosen by the host, who can also select **Start now**.
+Open the trophy in the main menu or check the scoreboard after a match.
+
+- **Last match** shows who knocked you out, how long you survived, your KOs and damage dealt. The clock starts at the green light. Survive longer to place higher. If two players go out on the same tick, KOs break the tie, followed by damage.
+- **Session** combines all rounds in the same room. Wins come first, then KOs, best average place and damage. Bots only appear in the match results.
+- **All time** ranks the people you’ve played with. Only shared matches count. Your history stays in this browser, so use the same address each time. Clearing site data or opening a new Quick Tunnel address starts a fresh history.
+
+Stay in the room for a rematch on the same map with the same bot settings. The countdown matches the one chosen by the host, who can also select **Start now**.
 
 ## Landing and loot
 

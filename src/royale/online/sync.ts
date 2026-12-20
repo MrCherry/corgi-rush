@@ -152,6 +152,7 @@ function createHost(
   function replaceGuests() {
     for (const id of leaving) {
       const p = match.pups[id];
+      if (!p.alive) continue;
       if (!bots) match.removeSeat(p);
       else {
         p.human = false;

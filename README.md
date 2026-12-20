@@ -4,11 +4,11 @@
 
 **Sixteen corgis. One shrinking ring. The cats are invincible.**
 
-A browser battle royale with six arenas, from cherry blossoms to the Moon. Play solo against 15 bots or bring up to 15 friends. Pick a coat, fold an ear and dance to charge your rage.
+Be the last corgi standing in this browser battle royale. Take on 15 bots or play with friends across six arenas.
 
 ## Get started
 
-Install [Bun 1.5](https://bun.com/) and use a browser with WebGL 2.
+Install [Bun 1.5](https://bun.com/) on the host computer. Friends only need a browser with WebGL 2.
 
 ```sh
 git clone https://github.com/MrCherry/corgi-rush.git
@@ -16,19 +16,14 @@ cd corgi-rush
 bun install --frozen-lockfile
 ```
 
-Only the person starting the game needs Bun. Everyone else just needs a browser.
+- **Solo** — `bun run dev` starts the game and reloads it when you edit the code. Open the printed link and choose **Play solo**.
+- **Local server** — `bun run host` builds the game and serves it with the multiplayer lobby at [127.0.0.1:8080](http://127.0.0.1:8080/).
+- **Same network** — `bun run lan` finds your local IP and prints a link for everyone on your network.
+- **Internet** — Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and run `bun run share` for a temporary public link. Anyone with it can join. Press **Ctrl+C** to stop sharing.
 
-| Play | Run | Open |
-| --- | --- | --- |
-| Solo against bots | `bun run dev` | The printed URL, then **Play solo** |
-| Same Wi-Fi or Ethernet | `bun run lan` | The printed LAN address on every device, including the host |
-| Over the internet | `bun run share` | The temporary HTTPS link on every device |
+**Playing together?** Open the link and choose **Play online → Create room**. Friends can join from **Live rooms**. Your tab runs the match, so keep it open even if you get knocked out.
 
-For internet play, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on the host first (`brew install cloudflared` on macOS). Anyone with the link can join. Use LAN mode only on a trusted network.
-
-**Playing together?** Choose **Play online**, enter a name and select **Create room**. Friends can join from **Live rooms** or use **Copy invite** before the countdown ends. Keep the host tab open, even after elimination. Press Ctrl+C in the terminal to stop the server.
-
-For a local production build, `bun run host` serves the game at [127.0.0.1:8080](http://127.0.0.1:8080/). See [hosting options](docs/hosting.md) for Tailscale and dedicated hosting.
+[More hosting options](docs/hosting.md) · [How multiplayer works](docs/networking.md)
 
 <p align="center">
   <img src="docs/images/biscuit-bay.webp" width="32%" alt="The pack waits on the cargo ramp over Biscuit Bay">
@@ -38,12 +33,13 @@ For a local production build, `bun run host` serves the game at [127.0.0.1:8080]
 
 ## Survive your first round
 
-1. **Left-click** at the green light to jump. **Right-click in freefall** to open your parachute above 30 m. It never opens automatically.
-2. Move with **WASD**, sprint with **Shift** and jump with **Space**. Press **M** to see where the ring moves next.
-3. **Left-click** to bite. Dance with **E** for two seconds to send out a shockwave. **Right-click** at full charge to unleash rage.
-4. Grab bones to heal. If a house hisses at you, run for the door.
+**Left-click** at the green light to jump. **Right-click** to open your parachute before you drop below 30 m.
 
-On touchscreens, move with the stick and swipe to look around. On iPad, choose **Tap for sound** in the menu.
+Move with **WASD**, hold **Shift** to sprint and **left-click** to bite. Press **E** to dance and charge your rage. When it’s full, **right-click** to unleash it.
+
+Bones heal you. If a house hisses, run.
+
+[All controls and power-ups](docs/playing.md)
 
 <p align="center">
   <a href="docs/images/gameplay-chase.webp"><img src="docs/images/gameplay-chase.webp" width="32%" alt="Chasing three rivals along the shrinking ring in Redrock Rodeo"></a>
@@ -53,12 +49,13 @@ On touchscreens, move with the stick and swipe to look around. On iPad, choose *
 
 ## Development
 
-Built with TypeScript, Three.js and Rapier. Run `bun run test` for the test suite or `bun run build` to check types and build `dist/`.
+- `bun run build` checks types and builds the game in `dist/`.
+- `bun run test` runs the test suite.
 
-[Controls and power-ups](docs/playing.md) · [Networking](docs/networking.md) · [Assets and credits](docs/assets.md)
+## License and credits
 
-## License
+The code is available under the [MIT License](LICENSE). Ted Cherashev retains the rights to the original models, artwork, Corgi Rush name and logo.
 
-The **code** is available under the [MIT License](LICENSE). Ted Cherashev reserves rights to the [original models, artwork, Corgi Rush name and logo](ASSET_LICENSE.md). You can build and play locally. Check the asset terms before publishing a fork or hosting a public copy.
+You can build and play locally. Before publishing a copy, check the [asset terms](ASSET_LICENSE.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-[Third-party notices](THIRD_PARTY_NOTICES.md) cover libraries, music, sounds, fonts and textures. In the game, open **Settings → Licenses**.
+[Assets and credits](docs/assets.md)

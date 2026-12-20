@@ -6,7 +6,7 @@
 
 A browser battle royale with six arenas, from cherry blossoms to the Moon. Play solo against 15 bots or bring up to 15 friends. Pick a coat, fold an ear and dance to charge your rage.
 
-## Play locally
+## Get started
 
 Install [Bun 1.5](https://bun.com/) and use a browser with WebGL 2.
 
@@ -14,10 +14,21 @@ Install [Bun 1.5](https://bun.com/) and use a browser with WebGL 2.
 git clone https://github.com/MrCherry/corgi-rush.git
 cd corgi-rush
 bun install --frozen-lockfile
-bun run dev
 ```
 
-Open the URL printed in your terminal. Choose **Play solo** and pick an arena or **Random**.
+Only the person starting the game needs Bun. Everyone else just needs a browser.
+
+| Play | Run | Open |
+| --- | --- | --- |
+| Solo against bots | `bun run dev` | The printed URL, then **Play solo** |
+| Same Wi-Fi or Ethernet | `bun run lan` | The printed LAN address on every device, including the host |
+| Over the internet | `bun run share` | The temporary HTTPS link on every device |
+
+For internet play, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on the host first (`brew install cloudflared` on macOS). Anyone with the link can join. Use LAN mode only on a trusted network.
+
+**Playing together?** Choose **Play online**, enter a name and select **Create room**. Friends can join from **Live rooms** or use **Copy invite** before the countdown ends. Keep the host tab open, even after elimination. Press Ctrl+C in the terminal to stop the server.
+
+For a local production build, `bun run host` serves the game at [127.0.0.1:8080](http://127.0.0.1:8080/). See [hosting options](docs/hosting.md) for Tailscale and dedicated hosting.
 
 <p align="center">
   <img src="docs/images/biscuit-bay.webp" width="32%" alt="The pack waits on the cargo ramp over Biscuit Bay">
@@ -34,27 +45,17 @@ Open the URL printed in your terminal. Choose **Play solo** and pick an arena or
 
 On touchscreens, move with the stick and swipe to look around. On iPad, choose **Tap for sound** in the menu.
 
-## Play with friends
-
-**Share a link.** Only the host needs [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) (`brew install cloudflared` on macOS). Once the game dependencies are installed, run the following command.
-
-```sh
-bun run share
-```
-
-Open the printed HTTPS link and send it to your friends. They only need a browser. **Anyone with the link can join.** Press Ctrl+C to close the tunnel. Each run creates a new URL.
-
-Choose **Play online**, enter a name and select **Create room**. Use **Copy invite** before the countdown ends. No game accounts required.
-
-Keep the host tab open. It runs the match, even after the host gets knocked out.
-
-[Private Tailscale setup](docs/hosting.md#playing-over-tailscale) · [LAN](docs/hosting.md#playing-on-a-lan) · [Public server](docs/hosting.md#public-hosting)
+<p align="center">
+  <a href="docs/images/gameplay-chase.webp"><img src="docs/images/gameplay-chase.webp" width="32%" alt="Chasing three rivals along the shrinking ring in Redrock Rodeo"></a>
+  <a href="docs/images/gameplay-rooftop.webp"><img src="docs/images/gameplay-rooftop.webp" width="32%" alt="Scouting Frostbite Falls from a snowy roof with a fall damage warning"></a>
+  <a href="docs/images/gameplay-bite.webp"><img src="docs/images/gameplay-bite.webp" width="32%" alt="Biting a rival in Pinepeak Park with health, rage and stamina bars visible"></a>
+</p>
 
 ## Development
 
 Built with TypeScript, Three.js and Rapier. Run `bun run test` for the test suite or `bun run build` to check types and build `dist/`.
 
-[Controls and power-ups](docs/playing.md) · [Multiplayer and hosting](docs/hosting.md) · [Assets and credits](docs/assets.md)
+[Controls and power-ups](docs/playing.md) · [Networking](docs/networking.md) · [Assets and credits](docs/assets.md)
 
 ## License
 

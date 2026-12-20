@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "bun scripts/serve.ts dev",
     "share": "bun scripts/share.ts",
+    "lan": "bun scripts/lan.ts",
     "typecheck": "bun check --incremental",
     "build": "bun run typecheck && bun scripts/build.ts",
     "preview": "bun scripts/serve.ts preview",

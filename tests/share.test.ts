@@ -30,15 +30,18 @@ socket.onopen = () => {
   socket.send(JSON.stringify({ type: "create", region: 0, bots: false }));
 };
 const endpoint = await new Promise(resolve => {
-  setTimeout(() => process.exit(3), 3000);
+  const timeout = setTimeout(() => process.exit(3), 3000);
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    if (message.type === "room") resolve(message.stunUrl);
+    if (message.type !== "room") return;
+    clearTimeout(timeout);
+    resolve(message.stunUrl);
   };
 });
 await Bun.write(${JSON.stringify(file)}, JSON.stringify({origin, endpoint}));
-console.error("https://test-pack.trycloudflare.com");
-process.exit(7);
+await Bun.write(Bun.stderr, "https://test-pack.trycloudflare.com\\n");
+socket.close();
+process.exitCode = 7;
 `,
     { mode: 0o755 },
   );
@@ -54,10 +57,13 @@ it.skipIf(process.platform === "win32")(
 
     const child = launch(dir);
     try {
-      expect(await child.exited).toBe(7);
-      expect(await child.stdout.text()).toContain(
-        "https://test-pack.trycloudflare.com",
-      );
+      const [code, output, errors] = await Promise.all([
+        child.exited,
+        child.stdout.text(),
+        child.stderr.text(),
+      ]);
+      expect(code, errors).toBe(7);
+      expect(output, errors).toContain("https://test-pack.trycloudflare.com");
       const { origin, endpoint } = await Bun.file(file).json();
       expect(endpoint).toBe("stun:stun.cloudflare.com:3478");
       expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

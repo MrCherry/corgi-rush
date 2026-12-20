@@ -1,6 +1,7 @@
 import { defaultAppearance, scarves } from "./appearance";
 import { coats } from "./coats";
 import { icon, mouseKey, type Icon } from "./icons";
+import type { Standing } from "./online/game";
 import { regions } from "./regions";
 
 const sexes = ["male", "female"] as const;
@@ -313,7 +314,6 @@ export function result(
   kos: number,
   time: number,
   reason: string,
-  online = false,
 ) {
   const win = place === 1;
   dialog(
@@ -321,11 +321,79 @@ export function result(
     `
     <div id="summary">${win ? icon("crown") : '<span id="reason"></span>'}
     <div><b>${kos}</b> KOs <b>${Math.floor(time)}s</b> Survived <b>#${prefs.best}</b> Best</div></div>
-    <div class="stack">${button("rematch", "play", online ? "Find a room" : "Play again", true)}${button("home", "home", "Main menu")}</div>`,
+    <div class="stack">${button("rematch", "play", "Play again", true)}${button("home", "home", "Main menu")}</div>`,
     false,
   );
   if (!win) el("reason").textContent = reason;
 }
+
+function renderStanding(row: Standing) {
+  const tr = document.createElement("tr");
+  if (row.you) tr.className = "my-place";
+  const place = tr.insertCell();
+  place.textContent = String(row.place);
+  const player = tr.insertCell();
+  const name = document.createElement("bdi");
+  name.textContent = row.name;
+  player.append(name);
+  if (row.bot || row.you) {
+    const tag = document.createElement("small");
+    tag.textContent = row.you ? "You" : "Bot";
+    player.append(tag);
+  }
+  tr.insertCell().textContent = String(row.kos);
+  return tr;
+}
+
+export function showStandings(rows: Standing[], host: boolean) {
+  const place = rows.find((row) => row.you)?.place;
+  const title =
+    place === 1 ? "Top dog!" : place ? "Finished #" + place : "Round over";
+  const start = host ? button("restart", "play", "Start now", true) : "";
+  dialog(
+    title,
+    `
+    <div id="standings">
+      <div class="standings-scroll">
+        <table aria-label="Round standings">
+          <thead><tr><th>Place</th><th>Player</th><th>KOs</th></tr></thead>
+          <tbody id="positions"></tbody>
+        </table>
+      </div>
+      <div id="next-round" role="timer"></div>
+      <div class="round-actions">
+        ${start}
+        ${button("rematch", "paw", "Find a room")}
+        ${button("home", "home", host ? "End room" : "Leave room")}
+      </div>
+    </div>`,
+    false,
+  );
+  el("positions").append(...rows.map(renderStanding));
+}
+
+const roundStatus = {
+  pending: "Waiting for the host…",
+  closed: "Room closed",
+  empty: "No opponents left",
+};
+
+export function updateCountdown(next: number | keyof typeof roundStatus) {
+  const timer = el("next-round");
+  const label =
+    typeof next === "string"
+      ? roundStatus[next]
+      : next > 0
+        ? "Next round in " + next + "s"
+        : "Starting…";
+  if (timer.textContent === label) return;
+  timer.textContent = label;
+  const start = el("standings").querySelector<HTMLButtonElement>(
+    '[data-action="restart"]',
+  );
+  if (start) start.hidden = typeof next !== "number";
+}
+
 export function errorDialog() {
   dialog(
     "Couldn’t load the park",

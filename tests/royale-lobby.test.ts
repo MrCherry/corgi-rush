@@ -68,6 +68,7 @@ function openPage(search = "", saved = "Scout") {
     join: vi.fn(),
     routes: vi.fn(),
     create: vi.fn(),
+    restart: vi.fn(),
     close: vi.fn(),
     leave: vi.fn(),
     list: vi.fn(),

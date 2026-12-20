@@ -8,7 +8,7 @@ import { Controls } from "./input";
 import { openLobby } from "./online/lobby";
 import { connect } from "./online/link";
 import type { createOnlineRound } from "./online/game";
-import type { Callbacks } from "./online/protocol";
+import type { Callbacks, Round, Link } from "./online/protocol";
 import type { Match, Command, Notice } from "./match";
 import { regions } from "./regions";
 import { Stage } from "./stage";
@@ -121,24 +121,27 @@ function enterLobby(createRound: typeof createOnlineRound) {
   const { coat, bandana, sex, ears } = prefs;
   let callbacks: Callbacks;
 
+  function launch(round: Round, link: Link) {
+    try {
+      callbacks.start = (next) => launch(next, link);
+      online = createRound(round, link, callbacks, () => {
+        home();
+        ui.disconnected();
+      });
+      void start(false);
+    } catch (error) {
+      link.close();
+      fail(error);
+    }
+  }
+
   openLobby(
     { name: "Corgi", coat, bandana, sex, ears },
     (profile, hooks) => {
       callbacks = hooks;
       return connect(profile, hooks);
     },
-    (round, link) => {
-      try {
-        online = createRound(round, link, callbacks, () => {
-          home();
-          ui.disconnected();
-        });
-        void start(false);
-      } catch (error) {
-        link.close();
-        fail(error);
-      }
-    },
+    launch,
     () => {
       screen = "home";
     },
@@ -220,7 +223,7 @@ function beginBattle(current: Match) {
 }
 
 async function start(dressing: boolean) {
-  if (screen === "loading") return;
+  if (screen === "loading" && !online) return;
   const session = online;
   ui.closeModal();
   pause = false;
@@ -324,6 +327,9 @@ document.addEventListener("click", (e) => {
       break;
     case "settings":
       ui.settings();
+      break;
+    case "restart":
+      online?.restart();
       break;
     case "rematch":
       if (online) {
@@ -594,7 +600,9 @@ function playFrame(m: Match, dt: number) {
     if (finish > 1.8) {
       screen = "result";
       el("hud").hidden = true;
-      ui.result(m.player.place || 1, m.player.kos, m.time, reason, !!online);
+      if (online)
+        ui.showStandings(online.getStandings(), online.connection().slot === 0);
+      else ui.result(m.player.place || 1, m.player.kos, m.time, reason);
     }
   }
 
@@ -653,6 +661,23 @@ function measure(now: number, elapsed: number) {
     (ping === undefined ? "" : " · Ping " + Math.round(ping) + " ms");
   sampleStart = 0;
 }
+function renderFrame(dt: number) {
+  if (match && (playing() || screen === "finish")) {
+    playFrame(match, dt);
+  } else {
+    if (screen === "home" || screen === "rooms") stage.lobby(dt);
+    if (screen === "wardrobe") {
+      if (boogie) {
+        barkOnBeat(boogie, boogie + dt);
+        boogie += dt;
+      }
+      stage.fitting(dt, controls, boogie);
+    }
+    sound.update(dt);
+  }
+  if (screen === "result" && online) ui.updateCountdown(online.getCountdown());
+}
+
 let prev = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.09, Math.max(0, (now - prev) / 1000));
@@ -660,19 +685,7 @@ function frame(now: number) {
   prev = now;
   if ((!pause || online) && !document.hidden) {
     try {
-      if (screen === "home" || screen === "rooms") {
-        stage.lobby(dt);
-        sound.update(dt);
-      } else if (screen === "wardrobe") {
-        if (boogie) {
-          barkOnBeat(boogie, boogie + dt);
-          boogie += dt;
-        }
-        stage.fitting(dt, controls, boogie);
-        sound.update(dt);
-      } else if (match && (playing() || screen === "finish"))
-        playFrame(match, dt);
-      else sound.update(dt);
+      renderFrame(dt);
     } catch (error) {
       fail(error);
     }

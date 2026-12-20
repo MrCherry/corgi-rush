@@ -18,6 +18,22 @@ function buildRoster({ room, slot, seed }: Round) {
     );
   });
 }
+
+function rankPlayers(match: Match, roster: Profile[]) {
+  return match.pups
+    .filter((p) => !p.absent)
+    .map((p) => ({
+      name: roster[p.id].name,
+      place: p.place || 1,
+      kos: p.kos,
+      bot: !p.human,
+      you: p === match.player,
+    }))
+    .sort((a, b) => a.place - b.place);
+}
+
+export type Standing = ReturnType<typeof rankPlayers>[number];
+
 export function createOnlineRound(
   round: Round,
   link: Link,
@@ -45,19 +61,41 @@ export function createOnlineRound(
   );
   match.flyIn();
 
+  const roster = buildRoster(round);
   let closed = false;
+  let countdown: { delay: number; visibleAt: number } | null | undefined;
+  callbacks.onIntermission = (delay, animationMs) => {
+    countdown =
+      delay === null
+        ? null
+        : { delay, visibleAt: performance.now() + animationMs };
+  };
   callbacks.packet = session.receive;
   callbacks.departed = session.departed;
 
   callbacks.closed = () => {
-    if (closed || match.done) return;
+    if (closed) return;
+    closed = true;
+    if (match.done) return;
     // The host can leave after sending the result but before our next frame.
     if (slot !== 0) session.advance(still);
     if (!match.done) lost();
   };
   return {
     match,
-    roster: buildRoster(round),
+    roster,
+    getStandings: () => rankPlayers(match, roster),
+    getCountdown() {
+      if (closed) return "closed";
+      if (countdown === undefined) return "pending";
+      if (countdown === null) return "empty";
+      const elapsed = Math.max(0, performance.now() - countdown.visibleAt);
+      return Math.max(0, Math.ceil((countdown.delay - elapsed) / 1000));
+    },
+    restart() {
+      if (slot !== 0 || !match.done) return;
+      if (countdown && !closed) link.restart();
+    },
     connection() {
       const { direct, relay } = link.routes();
       return { slot, direct, relay, pingMs: session.ping?.() };

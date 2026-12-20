@@ -9,9 +9,11 @@ import countdowns from "./countdowns.json" with { type: "json" };
 
 const capacity = 16,
   heartbeatMs = 15000,
+  resultAnimationMs = 1800,
   maskedSnapshot = 254,
   finalSnapshot = 255,
   maxPacket = 65536,
+  tagBytes = 4,
   maxGameQueue = 16 * 1024,
   maxControlQueue = 1024 * 1024,
   reloadMessage = "Game updated. Reload this tab.";
@@ -50,7 +52,7 @@ function findPeer(client, to, waiting = false) {
   if ((client.slot === 0) === (to === 0)) return;
   return game.members[to];
 }
-function broadcastResult(client, data) {
+function broadcastResult(client, data, rooms) {
   const { game, slot } = client;
   if (!game?.started || slot !== 0 || game.resultSent) return;
   game.resultSent = true;
@@ -58,6 +60,7 @@ function broadcastResult(client, data) {
   for (const guest of game.members.slice(1)) {
     if (guest?.socket.readyState === WebSocket.OPEN) guest.socket.send(data);
   }
+  rooms.finish(game);
 }
 function relaySnapshot(client, data) {
   const { game, slot } = client;
@@ -77,11 +80,13 @@ function relaySnapshot(client, data) {
   frame[0] = slot;
   for (const guest of guests) send(guest, frame);
 }
-function relay(client, data) {
+function relay(client, data, rooms) {
   if (data.length < 2) return;
+  const header = data[0] === maskedSnapshot ? 3 : 1;
+  const limit = client.game?.round > 1 ? maxPacket + tagBytes : maxPacket;
+  if (data.length > limit + header) return client.socket.terminate();
   if (data[0] === maskedSnapshot) return relaySnapshot(client, data);
-  if (data.length > maxPacket + 1) return client.socket.terminate();
-  if (data[0] === finalSnapshot) return broadcastResult(client, data);
+  if (data[0] === finalSnapshot) return broadcastResult(client, data, rooms);
   const peer = findPeer(client, data[0]);
   if (!peer) return;
   data[0] = client.slot;
@@ -138,26 +143,64 @@ function createRooms(clients, countdown, stunUrl) {
     }, 50);
   }
 
-  function start(game) {
-    game.started = true;
-    waiting.delete(game.room.id);
-    const seed = randomInt(1, 2 ** 31);
-    for (const client of game.members)
-      send(client, {
-        type: "start",
-        room: game.room,
-        slot: client.slot,
-        seed,
-        stunUrl,
-        relayMask: true,
-        version: client.version,
-      });
+  function sendRoster({ room, members }, message) {
+    room.players = members.map((member) => member.profile);
+    const keys = members.map((member) => member.key);
+    members.forEach((client, slot) => {
+      client.slot = slot;
+      send(client, { ...message, room, slot, keys, stunUrl });
+    });
     publish();
+  }
+
+  function start(game) {
+    clearTimeout(game.timer);
+    waiting.delete(game.room.id);
+    game.started = true;
+    game.resultSent = false;
+    game.seed = randomInt(1, 2 ** 31);
+    game.round++;
+    game.members = game.members.filter(Boolean);
+
+    sendRoster(game, {
+      type: "start",
+      seed: game.seed,
+      roundNumber: game.round,
+      relayMask: true,
+      version: game.members[0].version,
+    });
+  }
+
+  function hasOpponents(game) {
+    return game.room.bots || game.members.slice(1).some(Boolean);
+  }
+
+  function finish(game) {
+    const delay = hasOpponents(game) ? game.delay : null;
+    clearTimeout(game.timer);
+    if (delay !== null) {
+      const wait = resultAnimationMs + delay;
+      game.room.startsAt = Date.now() + wait;
+      game.timer = setTimeout(() => start(game), wait);
+    }
+    const message = {
+      type: "intermission",
+      delay,
+      animationMs: resultAnimationMs,
+    };
+    for (const member of game.members) {
+      if (member) send(member, message);
+    }
+  }
+
+  function restart(client, seed) {
+    const game = client.game;
+    if (client.slot !== 0 || !game?.resultSent || seed !== game.seed) return;
+    if (hasOpponents(game)) start(game);
   }
 
   function update(game) {
     const { room, members } = game;
-    room.players = members.map((member) => member.profile);
     if (!room.bots && members.length === 1) {
       clearTimeout(game.timer);
       room.startsAt = 0;
@@ -165,12 +208,7 @@ function createRooms(clients, countdown, stunUrl) {
       room.startsAt = Date.now() + game.delay;
       game.timer = setTimeout(() => start(game), game.delay);
     }
-    const keys = members.map((member) => member.key);
-    members.forEach((member, slot) => {
-      member.slot = slot;
-      send(member, { type: "room", room, slot, stunUrl, keys });
-    });
-    publish();
+    sendRoster(game, { type: "room" });
   }
 
   function enter(client, game) {
@@ -211,6 +249,7 @@ function createRooms(clients, countdown, stunUrl) {
       delay,
       members: [],
       started: false,
+      round: 0,
       lastKey: 0,
       nextProbe: 0,
     };
@@ -243,6 +282,7 @@ function createRooms(clients, countdown, stunUrl) {
       game.members[slot] = null;
       for (const peer of game.members)
         if (peer) send(peer, { type: "departed", slot });
+      if (game.resultSent && !hasOpponents(game)) finish(game);
     } else {
       game.members.splice(slot, 1);
       game.members[0].signalled.delete(client.key);
@@ -275,6 +315,7 @@ function createRooms(clients, countdown, stunUrl) {
   function handle(client, msg) {
     if (!client.profile) return register(client, msg);
     if (msg?.type === "leave") return leave(client);
+    if (msg?.type === "restart") return restart(client, msg.seed);
     if (msg?.type === "probe") return probe(client, msg);
     if (msg?.type === "signal") return signal(client, msg);
     if (client.game) return reject(client, "Leave your room first.");
@@ -289,7 +330,7 @@ function createRooms(clients, countdown, stunUrl) {
         return reject(client);
     }
   }
-  return { handle, leave };
+  return { handle, leave, finish };
 }
 
 function allowTraffic(client, bytes, frames) {
@@ -311,7 +352,7 @@ function receive(client, rooms, data, binary) {
   }
 
   if (!allowTraffic(client, data.length, binary ? 1 : 0)) return;
-  if (binary) return relay(client, data);
+  if (binary) return relay(client, data, rooms);
   if (++client.controls > 40 || data.length > 16384)
     return client.socket.terminate();
 
@@ -372,7 +413,7 @@ export function attachLobby(server, countdown = countdowns[0] * 1000) {
   const sockets = new WebSocketServer({
     noServer: true,
     path: "/lobby",
-    maxPayload: maxPacket + 3,
+    maxPayload: maxPacket + tagBytes + 3,
     verifyClient({ origin, req }) {
       if (clients.size >= 256) return false;
       if (!origin) return true;

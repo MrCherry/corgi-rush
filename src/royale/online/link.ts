@@ -11,6 +11,7 @@ import type {
 const maskedSnapshot = 254,
   finalSnapshot = 255,
   maxPacket = 65536,
+  tagBytes = 4,
   maxQueue = 16 * 1024;
 let tabId: string;
 function getId() {
@@ -41,9 +42,12 @@ type EventMessage =
   | { type: "echo"; from: number; seq: number }
   | ({
       type: "start";
+      roundNumber?: number;
+      keys?: number[];
       stunUrl?: string;
       relayMask?: boolean;
     } & Round)
+  | { type: "intermission"; delay: number | null; animationMs: number }
   | { type: "signal"; from: number; sdp: string }
   | { type: "departed"; slot: number }
   | { type: "error"; message: string };
@@ -74,7 +78,7 @@ function createPeer(
     if (
       data instanceof ArrayBuffer &&
       data.byteLength &&
-      data.byteLength <= maxPacket
+      data.byteLength <= maxPacket + tagBytes
     )
       receive(data);
   };
@@ -148,6 +152,31 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   let seq = 0;
   let sentAt = 0;
   let playing = false;
+  let seed = 0;
+  let roundTag = 0;
+
+  // A delayed packet from an earlier flight can have a higher tick than a fresh one.
+  function tagPacket(data: ArrayBuffer) {
+    if (!roundTag) return data;
+    const frame = new Uint8Array(data.byteLength + tagBytes);
+    new DataView(frame.buffer).setUint32(0, roundTag);
+    frame.set(new Uint8Array(data), tagBytes);
+    return frame.buffer;
+  }
+
+  function receive(from: number, data: ArrayBuffer) {
+    if (!playing || !peers.has(from)) return;
+    if (!roundTag) {
+      if (data.byteLength <= maxPacket) callbacks.packet(from, data);
+      return;
+    }
+    if (
+      data.byteLength <= tagBytes ||
+      new DataView(data).getUint32(0) !== roundTag
+    )
+      return;
+    callbacks.packet(from, data.slice(tagBytes));
+  }
 
   function control(message: object) {
     const json = JSON.stringify(message);
@@ -200,8 +229,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
         stunUrl,
         (sdp) => sendSignal(path, early, sdp),
         (data) => {
-          if (playing && peers.get(path.slot) === path)
-            callbacks.packet(path.slot, data);
+          if (peers.get(path.slot) === path) receive(path.slot, data);
         },
         (id) => {
           if (id === seq) path.route.rtc.record(id, performance.now() - sentAt);
@@ -252,11 +280,17 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
         else if (msg.keys) prepare(msg.keys, msg.stunUrl);
         return callbacks.room(msg.room, msg.slot);
       case "start": {
-        const { room, seed, version } = msg;
+        const { room, version } = msg;
+        seed = msg.seed;
+        roundTag =
+          msg.roundNumber && msg.roundNumber > 1
+            ? 0xc0000000 + msg.roundNumber
+            : 0;
         slot = msg.slot;
         useRelayMask = slot === 0 && msg.relayMask === true;
         const round = { room, slot, seed, version };
-        if (!peers.size)
+        if (msg.keys) prepare(msg.keys, msg.stunUrl);
+        else if (!peers.size)
           prepare(
             room.players.map((_, i) => i),
             msg.stunUrl,
@@ -265,6 +299,8 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
         playing = true;
         return callbacks.start(round);
       }
+      case "intermission":
+        return callbacks.onIntermission?.(msg.delay, msg.animationMs);
       case "signal":
         return peers.get(msg.from)?.peer?.accept(msg.sdp);
       case "departed":
@@ -289,6 +325,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   function send(to: number, data: ArrayBuffer) {
     const path = peers.get(to);
     if (!path || !data.byteLength || data.byteLength > maxPacket) return;
+    data = tagPacket(data);
     if (useDirect(path) && path.peer?.send(data)) return;
     if (socket.bufferedAmount <= maxQueue) relay(to, data);
   }
@@ -300,7 +337,7 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
   socket.onmessage = ({ data }) => {
     if (typeof data === "string") return onControl(JSON.parse(data));
     const from = new Uint8Array(data)[0];
-    if (playing && peers.has(from)) callbacks.packet(from, data.slice(1));
+    receive(from, data.slice(1));
   };
   socket.onerror = () => socket.close();
   socket.onclose = () => {
@@ -313,11 +350,13 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
     create: (region, bots, seconds) =>
       control({ type: "create", region, bots, seconds }),
     join: (id) => control({ type: "join", id }),
+    restart: () => control({ type: "restart", seed }),
     leave() {
       clear();
       control({ type: "leave" });
     },
     close() {
+      socket.onmessage = null;
       clear();
       socket.close();
     },
@@ -334,9 +373,10 @@ export function connect(profile: Profile, callbacks: Callbacks): Link {
       return mask;
     },
     broadcast(data, reliable = false, recipients) {
-      if (!peers.size || !data.byteLength || data.byteLength > maxPacket)
-        return;
-      if (reliable && !peers.has(0)) return relay(finalSnapshot, data);
+      if (!data.byteLength || data.byteLength > maxPacket) return;
+      data = tagPacket(data);
+      if (reliable && slot === 0) return relay(finalSnapshot, data);
+      if (!peers.size) return;
 
       const congested = socket.bufferedAmount > maxQueue;
       let mask = 0;

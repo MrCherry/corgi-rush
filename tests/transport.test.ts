@@ -33,11 +33,13 @@ async function listen(stunUrl?: string, countdown = 600) {
 function openPlayer() {
   const events = {
     latency: vi.fn(),
+    onIntermission: vi.fn(),
     packet: vi.fn(),
     departed: vi.fn(),
     error: vi.fn(),
     closed: vi.fn(),
   };
+
   const state: typeof events & {
     rooms?: Room[];
     room?: Room | null;
@@ -551,4 +553,82 @@ test("shows host round trips to both players before the countdown ends", async (
   );
   expect(guest.state.round).toBeUndefined();
   expect(host.state.packet).not.toHaveBeenCalled();
+});
+
+test("only the host can skip the rematch countdown", async () => {
+  await listen();
+  const sockets = captureSockets();
+  const [host, guest] = await startRoom(1);
+  const old = host.state.round!;
+  host.link.broadcast(new Uint8Array([9]).buffer, true);
+  await vi.waitFor(() => expect(guest.state.onIntermission).toHaveBeenCalled());
+
+  sockets[1].send(JSON.stringify({ type: "restart", seed: old.seed }));
+  guest.link.send(0, new Uint8Array([1]).buffer);
+  await vi.waitFor(() => expect(host.state.packet).toHaveBeenCalled());
+  expect(host.state.round).toBe(old);
+
+  host.link.restart();
+  await vi.waitFor(() => expect(guest.state.round!.seed).not.toBe(old.seed));
+  expect(host.state.round!.room.id).toBe(old.room.id);
+});
+
+test("reassigns seats after a departure and drops packets from the previous round", async () => {
+  await listen();
+  const sockets = captureSockets();
+  const [host, first, second] = await startRoom(2);
+  const old = host.state.round!;
+  host.link.broadcast(new Uint8Array([9]).buffer, true);
+  await vi.waitFor(() =>
+    expect(second.state.onIntermission).toHaveBeenCalled(),
+  );
+  first.link.close();
+  await vi.waitFor(() => expect(host.state.departed).toHaveBeenCalled());
+
+  host.link.restart();
+  await vi.waitFor(() => expect(second.state.round!.seed).not.toBe(old.seed));
+  expect(second.state.round!.slot).toBe(1);
+  expect(host.state.round!.room.players).toHaveLength(2);
+
+  sockets[0].send(new Uint8Array([1, 1, 2, 3, 4, 5]));
+  const data = new Uint8Array([3]).buffer;
+  host.link.broadcast(data);
+  await vi.waitFor(() =>
+    expect(second.state.packet).toHaveBeenLastCalledWith(0, data),
+  );
+  expect(second.state.packet).toHaveBeenCalledTimes(2);
+});
+
+test("cancels the rematch if the last opponent leaves a room without bots", async () => {
+  await listen();
+  const [host, guest] = await startRoom(1);
+  host.link.broadcast(new Uint8Array([9]).buffer, true);
+  await vi.waitFor(() =>
+    expect(host.state.onIntermission).toHaveBeenCalledWith(
+      600,
+      expect.any(Number),
+    ),
+  );
+  guest.link.close();
+  await vi.waitFor(() =>
+    expect(host.state.onIntermission).toHaveBeenLastCalledWith(
+      null,
+      expect.any(Number),
+    ),
+  );
+});
+
+test("a host with bots can replay alone", async () => {
+  await listen();
+  const host = openPlayer();
+  host.link.create(4, true);
+  await vi.waitFor(() => expect(host.state.round).toBeTruthy(), {
+    timeout: 2500,
+  });
+  const old = host.state.round!;
+  host.link.broadcast(new Uint8Array([9]).buffer, true);
+  await vi.waitFor(() => expect(host.state.onIntermission).toHaveBeenCalled());
+  host.link.restart();
+  await vi.waitFor(() => expect(host.state.round!.seed).not.toBe(old.seed));
+  expect(host.state.round!.room).toMatchObject({ bots: true, region: 4 });
 });

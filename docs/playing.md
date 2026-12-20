@@ -22,6 +22,10 @@ On touchscreens, steer with the left stick, swipe the field to look around and t
 
 In **Settings**, turn on **Keep horizon level** to limit vertical rotation. For slower devices choose **Graphics → Low** or append `?quality=low` to the game URL before loading the menu.
 
+## Online rematches
+
+After each round, check your place and KOs on the scoreboard. Stay in the room to play again on the same map with the same bot settings. The countdown matches the one chosen by the host, who can also select **Start now**.
+
 ## Landing and loot
 
 Open the parachute above 30 m. The canopy needs time to slow you down. Triangles on the map mark rooftop chests. A long fall costs health, so take the stairs or grab a feather before jumping off a roof.

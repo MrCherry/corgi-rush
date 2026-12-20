@@ -111,16 +111,11 @@ it("starts from the room roster and relays a guest jump to the host without bots
 it("finishes on the guest when the host closes the tab before the next rendered frame", async () => {
   const { guest, a, b } = await startPair();
   expect(b.connection()).toMatchObject({ direct: 0, relay: 1 });
-  a.match.flight!.time = doorsOpen + 0.1;
-  a.advance({ ...still, jump: true });
-  for (let tick = 0; tick < 280 && !a.match.done; tick++) {
-    a.match.events.length = 0;
-    a.advance(still);
-  }
-  expect(a.match.done).toBe(true);
+  crashHost(a);
   expect(a.match.viewpoint).toBe(a.match.pups[1]);
   a.close();
   await vi.waitFor(() => expect(b.match.done).toBe(true));
+  expect(b.getCountdown()).toBe("closed");
   expect(b.match.player.alive).toBe(true);
   expect(b.match.pups[1].place).toBe(2);
   expect(guest.lost).not.toHaveBeenCalled();
@@ -134,4 +129,58 @@ it("measures a round trip to the host without waiting for a simulation tick", as
   );
   expect(a.match.flight!.time).toBe(0);
   expect(a.connection().pingMs).toBeUndefined();
+}, 10000);
+
+function crashHost(game: ReturnType<typeof createOnlineRound>) {
+  game.match.flight!.time = doorsOpen + 0.1;
+  game.advance({ ...still, jump: true });
+  for (let tick = 0; tick < 280 && !game.match.done; tick++) {
+    game.match.events.length = 0;
+    game.advance(still);
+  }
+  expect(game.match.done).toBe(true);
+}
+
+async function finishRound(
+  a: ReturnType<typeof createOnlineRound>,
+  b: ReturnType<typeof createOnlineRound>,
+) {
+  crashHost(a);
+  await vi.waitFor(() => {
+    b.advance(still);
+    expect(b.match.done).toBe(true);
+  });
+}
+
+it("ranks the surviving guest first and caps both countdowns at the room delay", async () => {
+  const { a, b } = await startPair();
+  await finishRound(a, b);
+
+  const expected = [
+    { name: "Panda", place: 1, kos: 0, bot: false },
+    { name: "Socks", place: 2, kos: 0, bot: false },
+  ];
+  expect(a.getStandings().map(({ you, ...row }) => row)).toEqual(expected);
+  expect(b.getStandings().map(({ you, ...row }) => row)).toEqual(expected);
+  expect(b.getStandings()[0].you).toBe(true);
+  expect(a.getStandings()[1].you).toBe(true);
+  expect(a.getCountdown()).toBe(1);
+  expect(b.getCountdown()).toBe(1);
+});
+
+it("automatically starts a fresh flight and delivers results in the same room", async () => {
+  const { host, guest, a, b } = await startPair();
+  await finishRound(a, b);
+
+  await vi.waitFor(() => expect(host.state.game).not.toBe(a), {
+    timeout: 4000,
+  });
+  await vi.waitFor(() => expect(guest.state.game).not.toBe(b));
+  const next = host.state.game!;
+  expect(next.match.region).toBe(3);
+  expect(next.match.alive).toBe(2);
+  expect(next.match.flight!.player.onDeck).toBe(true);
+  expect(next.roster.slice(0, 2)).toEqual(a.roster.slice(0, 2));
+  expect(guest.state.game!.roster[0].name).toBe("Panda");
+  await finishRound(next, guest.state.game!);
 }, 10000);

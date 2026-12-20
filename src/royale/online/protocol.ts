@@ -23,6 +23,7 @@ export interface Link {
   list(): void;
   create(region: number, bots: boolean, seconds?: number): void;
   join(id: string): void;
+  restart(): void;
   leave(): void;
   close(): void;
   send(to: number, data: ArrayBuffer): void;
@@ -31,6 +32,7 @@ export interface Link {
 }
 export type Latency = { direct: boolean; ms: number } | null;
 export interface Callbacks {
+  onIntermission?(delay: number | null, animationMs: number): void;
   latency?(rows: Latency[]): void;
   rooms(rooms: Room[]): void;
   room(room: Room | null, slot: number): void;

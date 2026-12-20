@@ -17,6 +17,12 @@ The browser generates a random 128-bit tab ID, saved in session storage when ava
 - Once the 16-frame history fills, a strict majority including all relayed guests can keep receiving deltas if some direct guests stop acknowledging frames. The remaining direct guests receive full snapshots at 10 Hz until they catch up. This requires relay mask support. The host sends full snapshots to everyone when no suitable reference exists, compression yields no savings or the match ends.
 - The host echoes the four-byte sequence number on every 30th version 2 command for ping measurement. When it accepts a bite, it sends that guest a 12-byte confirmation with bit 30 set in the tick followed by two big-endian float32 values for the bite and cooldown timers. Guests can start the animation and bark immediately. The host determines damage and the regular snapshots recover lost confirmations.
 
+## Rematches
+
+After the final snapshot the server sends `intermission` with the result animation time and room countdown in milliseconds. Only the host can skip the countdown with `restart` and the current seed. If the last guest leaves and bots are off, the server cancels the timer and sends a null delay.
+
+Each `start` assigns a fresh seed and consecutive slots. Stable member keys keep existing WebRTC connections attached to the right players. From round two, both transports prefix each game payload with a four-byte big-endian tag (`0xc0000000 + roundNumber`) so old packets cannot affect the new match. The tag follows any relay header and does not count toward the 65536-byte payload limit.
+
 ## Operating limits and checks
 
 One process accepts up to 256 sockets and 16 participants per room. Every 15 seconds it checks registration and pongs. Each new connection gets at least 15 seconds to register. Per socket per second, allow up to 40 controls of at most 16 KiB each, 100 guest or 750 host binary frames, and 256 KiB for guests or 32 MiB for active hosts. Masked broadcasts count each forwarded copy against the host limits. Excess traffic disconnects the sender. The relay drops ordinary game frames when the recipient queue exceeds 16 KiB. Control traffic has a separate 1 MiB limit. The final result bypasses the game queue limit.
